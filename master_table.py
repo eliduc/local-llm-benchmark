@@ -1289,6 +1289,11 @@ def _median(xs):
     return int(xs[n // 2] if n % 2 else round((xs[n // 2 - 1] + xs[n // 2]) / 2.0))
 
 
+# A cell speed at or above this many tokens per second is not a measurement but a sentinel (a runner
+# that divided by a near-zero duration): such a cell keeps its verdict and enters no speed mean.
+SPEED_CAP = 100000
+
+
 def summarize(cells, ids):
     """Aggregate one model's cells over the test ids `ids` (a suite, or the base / WTF half of coding).
 
@@ -1303,14 +1308,15 @@ def summarize(cells, ids):
     rescued    lost cells that pass on a larger-budget retry - information only, not in passes
     over       cells whose scored generation used more tokens than the table's budget (cell["ob"]),
                passed or lost; over_passed counts the passed ones among them
-    avg        mean tok/s over the scored attempts ; etok  median output tokens per task
+    avg        mean tok/s over the scored attempts (a speed at or above SPEED_CAP is a sentinel and
+               left out, here and in by_dev) ; etok  median output tokens per task
     devs       GPU placements of those attempts where the runner recorded them (meta.devices),
                e.g. ["1"] or ["0,1", "1"]; "?" stands for attempts with no record. Speed measured
                on different placements is not one number: by_dev gives the mean tok/s of each.
     """
     got = [cells[t] for t in ids if t in cells]
     lost = [c for c in got if c["f"] < 1]
-    toks = [c["tok"] for c in got if c["tok"]]
+    toks = [c["tok"] for c in got if c["tok"] and c["tok"] < SPEED_CAP]
     kinds = {}
     for c in lost:
         for k in (c.get("sk") or "").split("+"):
@@ -1318,7 +1324,7 @@ def summarize(cells, ids):
                 kinds[k] = kinds.get(k, 0) + 1
     by_dev = {}
     for c in got:
-        if c["tok"]:
+        if c["tok"] and c["tok"] < SPEED_CAP:
             by_dev.setdefault(c.get("dev") or "?", []).append(c["tok"])
     return {"passes": sum(c["f"] for c in got), "n": len(ids), "attempted": len(got),
             "complete": bool(ids) and len(got) == len(ids),

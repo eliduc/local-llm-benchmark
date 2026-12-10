@@ -61,6 +61,10 @@ if BENCH in sys.path:
 sys.path.insert(0, BENCH)
 import scoring
 import master_table as MT
+import math
+from decimal import Decimal, ROUND_HALF_UP
+from functools import cmp_to_key
+import page_strings as PSTR   # the words of the web page, Russian and English
 MT._safe_streams()                 # a message with text the console cannot encode must not stop the build
 # Graders (and whatever they import) are looked up in --code-dir first, then here. The path is
 # extended only AFTER the two imports above: a --code-dir such as the pre-audit backup holds its
@@ -699,20 +703,351 @@ else:
     except PermissionError:
         print("WARN: benchmark_combined_report.pdf is LOCKED (open in a viewer) — skipped PDF, HTML still written.")
 
-# ============================ HTML (3 matrices + 1 slider) ============================
-def tier_cls(ft):
-    return {8: "t8", 16: "t16", 24: "t24", 32: "t32", 48: "t48", 0: "tx"}.get(ft, "tx")
+# ============================ HTML: the web page (presentation only) ============================
+# Everything below turns the rows above into benchmark_combined.html. Places, scores, ties, families
+# and the PDF are decided above and are not touched here.
+#
+# The page's words live in page_strings.py, in Russian and in English; the build stops when a key
+# lacks either language. The page is built in Russian; its language switch puts the English text in
+# place (the i18n block at the end of the page). In the templates below @@key@@ is the Russian text
+# of a key escaped for HTML, @@!key@@ the same as HTML.
+_bad = PSTR.problems()
+if _bad:
+    die("page_strings.py: " + "; ".join(_bad))
 
 def attr(s):
     return esc(s).replace('"', "&quot;")
 
+# ---- JavaScript's number formatting, so that the answer printed by the builder is byte for byte
+#      the answer the page script prints (selftest_aggregate.py compares the two)
+def jsnum(v):
+    """String(number) of JavaScript for the numbers this page holds."""
+    v = float(v)
+    return str(int(v)) if v.is_integer() else repr(v)
+
+def js_round(x):
+    """Math.round: halves go up."""
+    f = math.floor(x)
+    return f + 1 if x - f >= 0.5 else f
+
+def to_fixed(x, d):
+    """Number.prototype.toFixed: the exact binary value, halves away from zero (x >= 0 here)."""
+    return format(Decimal(x).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP), "f")
+
+def fmtn(x):
+    return jsnum(x) if float(x).is_integer() else re.sub(r"\.$", "", re.sub(r"0+$", "", to_fixed(x, 2)))
+
+def esc_h(s):
+    """escH() of the page script."""
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+def en_date(iso):
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})$", iso or "")
+    if not m:
+        return iso or ""
+    mon = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[int(m.group(2)) - 1]
+    return "%d %s %s" % (int(m.group(3)), mon, m.group(1))
+
+# ---- the strings: {key: (Russian, English)}, with the values only the build knows filled in
+STR = {"ru": {k: v[0] for k, v in PSTR.STRINGS.items()}, "en": {k: v[1] for k, v in PSTR.STRINGS.items()}}
+
+def tr(l, k):
+    return STR[l].get(k, STR["ru"][k])
+
+def fmt(text, /, **o):
+    """fmt() of the page script: {name} slots, one pass; a slot nobody fills is left for the script."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(o[m.group(1)]) if m.group(1) in o else m.group(0), text)
+
+def plural(l, k, n):
+    f = tr(l, k).split("|")
+    if l == "en":
+        return f[0] if n == 1 else f[1]
+    a, b = n % 10, n % 100
+    return f[0] if a == 1 and b != 11 else f[1] if 2 <= a <= 4 and (b < 12 or b > 14) else f[2]
+
+CELLS_DATE = str(CELLS_BLOB.get("generated") or "")[:10]
+DATE_RU, DATE_EN = ru_date(CELLS_DATE), en_date(CELLS_DATE)
+SINCE_EN = en_date(MT.protocol_date())
+
+def wtf_what_en():
+    n_ann = len(w_cols) - NW
+    return "%d count" % NW + (" (%d more annulled)" % n_ann if n_ann else "")
+
+def _ann_en():
+    """The English twins of the annulment notes ("WE annulled on 6 Dec 2026: reason"); a reason whose
+    twin is missing or stale stays Russian, and the build says so."""
+    out = []
+    for l in ("c", "t", "r"):
+        for tid, a in ANN[l].items():
+            reason = (a.get("reason") or "").rstrip(".")
+            en = PSTR.ANN_EN.get(tid)
+            if not en or PSTR.ANN_SRC.get(tid, "").rstrip(".") != reason:
+                print("WARN: page_strings.ANN_EN has no current English twin for the reason of %s - the English page shows it in Russian" % tid)
+                en = reason
+            out.append((tid, short_cols([tid])[0], a.get("date") or "", en))
+    return out
+ANN_EN_LIST = _ann_en()
+
+def _status_tops(l):
+    out = []
+    for i, x in enumerate(("c", "t", "r")):
+        g = TOP[x]
+        if not g:
+            continue
+        n = ("%d %s" % (g["nfam"], plural(l, "n_model", g["nfam"]))) if not out else str(g["nfam"])
+        if l == "ru":
+            n = '<span class="n" data-top="%s" data-n="%d" data-nfam="%d" data-score="%s">%s</span>' % (x, g["n"], g["nfam"], g["score"], n)
+        out.append(fmt(tr(l, "status_top"), suite=tr(l, "suite_" + x), n=n, score=g["score"]))
+    return ", ".join(out)
+
+_KW = {
+    "status": ({"date": DATE_RU, "proto": esc(PROTO), "tops": _status_tops("ru")}, {"date": DATE_EN, "proto": esc(PROTO), "tops": _status_tops("en")}),
+    "footer": ({"date": DATE_RU, "proto": esc(PROTO)}, {"date": DATE_EN, "proto": esc(PROTO)}),
+    "meth_t": ({"proto": PROTO, "since": PROTO_SINCE}, {"proto": PROTO, "since": SINCE_EN}),
+    "mx_c_sub": ({"nc": ru_n(NC, "задача", "задачи", "задач")}, {"nc": NC}),
+    "mx_t_sub": ({"nt": ru_n(NT, "тест", "теста", "тестов")}, {"nt": NT}),
+    "mx_r_sub": ({"nr": ru_n(NR, "задача", "задачи", "задач")}, {"nr": NR}),
+    "read_c": ({"nc": ru_n(NC, "задача", "задачи", "задач")}, {"nc": NC}),
+    "read_t": ({"nt": ru_n(NT, "тест", "теста", "тестов")}, {"nt": NT}),
+    "read_r": ({"nr": ru_n(NR, "задача", "задачи", "задач")}, {"nr": NR}),
+    "tsn_c": ({"nc": ru_n(NC, "задача", "задачи", "задач"), "nw": wtf_what()}, {"nc": NC, "nw": wtf_what_en()}),
+    "tsn_t": ({"nt": ru_n(NT, "тест", "теста", "тестов")}, {"nt": NT}),
+    "tsn_r": ({"nr_orig": ru_n(NR, "оригинальный тест", "оригинальных теста", "оригинальных тестов")}, {"nr_orig": NR}),
+    "k_ob": ({"budget": BUDGET_RU}, {"budget": "%s tokens in coding and reasoning, %s in text" % (
+        "{:,}".format(MT.TABLE_BUDGET["coding"]), "{:,}".format(MT.TABLE_BUDGET["text"]))}),
+    "k_ann": ({"ann": esc(_ann_all)}, {"ann": esc("; ".join("%s annulled on %s: %s" % (col, en_date(d), r) for _, col, d, r in ANN_EN_LIST))}),
+    "k_wtf": ({"cols": ("столбцы <code>%s</code>–<code>%s</code> и <code>WTF</code>" % (short_cols(w_cols)[0], short_cols(w_cols)[-1]))
+                       if len(w_cols) > 1 else "столбец <code>WTF</code>", "nwn": NW},
+              {"cols": ("columns <code>%s</code>–<code>%s</code> and <code>WTF</code>" % (short_cols(w_cols)[0], short_cols(w_cols)[-1]))
+                       if len(w_cols) > 1 else "the column <code>WTF</code>", "nwn": NW}),
+}
+FILLED = {}
+for _k in PSTR.STRINGS:
+    _ru, _en = STR["ru"][_k], STR["en"][_k]
+    if _k in _KW:
+        _ru, _en = fmt(_ru, **_KW[_k][0]), fmt(_en, **_KW[_k][1])
+    FILLED[_k] = [_ru, _en]
+FILLED["k_ob"] = ['<span class="obm">+</span> ' + FILLED["k_ob"][0], '<span class="obm">+</span> ' + FILLED["k_ob"][1]]
+FILLED["th_spd"] = ['ток/с<span class="star">*</span><span class="cav">%s</span>' % esc(SPEED_MARK),
+                    'tok/s<span class="star">*</span><span class="cav">%s</span>' % esc(PSTR.EN_OF["spd_mark"])]
+FILLED["foot"] = ['<span class="star">*</span> <b>ток/с — %s</b>: %s' % (esc(SPEED_MARK), esc(SPEED_FOOT)),
+                  '<span class="star">*</span> <b>tok/s — %s</b>: %s' % (esc(PSTR.EN_OF["spd_mark"]), esc(PSTR.EN_OF["spd_foot"]))]
+# the strings the page script uses, with the build's values in place
+for _k in PSTR.JS_KEYS:
+    STR["ru"][_k], STR["en"][_k] = FILLED[_k]
+STR_JS = {"ru": {k: STR["ru"][k] for k in PSTR.JS_KEYS}, "en": {k: STR["en"][k] for k in PSTR.JS_KEYS}}
+_str_json = json.dumps(STR_JS, ensure_ascii=False)
+if "document" in _str_json or "window" in _str_json:
+    die("page_strings.py: a string the page script uses holds the word 'document' or 'window' (the pure part of the script must not)")
+
+def TX(k):
+    """The Russian text of a key, escaped for HTML text and attributes."""
+    return attr(FILLED[k][0])
+
+def HX(k):
+    """The Russian text of a key that is HTML."""
+    return FILLED[k][0]
+
+# ---- the answer: a Python twin of answerModel / leadText / answerHTML / nrLine in the page script.
+#      The builder prints the answer for 16 GB, the overall score, in Russian; the script prints the
+#      same and then follows the reader's choices.
+def _wilson(p, n):
+    if n <= 0:
+        return (0, 1)
+    z = 1.959963984540054
+    ph = p / n
+    d = 1 + z * z / n
+    c = (ph + z * z / (2 * n)) / d
+    h = z * math.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n)) / d
+    return (max(0, c - h), min(1, c + h))
+
+def _integral_ci(I, parts):
+    a = b = 0
+    for K, p, n in parts:
+        f = p / n
+        lo, hi = _wilson(p, n)
+        dl, du = K * (f - lo), K * (hi - f)
+        a += dl * dl
+        b += du * du
+    return (max(0, I - math.sqrt(a)), min(1, I + math.sqrt(b)))
+
+def _lcmp(a, b):
+    x, y = a.lower(), b.lower()
+    return -1 if x < y else 1 if x > y else (-1 if a < b else 1 if a > b else 0)
+
+def _compute(MDP, keys, w, collapse):
+    """computeIntegral() of the page script (match = null)."""
+    s = w["c"] + w["t"] + w["r"]
+    K = {x: w[x] / s for x in "ctr"} if s > 0 else {x: 1 / 3 for x in "ctr"}
+    need = [x for x in "ctr" if K[x] > 0]
+    rows = []
+    for k in keys:
+        m = MDP[k]
+        ranked = not m.get("nr") and all(m.get(x) for x in need)
+        r = {"k": k, "label": m.get("label") or k, "vram": m["vram"], "fam": m.get("fam") or None, "base": bool(m.get("fbase")),
+             "ranked": ranked, "I": None, "lo": None, "hi": None, "pos1": 0, "pos2": 0}
+        if ranked:
+            I, parts = 0, []
+            for x in need:
+                I += K[x] * m[x][0] / m[x][1]
+                parts.append((K[x], m[x][0], m[x][1]))
+            r["I"] = js_round(I * 1e9) / 1e9
+            r["lo"], r["hi"] = _integral_ci(r["I"], parts)
+        rows.append(r)
+    def cmp(a, b):
+        if a["ranked"] != b["ranked"]:
+            return -1 if a["ranked"] else 1
+        if a["ranked"] and a["I"] != b["I"]:
+            return b["I"] - a["I"]
+        return _lcmp(a["label"], b["label"])
+    rows.sort(key=cmp_to_key(cmp))
+    if collapse:
+        rep = {}
+        for r in rows:
+            if not r["fam"]:
+                continue
+            c = rep.get(r["fam"])
+            if c is None or (r["ranked"] and c["ranked"] and r["I"] == c["I"] and r["base"] and not c["base"]):
+                rep[r["fam"]] = r
+        rows = [r for r in rows if not r["fam"] or rep[r["fam"]] is r]
+    R = [r for r in rows if r["ranked"]]
+    i = 0
+    while i < len(R):
+        j = i
+        while j + 1 < len(R) and R[j + 1]["I"] == R[i]["I"]:
+            j += 1
+        for x in range(i, j + 1):
+            R[x]["pos1"], R[x]["pos2"] = i + 1, j + 1
+        i = j + 1
+    return rows
+
+def answer_model_py(MDP, gb, mode):
+    allk = list(MDP)
+    keys = [k for k in allk if MDP[k]["vram"] <= gb]
+    w = {x: 1 if mode in ("I", x) else 0 for x in "ctr"}
+    res, flat = _compute(MDP, keys, w, True), _compute(MDP, keys, w, False)
+    groups = []
+    for r in res:
+        if not r["ranked"]:
+            continue
+        if groups and groups[-1]["p1"] == r["pos1"]:
+            groups[-1]["rows"].append(r)
+        else:
+            groups.append({"p1": r["pos1"], "p2": r["pos2"], "rows": [r]})
+    for g in groups:
+        for r in g["rows"]:
+            r["mem"] = [x for x in flat if r["fam"] and x["fam"] == r["fam"] and x["k"] != r["k"] and x["ranked"]]
+    top = groups[0] if groups else None
+    K = 0
+    if top:
+        lo = min(r["lo"] for r in top["rows"])
+        K = sum(1 for g in groups[1:] for r in g["rows"] if r["hi"] >= lo)
+    return {"gb": gb, "mode": mode, "fit": len(keys), "total": len(allk), "groups": [g for g in groups if g["p1"] <= 10],
+            "top": top, "K": K, "nr": [k for k in keys if MDP[k].get("nr")]}
+
+def fit_line_py(fit, total, l):
+    return fmt(tr(l, "fit_line"), fit=fit, total=total, total_w=plural(l, "n_model_gen", total), fit_w=plural(l, "n_fits", fit))
+
+def lead_text_py(A, MDP, l):
+    T = lambda k: tr(l, k)
+    gb = A["gb"]
+    if not A["fit"]:
+        return fmt(T("lead_none"), gb=gb)
+    top = A["top"]
+    mo = A["mode"].lower()
+    if not top:
+        return fmt(T("lead_noranked"), gb=gb, suite=T("suite_" + mo))
+    sfx, r0, n = T("sfx_" + mo), top["rows"][0], len(top["rows"])
+    m0 = MDP[r0["k"]]
+    s = to_fixed(r0["I"], 3) if A["mode"] == "I" else fmtn(m0[A["mode"]][0]) + "/" + jsnum(m0[A["mode"]][1])
+    if n == 1:
+        h = fmt(T("lead_one"), sfx=sfx, gb=gb, name=esc_h(r0["label"]), s=s)
+        if r0["vram"] <= gb / 2 and not m0.get("vs"):
+            h += fmt(T("lead_needs"), v=jsnum(r0["vram"]))
+    elif n <= 5:
+        nm = ["<b>" + esc_h(r["label"]) + "</b>" for r in top["rows"]]
+        names = ", ".join(nm[:-1]) + T("and_w") + nm[-1]
+        h = fmt(T("lead_few"), sfx=sfx, gb=gb, s=s, n=n, n_w=plural(l, "n_model", n), names=names)
+    else:
+        h = fmt(T("lead_many"), sfx=sfx, gb=gb, s=s, n=n, n_w=plural(l, "n_model", n), sat=T("sat_" + mo))
+    if A["K"] > 0 and n <= 5:
+        h += fmt(T("lead_tail"), k=A["K"], k_w=plural(l, "n_model_gen", A["K"]), k_v=plural(l, "n_overlap", A["K"]),
+                 whose=T("whose_one" if n == 1 else "whose_many"))
+    return h
+
+def _xpct(v):
+    return max(0, min(100, js_round((v - 0.6) * 250)))
+
+def _whisker(r):
+    a, b, c = _xpct(r["lo"]), _xpct(r["hi"]), _xpct(r["I"])
+    return ('<span class="wk%s" style="left:%d%%;width:%d%%"></span><span class="dt" style="left:%d%%"></span>'
+            % (" clip" if r["lo"] < 0.6 else "", a, b - a, c))
+
+_AX = '<span class="ax" aria-hidden="true"><i style="left:0%">0.6</i><i style="left:50%">0.8</i><i style="left:100%">1</i></span>'
+
+def answer_html_py(A, MDP, l):
+    T = lambda k: tr(l, k)
+    if not A["groups"]:
+        return ""
+    mo = A["mode"]
+    on = lambda s: " on" if mo == s else ""
+    h = ('<div class="axm" aria-hidden="true">' + _AX + '</div>'
+         '<table class="ans"><caption class="sr">' + esc_h(fmt(T("a_caption"), gb=A["gb"], sfx=T("sfx_" + mo.lower()))) + '</caption><thead><tr>'
+         '<th scope="col" class="c-pos">' + T("a_pos") + '</th><th scope="col" class="c-name">' + T("a_model") + '</th>'
+         '<th scope="col" class="c-gb">' + T("gb") + '</th><th scope="col" class="c-i">' + T("a_score") + '</th>'
+         '<th scope="col" class="c-ci"><span class="sr">' + T("a_ci") + '</span>' + _AX + '</th>'
+         '<th scope="col" class="c-s' + on("c") + '">' + T("rank_c") + '</th><th scope="col" class="c-s' + on("t") + '">' + T("rank_t") + '</th>'
+         '<th scope="col" class="c-s' + on("r") + '">' + T("rank_r") + '</th></tr></thead>')
+    for gi, g in enumerate(A["groups"]):
+        tie = len(g["rows"]) > 1
+        pl = str(g["p1"]) if g["p1"] == g["p2"] else "%d–%d" % (g["p1"], g["p2"])
+        h += '<tbody class="g' + (" tie" if tie else "") + '">'
+        for i, r in enumerate(g["rows"]):
+            m, n = MDP[r["k"]], len(r["mem"])
+            fam = ('<button type="button" class="fam" aria-expanded="false" data-fam="%d-%d" aria-label="%s">+%d %s</button>'
+                   % (gi, i, esc_h(fmt(T("fam_aria"), label=r["label"], n=n)), n, plural(l, "n_deriv", n))) if n else ""
+            sc = lambda s: ('<td class="c-s' + on(s) + '" data-l="' + T("s_" + s) + '">'
+                            + ((fmtn(m[s][0]) + "/" + jsnum(m[s][1])) if m.get(s) else "—") + "</td>")
+            pos = ('<span class="pl">' + pl + '</span>' + ('<span class="tl">' + T("tied") + '</span>' if tie else "")) if i == 0 \
+                else '<span class="sr">' + pl + '</span>'
+            h += ('\n<tr class="r' + (" tx" if i >= 5 else "") + '" data-k="' + esc_h(r["k"]) + '"><td class="c-pos">' + pos + '</td>'
+                  '<th scope="row" class="c-name"><span class="nm" translate="no">' + esc_h(r["label"]) + '</span>' + fam + '</th>'
+                  '<td class="c-gb' + (" est" if m.get("vs") else "") + '" data-l="' + T("gb") + '">' + jsnum(r["vram"]) + '</td>'
+                  '<td class="c-i">' + to_fixed(r["I"], 3) + '</td>'
+                  '<td class="c-ci"><span class="trk" role="img" aria-label="' + to_fixed(r["lo"], 3) + "–" + to_fixed(r["hi"], 3)
+                  + '" title="' + to_fixed(r["lo"], 3) + "–" + to_fixed(r["hi"], 3) + '">'
+                  + _whisker(r) + '</span></td>' + sc("c") + sc("t") + sc("r") + '</tr>')
+            if n:
+                h += ('\n<tr class="mem" hidden><td></td><td colspan="7"><ul>' + "".join(
+                    '<li><span translate="no">' + esc_h(x["label"]) + '</span> <b>' + to_fixed(x["I"], 3) + '</b> <span class="gbm'
+                    + (" est" if MDP[x["k"]].get("vs") else "") + '">' + jsnum(x["vram"]) + " " + T("gb") + '</span></li>' for x in r["mem"])
+                      + '</ul></td></tr>')
+        if len(g["rows"]) > 5:
+            n = len(g["rows"]) - 5
+            h += ('\n<tr class="more"><td></td><td colspan="7"><button type="button" class="lnk" data-more="%d" data-n="%d" aria-expanded="false">%s</button></td></tr>'
+                  % (gi, n, fmt(T("more"), n=n)))
+        h += "</tbody>"
+    return h + "</table>"
+
+def nr_line_py(A, MDP, l, nr_en):
+    out = []
+    for k in A["nr"]:
+        m = MDP[k]
+        su = ", ".join(tr(l, "suite_" + s) + " " + fmtn(m[s][0]) + "/" + jsnum(m[s][1]) for s in "ctr" if m.get(s))
+        tip = nr_en[k] if (l == "en" and k in nr_en) else m["nr"][1]
+        out.append(fmt(tr(l, "nr_line"), label=esc_h(m.get("label") or k), suites=su)
+                   + ' <button type="button" class="info" data-tip="' + esc_h(tip) + '" aria-label="' + tr(l, "why") + '">?</button>')
+    return "<br>".join(out)
+
+# ============================ the matrices ============================
 def html_cell(cell, suite="c", annulled=False):
+    """One task cell. The cell shows a mark, not a number (the CSS draws the glyph); the classes and
+    the tooltips are the scoring protocol's and stay as they were."""
     if cell is None:
         return '<td class="na">&middot;</td>'
-    num = ("%d" % round(cell["tok"])) if cell["tok"] else "–"       # a cell whose row records no speed shows a dash, not "0"
     if annulled:
         # the task is annulled: its cell is shown, but as neither passed nor lost, and no marker applies
-        return '<td class="ctr an" title="задача аннулирована — ячейка не засчитывается">%s</td>' % num
+        return '<td class="ctr an" title="задача аннулирована — ячейка не засчитывается"></td>'
     # Classes; the legend explains each marker once. Only the unfinished cells (about 7% of the
     # page) also carry a tooltip, because there are three kinds of them.
     #   tr = lost, and the scored attempt did not finish by itself; the second class says why:
@@ -730,13 +1065,18 @@ def html_cell(cell, suite="c", annulled=False):
         cls += " ob"
         tips.append(ob_title(cell, suite))
     tip = (' title="%s"' % attr(". ".join(tips))) if tips else ""
-    return '<td class="ctr %s"%s>%s</td>' % (cls, tip, num)
+    return '<td class="ctr %s"%s></td>' % (cls, tip)
 
-def html_matrix(letter, title, count, lst, base, wtf=()):
-    """One matrix. `base` and `wtf` are the columns SHOWN, annulled tests included: an annulled test
-    keeps its column (struck-through header with the reason, neutral cells) and counts nowhere."""
+VS = {k for k in _meta.get("vram_source", {}) if not k.startswith("_")}   # memory estimated, not measured (11.2)
+MX_SUB = {"c": "mx_c_sub", "t": "mx_t_sub", "r": "mx_r_sub"}
+MX_TITLE = {"c": "Кодинг", "t": "Текст", "r": "Ризонинг"}
+
+def html_matrix(letter, lst, base, wtf=()):
+    """One matrix in its fold. `base` and `wtf` are the columns SHOWN, annulled tests included: an
+    annulled test keeps its column (struck-through header with the reason, neutral cells) and counts nowhere."""
     key = LKEY[letter]
     ann = ANN[letter]
+    title = MX_TITLE[letter]
     def heads(ids):
         ths = []
         for o, s in zip(ids, short_cols(ids)):
@@ -753,14 +1093,13 @@ def html_matrix(letter, title, count, lst, base, wtf=()):
             else:
                 ths.append('<th scope="col"%s%s>%s</th>' % (ca, (' title="%s"' % attr(tip)) if o in ann else "", s))
         return "".join(ths)
-    body = ""
+    rows = []
     for r in lst:
-        vr = VRAM[r["k"]]; ft = fit_tier(vr); tl = str(ft) if ft else ">48"
+        vr = VRAM[r["k"]]
         x = xref(r["k"], letter)
         sup = ('<span class="xr">%s</span>' % x) if x else ""
         fam = FAM_OF.get(r["k"])
         tds = "".join(html_cell(r["cells"].get(c), letter, c in ann) for c in base)
-        pct = round(100.0 * r["passes"] / r["n"]) if r["n"] else 0
         uf, rs = r["unfin"], r["rescued"]
         ufm = ('<span class="unf" title="%s">*%d</span>' % (attr(unfin_title(r)), uf)) if uf else ""
         rsm = ('<span class="rsc" title="ещё %d потерянных задач проходит при повторе с увеличенным бюджетом токенов. В балл не входит: балл — только базовая попытка">↑%d</span>' % (rs, rs)) if rs else ""
@@ -779,34 +1118,30 @@ def html_matrix(letter, title, count, lst, base, wtf=()):
         # gen_okf.py scrapes  data-m="…" … <span class="scn">N/M</span>  - keep that shape and keep
         # the suite score the FIRST .scn in the row (the WTF total deliberately uses another class).
         # data-v is the SAME number the page data carries (json), so the matrices and the integral
-        # table cannot disagree about a fractional VRAM value (%d used to truncate it here only)
+        # table cannot disagree about a fractional VRAM value.
         # data-nr marks a row shown without a place (UNRANKED): the page script ranks it nowhere
-        body += ('<tr data-v="%s" data-m="%s"%s%s><td class="pos">%s</td><th scope="row" class="ml">%s%s%s%s</th>'
-                 '<td class="num">%s</td><td><span class="chip %s">%s</span></td>%s'
-                 '<td class="sc"><span class="scn">%s</span>%s%s%s'
-                 '<span class="bar"><i style="width:%d%%"></i></span></td>%s%s%s</tr>'
-                 % (json.dumps(vr), attr(r["k"]), (' data-f="%s"%s' % (attr(fam), ' data-b="1"' if r["k"] in FAM_BASE else "")) if fam else "",
-                    ' data-nr="1"' if r["nr"] else "", pos_str(r["pos"]),
-                    esc(r["label"]), nrb, sup, '<span class="fb"></span>' if fam else "",
-                    json.dumps(vr), tier_cls(ft), tl, tds, score_txt(r), ufm, rsm, inc, pct, wtds, spd, etd))
-    tip = mxc_tip() if letter == "c" else ""
+        rows.append('<tr data-v="%s" data-m="%s"%s%s><td class="pos">%s</td><th scope="row" class="ml">%s%s%s%s</th>'
+                    '<td class="num%s">%s</td><td class="sc"><span class="scn">%s</span>%s%s%s</td>%s%s%s%s</tr>'
+                    % (json.dumps(vr), attr(r["k"]), (' data-f="%s"%s' % (attr(fam), ' data-b="1"' if r["k"] in FAM_BASE else "")) if fam else "",
+                       ' data-nr="1"' if r["nr"] else "", pos_str(r["pos"]),
+                       esc(r["label"]), nrb, sup, '<span class="fb"></span>' if fam else "",
+                       " est" if r["k"] in VS else "", json.dumps(vr), score_txt(r), ufm, rsm, inc, tds, wtds, spd, etd))
     wth = (heads(wtf) + '<th scope="col" class="wtfh" title="WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все. В балл, в место и в интегральную оценку не входит">WTF</th>'
            % (ru_n(NW, "задачи", "задач", "задач"), (" (" + attr(ann_note(letter)) + ")") if ann else "")) if wtf else ""
-    return ('<section class="mx"><div class="mxh"><h3>%s</h3><span class="mxc"%s>%s</span></div>'
-            '<div class="twwrap"><div class="twtop" aria-hidden="true"><div class="twtop-in"></div></div><div class="tw"><table data-suite="%s" aria-label="%s">'
-            '<thead><tr><th scope="col" class="pos" title="Место. Модели с равным баллом делят группу мест (54–58); внутри группы порядок алфавитный. Пока семейства свёрнуты (так по умолчанию), каждое семейство считается один раз, своей лучшей строкой — также когда эта строка не помещается в выбранную память или скрыта поиском. Интегральная таблица считает семейства так же, но только среди строк, помещающихся в выбранную память. Строка «вне зачёта» места не имеет и ни в одну группу не входит">№</th>'
-            '<th scope="col" class="ml">Модель</th><th scope="col">ГБ</th><th scope="col">GPU</th>%s'
-            '<th scope="col" class="sc">Балл</th>%s'
-            '<th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Замерялась в разных условиях (одна карта или две через OCuLink, с ускоренным декодированием MTP и без, разные движки), поэтому между моделями сравнима лишь приблизительно. Метка 1к / 2к — на скольких видеокартах шёл прогон: %s">ток/с<span class="star">*</span><span class="cav">%s</span></th>'
-            '<th scope="col" class="etk" title="Медиана выходных токенов на одну задачу — меньше значит экономичнее">Ток/зад</th></tr></thead>'
-            '<tbody>%s</tbody></table></div></div>'
-            '<p class="foot"><span class="star">*</span> <b>ток/с — %s</b>: %s</p></section>'
-            % (title, tip, count, letter, attr(title), heads(base), wth, attr(PLACEMENT_NOTE), SPEED_MARK, body, SPEED_MARK, SPEED_FOOT))
+    return ('<section class="mx" data-suite-key="%s"><details class="fold mxd" id="mx-%s"><summary><h3>%s</h3> <span class="sub" data-i18n="%s">%s</span></summary>\n'
+            '<div class="fbody">\n<p class="keyline" data-i18n-html="keyline">%s</p>\n'
+            '<div class="twwrap"><div class="tw"><table data-suite="%s" aria-label="%s" data-i18n-label="ts_%s">\n'
+            '<thead><tr><th scope="col" class="pos" title="Место. Модели с равным баллом делят группу мест (54–58); внутри группы порядок алфавитный. Пока семейства свёрнуты (так по умолчанию), каждое семейство считается один раз, своей лучшей строкой — также когда эта строка не помещается в выбранную память или скрыта поиском. Интегральная таблица считает семейства так же, но только среди строк, помещающихся в выбранную память. Строка «вне зачёта» места не имеет и ни в одну группу не входит" data-i18n="th_pos">№</th>'
+            '<th scope="col" class="ml" data-i18n="th_model">Модель</th><th scope="col" class="num" data-i18n="gb">ГБ</th><th scope="col" class="sc" data-i18n="th_score">Балл</th>%s%s'
+            '<th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Замерялась в разных условиях (одна карта или две через OCuLink, с ускоренным декодированием MTP и без, разные движки), поэтому между моделями сравнима лишь приблизительно. Метка 1к / 2к — на скольких видеокартах шёл прогон: %s" data-i18n-html="th_spd">%s</th>'
+            '<th scope="col" class="etk" title="Медиана выходных токенов на одну задачу — меньше значит экономичнее" data-i18n="th_tpt">Ток/зад</th></tr></thead>\n'
+            '<tbody>\n%s\n</tbody></table></div></div>\n'
+            '<p class="foot">%s</p>\n</div></details></section>'
+            % (letter, letter, title, MX_SUB[letter], TX(MX_SUB[letter]), HX("keyline"), letter, attr(title), letter,
+               heads(base), wth, attr(PLACEMENT_NOTE), HX("th_spd"), "\n".join(rows), HX("foot")))
 
-mats = "".join(html_matrix(l, t, n, lst, o, w) for l, t, n, lst, o, w in
-               [("c", "Кодинг", "%s · WTF отдельно" % ru_n(NC, "задача", "задачи", "задач"), coding, c_cols, w_cols),
-                ("t", "Текст", ru_n(NT, "тест", "теста", "тестов"), text, t_cols, ()),
-                ("r", "Ризонинг", ru_n(NR, "тест", "теста", "тестов"), reason, r_cols, ())])
+mats = "\n".join(html_matrix(l, lst, o, w) for l, lst, o, w in
+                 [("c", coding, c_cols, w_cols), ("t", text, t_cols, ()), ("r", reason, r_cols, ())])
 
 # ---- per-model data for the client-side integral score: I = Kc*Fc + Kt*Ft + Kr*Fr ----
 # F = the suite's PASS FRACTION (coding: the 32 base tasks). It replaced the rank-percentile M:
@@ -817,7 +1152,8 @@ mats = "".join(html_matrix(l, t, n, lst, o, w) for l, t, n, lst, o, w in
 # Only COMPLETE suites are exported, so "did not run the suite" is absent rather than 0: the page
 # shows such a model unranked. `w` (WTF) is display-only and never enters I: [passed, attempted,
 # tasks that count]. `nr` marks a row registered as unranked: [1, why] - its suite scores are
-# exported for display, and the page script gives it no place in any table.
+# exported for display, and the page script gives it no place in any table. `vs` marks a model
+# whose memory is an estimate (models_meta.json -> vram_source): the page prints "≈" before it.
 SCORED_IDS = {"c": c_base, "t": t_order, "r": r_order}
 _m = {}
 for suite, lst in SUITES:
@@ -827,11 +1163,12 @@ for suite, lst in SUITES:
             e[suite] = [r["passes"], r["n"]]
         if r["nr"]:
             e["nr"] = [1, nr_title(r["k"])]
-        # speed: the scored attempts of the tasks that count (for coding the base tasks, not WTF)
+        # speed: the scored attempts of the tasks that count (for coding the base tasks, not WTF);
+        # a speed at or above MT.SPEED_CAP is a sentinel, not a measurement, and is left out
         ids = SCORED_IDS[suite]
         for t in ids:
             c = r["cells"].get(t)
-            if c and c["tok"]:
+            if c and c["tok"] and c["tok"] < MT.SPEED_CAP:
                 e["_tok"].append(c["tok"])
                 e["_dev"].setdefault(c.get("dev") or "?", []).append(c["tok"])
         if suite == "c" and r.get("wtf") and r["wtf"]["attempted"]:
@@ -840,6 +1177,8 @@ for suite, lst in SUITES:
             e["fam"] = FAM_OF[r["k"]]
             if r["k"] in FAM_BASE:
                 e["fbase"] = 1
+        if r["k"] in VS:
+            e["vs"] = 1
 for e in _m.values():
     tk = e.pop("_tok")
     e["spd"] = round(sum(tk) / len(tk)) if tk else 0
@@ -849,6 +1188,224 @@ for e in _m.values():
         e["dv"] = [dtag, dtip]
 models_json = json.dumps(_m, ensure_ascii=False).replace("</", "<\\/")
 fam_json = json.dumps({fid: f.get("label", fid) for fid, f in FAMILY.items()}, ensure_ascii=False).replace("</", "<\\/")
+MDP = json.loads(json.dumps(_m))           # the page data exactly as the page script reads it
+
+# ---- English twins of the notes of unranked rows (the page shows the Russian note when a twin is missing or stale)
+NR_I18N = {}
+for _k, _e in _m.items():
+    if "nr" not in _e:
+        continue
+    _en = PSTR.NR_EN.get(_k)
+    if _en and PSTR.NR_SRC.get(_k, "").rstrip(".") == RUN_COND[_k]["note"].rstrip("."):
+        NR_I18N[_k] = "off the record — no place and no tie group: " + _en
+    else:
+        print("WARN: page_strings.NR_EN has no current English twin for the note of %s - the English page shows it in Russian" % _k)
+
+# ---- the static answer: 16 GB, the overall score, Russian (the page script prints the same)
+GB_START = 16
+A_START = answer_model_py(MDP, GB_START, "I")
+LEAD_HTML = lead_text_py(A_START, MDP, "ru")
+ANSWER_HTML = answer_html_py(A_START, MDP, "ru")
+NRLINE_HTML = nr_line_py(A_START, MDP, "ru", NR_I18N)
+
+# ---- the English test titles and summaries (test_descriptions_en.py). Both forms are read:
+#      {test id: {"title", "summary"}} and {suite: {test id: {"title", "brief"}}}
+def _tests_en():
+    try:
+        import test_descriptions_en as TDE
+        src = getattr(TDE, "DESCRIPTIONS_EN", None) or {}
+    except ImportError:
+        src = {}
+    nested = bool(src) and all(isinstance(v, dict) and v and all(isinstance(x, dict) for x in v.values()) for v in src.values())
+    out, gaps = {}, []
+    for key in ("coding", "text", "reason"):
+        out[key] = {}
+        for tid in TESTDESC.get(key, {}):
+            e = (src.get(key) or {}).get(tid) if nested else src.get(tid)
+            t = isinstance(e, dict) and e.get("title")
+            b = isinstance(e, dict) and (e.get("brief") or e.get("summary"))
+            if t and b:
+                out[key][tid] = {"t": t, "b": b}
+            else:
+                gaps.append(tid)
+    if gaps:
+        print("WARN: test_descriptions_en.py has no English title or summary for %d test(s): %s - the English page shows them in Russian"
+              % (len(gaps), ", ".join(gaps[:8]) + (" ..." if len(gaps) > 8 else "")))
+    return out
+TESTS_EN = _tests_en()
+
+# ============================ the test descriptions tab ============================
+DTAB = [("coding", "ts_c", "tsn_c", c_order, c_ann), ("text", "ts_t", "tsn_t", t_cols, t_ann), ("reason", "ts_r", "tsn_r", r_cols, r_ann)]
+dparts = ['<p class="tlede" data-i18n="ts_lede">%s</p>' % TX("ts_lede")]
+for key, lab_k, note_k, order, ann in DTAB:
+    dparts.append('<section class="tsuite"><h3 class="tsh"><span data-i18n="%s">%s</span> <span class="tsn" data-i18n="%s">%s</span></h3>'
+                  % (lab_k, TX(lab_k), note_k, TX(note_k)))
+    for tid in order:
+        d = TESTDESC[key].get(tid)
+        if not d:
+            continue
+        badge = esc(short_cols([tid])[0])
+        # an annulled test says so on its card, with the reason from its definition
+        annp = ('<p class="brief annp"><b>%s</b></p>' % esc(ann_line(ann[tid]))) if tid in ann else ""
+        dparts.append(
+            '<article class="test" id="d-%s-%s">'
+            '<div class="thd"><span class="colbadge">%s</span><span class="ttl">%s</span><span class="tid">%s</span></div>'
+            '%s<p class="brief">%s</p>'
+            '<details><summary data-i18n="more_ru">%s</summary><div class="detail" lang="ru"><p class="ru-note" lang="en">%s</p>'
+            '<div class="row"><span class="lab">Задача</span>%s</div>'
+            '<div class="row"><span class="lab">Правильный ответ</span>%s</div>'
+            '<div class="row"><span class="lab">Проверка</span>%s</div>'
+            '</div></details></article>'
+            % (key, tid, badge, esc(d["title"]), esc(tid), annp, esc(d["brief"]), TX("more_ru"), attr(FILLED["ru_note"][1]),
+               esc(d["full"]), esc(d["answer"]), esc(d["grading"])))
+    dparts.append('</section>')
+descs_html = "\n".join(dparts)
+ANNC_EN = {tid: fmt(tr("en", "ann_card"), date=en_date(dt), reason=r.rstrip(".")) for tid, _, dt, r in ANN_EN_LIST}
+
+# ============================ the key (legend) ============================
+# The token cap is explained always; the two rarer kinds only when the page holds such a cell.
+KINDS_ON_PAGE = {k for _, lst in SUITES for r in lst for c in r["cells"].values() for k in kinds_of(c)}
+# cells whose scored generation used more tokens than the table's budget: (label, test column, passed)
+OVER = [(r["label"], short_cols([t])[0], c["f"] >= 1) for l, lst in SUITES for r in lst
+        for t, c in r["cells"].items() if c.get("ob") and t in SCORED_IDS[l]]
+
+def _key_html():
+    def item(term, k, term_i18n=None):
+        # a term that is a word goes through the language switch as text; a mark stays as it is
+        ti = (' data-i18n="%s"' % term_i18n) if term_i18n else ""
+        return '<dt%s>%s</dt><dd data-i18n-html="%s">%s</dd>' % (ti, term, k, HX(k))
+    cells = [item('<i class="p"></i>', "k_p"), item('<i class="f"></i>', "k_f"), item('<i class="f tr"></i>', "k_tr")]
+    if "length" in KINDS_ON_PAGE:
+        cells.append(item('<i class="f tl"></i>', "k_tl"))
+    if "aborted" in KINDS_ON_PAGE:
+        cells.append(item('<i class="f ta"></i>', "k_ta"))
+    cells.append(item('<i class="f rp"></i>', "k_rp"))
+    if OVER:
+        cells.append(item('<i class="p ob"></i>', "k_ob"))
+    cells.append(item('<i class="na"></i>', "k_na"))
+    if any(ANN.values()):
+        first = next(t for l in ("c", "t", "r") for t in ANN[l])
+        cells.append(item('<span class="annk">%s</span>' % esc(short_cols([first])[0]), "k_ann"))
+    rows = [item("№", "k_pos", "th_pos"), item('<span class="kt">29/32 *3 ↑1 †</span>', "k_score"),
+            item('<span class="kt fbk">+N</span>', "k_fam")]
+    if any(k in UNRANKED for k in EXC_ON_PAGE):
+        rows.append(item('<span class="nrb" data-i18n="nr_badge">вне зачёта</span>', "k_nr"))
+    rows.append(item(TX("k_gb_t"), "k_gb", "k_gb_t"))
+    if w_cols:
+        rows.append(item('<span class="kt">%s–%s, WTF</span>' % (short_cols(w_cols)[0], short_cols(w_cols)[-1]), "k_wtf"))
+    rows += ['<dt data-i18n-html="k_spd_t">%s</dt><dd data-i18n-html="k_spd">%s</dd>' % (HX("k_spd_t"), HX("k_spd")),
+             item(TX("th_tpt"), "k_tpt", "th_tpt"), item(TX("k_hover_t"), "k_hover", "k_hover_t")]
+    return ('<div class="keycols"><div><h4 data-i18n="k_cells">%s</h4><dl>\n%s\n</dl></div>'
+            '<div><h4 data-i18n="k_rows">%s</h4><dl>\n%s\n</dl></div></div>'
+            % (TX("k_cells"), "\n".join(cells), TX("k_rows"), "\n".join(rows)))
+KEY_HTML = _key_html()
+
+# ============================ "Как считается балл" ============================
+LI_CODING = ("<li><b>Кодинг — %s.</b> Задачи финала AtCoder (WTF) получала только часть моделей. У них отдельный счёт (в счёт идут %s); "
+             "в балл, место и интегральную оценку они не входят.</li>" % (ru_n(NC, "задача", "задачи", "задач"), wtf_what()))
+# the family switch: its tooltip, and the sentence of the method block about families (question 12 of the third report)
+FAM_TIP = ("Семейство — одна исходная модель и её производные: файнтюны, аблитерации, слияния, перепаковки и кванты. "
+           "Сворачиваются только семейства, у которых база подтверждена в реестре (models_meta.json): производная, чья база там "
+           "не подтверждена, остаётся отдельной строкой. Пока семейства свёрнуты (так по умолчанию), в каждой таблице от семейства "
+           "остаётся одна строка — лучшая (при равном балле — сама исходная модель). Баллы от этого не меняются. Места "
+           "пересчитываются во всех таблицах: каждое семейство считается один раз, своей лучшей строкой — и в интегральной "
+           "таблице, и в номере места (№) и надстрочных местах трёх матриц. В матрицах семейство стоит по лучшей строке, даже "
+           "если она не помещается в выбранную память; интегральная таблица считает места только среди помещающихся строк, "
+           "поэтому при уменьшенном ползунке памяти места в ней и в матрицах могут различаться. Если показать все строки, "
+           "места считаются по всем строкам.")
+FILLED["fam_tip"] = [FAM_TIP, PSTR.EN_OF["fam_tip"]]
+FAM_TXT = ("Свёрнуты только семейства с базой, подтверждённой в реестре: от каждого показана одна, лучшая строка. "
+           "При одной генерации на ячейку разница в 1–3 задачи между базовой моделью и её производной — шум: "
+           "вывода о пользе или вреде дообучения из неё не следует.")
+_meth = ["<li><b>Семейства свёрнуты по умолчанию.</b> " + FAM_TXT + " Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
+if any(ANN.values()):
+    _meth.append("<li><b>Аннулированная задача не считается.</b> %s. Её столбец оставлен в таблице серым: ответы на неё оценены, "
+                 "но ни в балл, ни в отдельный счёт, ни в знаменатель они не входят.</li>" % esc(_ann_all))
+if OVER:
+    # Not "каждой задаче отведено N": the first runs of the corpus recorded no budget, and some of them
+    # had another one (METHODOLOGY.md 6.2). The sentence says what the table's budget is and what the mark shows.
+    _meth.append("<li><b>Бюджет токенов.</b> Бюджет таблицы на задачу — %s. Ячейка с плюсом в углу — генерация, занявшая больше: "
+                 "эта ячейка получена с бюджетом больше табличного, вердикт оставлен как есть. На этой странице таких ячеек %d (%s). "
+                 "Отсутствие плюса не значит, что бюджет был ровно табличным: ранние прогоны его в строку не записывали.</li>"
+                 % (BUDGET_RU, len(OVER), "; ".join("%s, задача %s — %s" % (esc(lab), col, "зачтена" if ok else "не зачтена") for lab, col, ok in OVER)))
+METH_EXTRA = "".join(_meth)
+
+def sampling_note():
+    """The item of "Как считается балл" that says how many generations a cell is and under which
+    sampler setting - written from the data, not as a fixed sentence.
+
+    Until 2026-12-06 the page said "every cell is a single generation at temperature 0.2" whatever
+    it held. What can make that sentence false is a row registered in models_meta.json ->
+    "run_conditions" as generated under other conditions (one June llama.cpp run: temperature 0.6
+    and a larger token budget): such a row is named here as the exception, and when it is
+    registered as unranked the sentence says that it is shown without a place.
+    The rest is enforced before this function runs: MT.load_rows refuses every row that was not
+    generated under MT.TABLE_SAMPLING (by its `sampling` field, by the temperature it records or
+    by a sent top-p / top-k it records) and every row with a sample index, and the build stops on
+    a coding cell that holds several samples - so "one generation, temperature 0.2 sent" is a
+    property of the whole table.
+    The sentence names what the runners sent PER ENGINE: temperature 0.2 on both, top-p 0.9 and
+    top-k 40 on llama.cpp only. That is not one identical sampler across the two engines, and the
+    page says so.
+    """
+    exc = "".join(" Исключение — <b>%s</b>: %s.%s" % (esc(ON_PAGE[k]), esc(RUN_COND[k]["note"].rstrip(".")),
+                                                      " Эта строка показана вне зачёта: без места и вне групп равных." if k in UNRANKED else "")
+                  for k in EXC_ON_PAGE)
+    base = ("Каждой модели раннер отправлял температуру 0.2. Моделям на Ollama — только её: остальные параметры "
+            "семплинга (top-p, top-k и прочие) брались из пакета модели, а где пакет их не задаёт — из умолчаний движка. "
+            "Моделям на llama.cpp раннер задавал ещё top-p 0.9 и top-k 40, поэтому на двух движках настройка семплинга "
+            "не одна и та же.") + exc
+    return ("<li><b>Один прогон — одна выборка.</b> Каждая ячейка — единственная генерация. " + base +
+            " Разница в 1–3 задачи между двумя моделями лежит внутри 95% интервала, показанного в интегральной таблице.</li>")
+
+SAMPLING_NOTE = sampling_note()
+N_VS = len(VS & set(_m))
+# The paragraph that stood above the integral table, now the last item of the method block, with one
+# sentence on the estimated memory values.
+LI_INTEGRAL = (
+    "<li><b>Общий балл и его интервал.</b> "
+    "<b>I = K<sub>c</sub>·F<sub>c</sub> + K<sub>t</sub>·F<sub>t</sub> + K<sub>r</sub>·F<sub>r</sub></b>, "
+    "где F — доля пройденных задач сюиты (кодинг — %s; WTF в I не входит). "
+    "I модели зависит только от её собственных ответов и не меняется, когда в таблицу добавляют или из неё убирают другие модели. "
+    "<b>Место</b> — группа равных: «54–58» значит, что пять моделей с одинаковым I делят места с 54-го по 58-е; внутри группы порядок алфавитный, скорость на место не влияет. "
+    "<b>95%% ДИ</b> — интервал для самой оценки I при выбранных весах. Он собран из интервалов Уилсона трёх сюит (%d, %d и %d задач) по правилу «квадрат и сумма» (MOVER, Ньюкомб): "
+    "вниз от I откладывается √Σ K²·(F − l)², вверх — √Σ K²·(u − F)², где [l, u] — интервал Уилсона сюиты. Поэтому интервал всегда содержит I, двигается вместе с ползунками, "
+    "а при весе 1 у одной сюиты совпадает с её интервалом Уилсона; сюита с нулевым весом в него не входит. "
+    "Он показывает, насколько точно такой набор задач вообще способен измерить модель: если интервалы двух моделей перекрываются, эти задачи их не различают. "
+    "Ячейки считаются независимыми испытаниями; разброс между повторными прогонами одной и той же модели в интервал не входит. "
+    "Модель, не проходившая сюиту с ненулевым весом, показана внизу без места (<b>—</b>), а не с нулём; обнулите вес этой сюиты — и модель получит место по остальным. "
+    "Строка с пометкой «вне зачёта» места не получает при любых весах: её условия прогона отличались от условий таблицы.%s</li>"
+    % (ru_n(NC, "базовая задача", "базовые задачи", "базовых задач"), NC, NT, NR,
+       (" Знак ≈ у памяти — оценка, а не замер: так у %s." % ru_n(N_VS, "модели", "моделей", "моделей")) if N_VS else ""))
+METH_HTML = "\n".join([
+    "<li><b>Одна попытка на ячейку.</b> Балл ячейки — базовая попытка модели. Повторный запуск с увеличенным бюджетом токенов показан значком <code>↑</code>, но в балл не входит. Раньше засчитывалась лучшая из попыток, а повтор получала только часть моделей — одни оценивались по одной попытке, другие по двум-трём.</li>",
+    LI_CODING,
+    "<li><b>Места — группами.</b> Модели с равным баллом делят группу мест (<code>54–58</code>): это одна ступень, а не пять разных мест. Внутри группы порядок алфавитный. Скорость ничью не разбивает: она измерялась в разных условиях (одна видеокарта или две, с ускоренным декодированием и без, разные движки) и показана справочно, вместе с размещением на картах там, где оно записано. Поиск по имени только скрывает строки — места от него не меняются.</li>",
+    # the marks of an unfinished generation are glyphs in the cell now (…, … over a dashed line, ⊘), no longer bars under it
+    "<li><b>Не закончено — не то же, что неверно.</b> Знак в красной ячейке и <code>*N</code> у балла означают, что генерация не остановилась сама. Причин три, и они показаны по-разному: «…» — выдано ровно столько токенов, сколько разрешал лимит; «…» с пунктиром под ячейкой — движок сам сообщил об остановке по длине (кончился лимит токенов или окно контекста); «⊘» — движок оборвал генерацию, не вернув ни счётчика токенов, ни причины (защита от повторов или падение процесса). Ответ, который модель закончила сама, так не помечается, даже если он остановился за несколько токенов до лимита.</li>",
+    "<li><b>Нет сюиты — нет места.</b> Модель, не проходившая сюиту, не получает за неё ноль: в интегральной таблице она показана без места.</li>",
+    SAMPLING_NOTE, METH_EXTRA, LI_INTEGRAL])
+METH_EN_HTML = ('<div class="meth-en" lang="en"><ul>%s</ul><p class="meth-ru">%s</p></div>'
+                % ("".join("<li>%s</li>" % x for x in PSTR.METH_EN), esc(FILLED["meth_ru"][1])))
+
+# ============================ the status line (the banner of the page) ============================
+def banner_html():
+    """The status line above the folds: the date of the data, the protocol and how many models share
+    the top score of each suite, each family counted once (what the collapsed tables show). The numbers
+    also sit in data attributes, so that a test can compare them with the page's data. The three
+    statements of the old banner are printed in the PDF (BANNER) and on the build's console."""
+    return ('<section class="banner" role="note" aria-label="%s" data-i18n-label="status_aria" data-v2runs="%d">'
+            '<p class="st" data-i18n-html="status">%s</p></section>' % (TX("status_aria"), len(V2_RESULTS), HX("status")))
+
+# What identifies this build: the protocol version, the grading run of the coding cells and the
+# fingerprints of the three graders. Two pages built under different rules or from different
+# grading runs carry different stamps; publish.ps1 compares the stamp of the page the site serves
+# with the stamp of the file it copied there.
+BUILD_STAMP = "protocol=%s; cells=%s; coding=%s; text=%s; reason=%s" % (
+    PROTO, CELLS_BLOB.get("generated"), str(CELLS_BLOB.get("grader"))[:12],
+    MT.grader_fingerprint("grader_text", MT.code_dirs(ARGS.code_dir))[:12],
+    MT.grader_fingerprint("grader_reason", MT.code_dirs(ARGS.code_dir))[:12])
+
 # RAW string on purpose: the template carries JS regexes full of backslashes (glob->regex escaping,
 # markdown parsing). In a normal string Python eats them - `[.+^${}()|[\]\\]` became `[.+^${}()|[\]\]`,
 # an unterminated character class that threw a SyntaxError and killed the ENTIRE inline script
@@ -858,353 +1415,453 @@ HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="bench-build" content="__BUILD__">
-<title>Лучшие локальные модели для вашего GPU — Local LLM Benchmark</title>
+<title>@@title@@</title>
+<script id="boot">(function(){var d=document.documentElement,q=null,s=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};try{q=new URLSearchParams(location.search);}catch(e){}var g=function(k){return q?q.get(k):null;};var t=g('theme')||s('bench-theme');if(t==='dark'||t==='light')d.setAttribute('data-theme',t);var l=g('lang')||s('bench-lang');if(l==='en'||l==='ru')d.setAttribute('lang',l);})();</script>
 <style>
-:root{
-  --bg:#ECEFF3;--surface:#FFFFFF;--surface2:#F4F6F9;--ink:#0F1720;--muted:#57646F;--faint:#8A97A2;--line:#DCE2E8;
-  --accent:#3B49C9;--accent-soft:#3b49c914;
-  --pass-bg:#E6F4EC;--pass-ink:#0E7A47;--fail-bg:#FBEAEA;--fail-ink:#B23838;
-  --shadow:0 1px 2px rgba(15,32,45,.05),0 16px 36px -24px rgba(15,32,45,.26);
-  --ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Menlo,Consolas,monospace;
-}
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0B1014;--surface:#141B22;--surface2:#0F161C;--ink:#E7EDF2;--muted:#94A2AD;--faint:#61707B;--line:#232E37;
-  --accent:#7480F4;--accent-soft:#7480f420;
-  --pass-bg:#122A1D;--pass-ink:#5FCB8D;--fail-bg:#2C1717;--fail-ink:#E68C8C;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 18px 42px -26px rgba(0,0,0,.72);
-}}
-:root[data-theme=light]{--bg:#ECEFF3;--surface:#FFFFFF;--surface2:#F4F6F9;--ink:#0F1720;--muted:#57646F;--faint:#8A97A2;--line:#DCE2E8;--accent:#3B49C9;--accent-soft:#3b49c914;--pass-bg:#E6F4EC;--pass-ink:#0E7A47;--fail-bg:#FBEAEA;--fail-ink:#B23838;--shadow:0 1px 2px rgba(15,32,45,.05),0 16px 36px -24px rgba(15,32,45,.26);}
-:root[data-theme=dark]{--bg:#0B1014;--surface:#141B22;--surface2:#0F161C;--ink:#E7EDF2;--muted:#94A2AD;--faint:#61707B;--line:#232E37;--accent:#7480F4;--accent-soft:#7480f420;--pass-bg:#122A1D;--pass-ink:#5FCB8D;--fail-bg:#2C1717;--fail-ink:#E68C8C;--shadow:0 1px 2px rgba(0,0,0,.4),0 18px 42px -26px rgba(0,0,0,.72);}
-:root{--colshadow:rgba(15,32,45,.30);}
-@media (prefers-color-scheme:dark){:root{--colshadow:rgba(0,0,0,.62);}}
-:root[data-theme=light]{--colshadow:rgba(15,32,45,.30);}
-:root[data-theme=dark]{--colshadow:rgba(0,0,0,.62);}
-
+:root{--paper:#FFFFFF;--mist:#F4F6F8;--frost:#DDE2E8;--rule:#C3CAD2;--ink:#16202A;--slate:#56626E;--acc:#3B49C9;--on-acc:#FFFFFF;
+  --pass:#5F6B77;--failbg:#EFB5B5;--fail:#7A1C1C;color-scheme:light;
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--ink:#E6EBF0;
+  --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}}
+:root[data-theme=dark]{--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--ink:#E6EBF0;
+  --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);line-height:1.5;-webkit-font-smoothing:antialiased;}
-/* ---- header + tabs ---- */
-header.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);}
-.hbar{max-width:min(1780px,96vw);margin:0 auto;padding:11px clamp(14px,3vw,28px);display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
-.brand{display:flex;flex-direction:column;gap:2px;}
-.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);}
-h1{font-size:clamp(16px,2.2vw,21px);font-weight:760;letter-spacing:-.02em;margin:0;line-height:1.08;}
-.spacer{flex:1}
-.tabs{display:inline-flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px;}
-.tabs button{font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);background:transparent;border:0;border-radius:9px;padding:7px 16px;cursor:pointer;transition:color .15s,background .15s;}
-.tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow);}
-.tabs button[aria-selected=false]:hover{color:var(--ink);}
-.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.tog{font:inherit;font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:7px 12px;cursor:pointer;}
-.tog:hover{border-color:var(--accent);color:var(--ink);}
-.tog:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-
-/* ---- layout ---- */
-.pw{max-width:1120px;margin:0 auto;padding:0 clamp(14px,3vw,28px);}
-.pw.wide{max-width:min(1780px,96vw);}
-main{padding-bottom:20px;}
-.panel{display:none;}
-.panel.active{display:block;}
-
-/* ---- GPU control ---- */
-.control{max-width:1180px;margin:24px auto 8px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:clamp(16px,2.4vw,24px);}
-.control .lab{font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);}
-.readout{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin:3px 0 14px;}
-.gbval{font-family:var(--mono);font-weight:700;font-size:clamp(30px,6vw,46px);letter-spacing:-.02em;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums;}
-.fit{font-size:14.5px;color:var(--muted);}
-.fit b{color:var(--accent);font-variant-numeric:tabular-nums;font-family:var(--mono);font-weight:700;}
-input[type=range]{width:100%;accent-color:var(--accent);height:24px;cursor:pointer;}
-input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px;}
-.ticks{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--faint);margin-top:1px;}
-.legend{margin-top:15px;padding-top:13px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:7px 20px;align-items:center;}
-.legend .sw{display:inline-flex;align-items:center;gap:6px;}
-.legend i{width:11px;height:11px;border-radius:3px;display:inline-block;}
-.legend .p{background:var(--pass-bg);box-shadow:inset 0 0 0 1px var(--pass-ink);}
-.legend .f{background:var(--fail-bg);box-shadow:inset 0 0 0 1px var(--fail-ink);}
-.legend code{font-family:var(--mono);color:var(--ink);font-size:11.5px;}
-
-/* ---- matrices ---- */
-.mx{margin-top:30px;}
-.mxh{display:flex;align-items:baseline;gap:11px;margin-bottom:11px;}
-.mx h3{font-size:17px;font-weight:730;letter-spacing:-.01em;margin:0;padding:0;border:0;}
-.mxc{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);padding:2px 9px;border-radius:20px;}
-.twwrap{position:relative;}
-.twtop{overflow-x:auto;overflow-y:hidden;height:0;}
-.twwrap.has-scroll .twtop{height:13px;margin-bottom:5px;}
-.twtop-in{height:1px;}
-.twtop::-webkit-scrollbar{height:10px;}
-.twtop::-webkit-scrollbar-track{background:var(--surface2);border-radius:6px;}
-.twtop::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px;}
-.twtop::-webkit-scrollbar-thumb:hover{background:var(--faint);}
-.twtop{scrollbar-width:thin;scrollbar-color:var(--line) var(--surface2);}
-.twwrap::after{content:"";position:absolute;top:18px;right:1px;bottom:1px;width:52px;background:linear-gradient(to right,transparent,var(--surface));border-radius:0 14px 14px 0;pointer-events:none;opacity:0;transition:opacity .2s;z-index:4;}
-.twwrap.sr::after{opacity:1;}
-/* Vertical scroll: only ~20 rows are shown at a time (the tables keep growing as models are added);
-   the rest scrolls inside the card. The header row is pinned so it survives both scroll axes. */
-.tw{overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);}
-.twwrap.sl thead th.ml,.twwrap.sl tbody th.ml{box-shadow:7px 0 9px -6px var(--colshadow);}
-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;}
-thead th{background:var(--surface2);color:var(--muted);font-family:var(--mono);font-weight:600;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;padding:9px 6px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;z-index:2;}
-thead th.ml{text-align:left;position:sticky;left:0;top:0;z-index:4;padding-left:14px;border-right:1px solid var(--line);}
-tr.hid{display:none;}
-.nores{padding:13px 15px;font-size:13px;color:var(--muted);}
-thead th.wtfh{color:var(--accent);background:var(--accent-soft);}
-a.hl{color:inherit;text-decoration:none;display:inline-block;min-width:1.05em;padding:1px 4px;border-radius:6px;transition:background .14s,color .14s;}
-a.hl:hover{background:var(--accent-soft);color:var(--accent);text-decoration:underline;text-underline-offset:2px;}
-a.hl:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
-thead th.wtfh a.hl{color:var(--accent);}
-tbody th.ml{position:sticky;left:0;background:var(--surface);text-align:left;white-space:nowrap;font-weight:600;color:var(--ink);padding:7px 12px 7px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);z-index:1;}
-tbody td{padding:6px 7px;text-align:center;font-family:var(--mono);font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line);color:var(--ink);}
-tbody tr:last-child td,tbody tr:last-child th{border-bottom:0;}
-td.num{color:var(--muted);}
-td.ctr.g{background:var(--pass-bg);color:var(--pass-ink);}
-td.ctr.r{background:var(--fail-bg);color:var(--fail-ink);}
-td.na{color:var(--faint);}
-.chip{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--muted);background:var(--surface2);display:inline-block;}
-.chip.t8{background:var(--accent-soft);color:var(--accent);border-color:transparent;}
-.chip.t16{background:var(--accent-soft);color:var(--accent);border-color:transparent;}
-tr[data-v]{transition:opacity .22s ease;}
-tr.dim{opacity:.26;}
-td.sc{white-space:nowrap;padding-right:12px;text-align:left;}
-.scn{font-weight:700;color:var(--ink);}
-.unf{color:#c62828;font-size:.78em;font-weight:700;margin-left:2px;cursor:help}
-.rsc{color:var(--accent);font-size:.78em;font-weight:700;margin-left:3px;cursor:help}
-/* cell markers of the scoring protocol. .tr = lost and the generation did not finish by itself; the
-   bar under the cell says why (scoring.stop_kind): solid .tc = token cap, dashed .tl = engine "length",
-   dotted .ta = engine abort. .rp = passes only on a larger-budget retry. .ob = the generation used
-   more tokens than the table's budget. .an = a cell of an annulled task (neither passed nor lost) */
-td.ctr.an{background:var(--surface2);color:var(--faint);}
-thead th.annh,thead th.annh a.hl,thead th.wtfh.annh a.hl{text-decoration:line-through;color:var(--faint);}
-td.ctr.ob{position:relative;}
-td.ctr.ob::before{content:"+";position:absolute;top:-1px;right:2px;font-size:.74em;font-weight:700;}
-.legend .obm{font-family:var(--mono);font-weight:700;color:var(--pass-ink);}
-.nrb{font-family:var(--mono);font-size:9.5px;font-weight:700;color:var(--fail-ink);border:1px solid var(--fail-ink);border-radius:10px;padding:0 6px;margin-left:6px;cursor:help;white-space:nowrap;}
-.star{color:var(--fail-ink);font-weight:700;}
-thead th .cav{display:block;font-size:8.5px;letter-spacing:0;text-transform:none;color:var(--fail-ink);font-weight:600;white-space:normal;line-height:1.15;max-width:96px;margin-left:auto;}
-.foot{font-size:12px;color:var(--muted);margin:7px 2px 0;max-width:980px;line-height:1.45;}
-/* the banner above the tables: what kind of measurement this is */
-.banner{max-width:1180px;margin:22px auto 0;background:var(--accent-soft);border:1px solid var(--accent);border-radius:14px;padding:13px 18px 12px;font-size:13.5px;color:var(--ink);}
-.banner h2{font-size:14.5px;margin:0 0 6px;font-weight:730;letter-spacing:-.01em;}
-.banner ol{margin:0;padding-left:21px;line-height:1.5;}
-.banner li{margin:3px 0;}
-.banner .n{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;}
-/* the family switch: collapsed by default, with a button that shows every row */
-.famrow{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);}
-.famsw{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;font-weight:640;color:var(--ink);cursor:pointer;user-select:none;}
-.famsw input{accent-color:var(--accent);width:16px;height:16px;}
-.fambtn{font:inherit;font-size:13.5px;font-weight:640;color:var(--surface);background:var(--accent);border:0;border-radius:10px;padding:8px 15px;cursor:pointer;}
-.fambtn:hover{filter:brightness(1.08);}
-.fambtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.famtxt{flex-basis:100%;font-size:12.5px;color:var(--muted);line-height:1.5;max-width:900px;}
-/* the line that says the families are collapsed: shown by default, so it must wrap on a narrow screen */
-.famline{flex-basis:100%;font-size:12.5px;color:var(--muted);font-family:var(--mono);line-height:1.45;}
-.famline:empty{display:none;}
-td.ctr.tr{box-shadow:inset 0 -2px 0 var(--fail-ink);}
-td.ctr.rp::after{content:"↑";font-size:.82em;margin-left:1px;}
-td.ctr.tl,td.ctr.ta,.legend .f.tl,.legend .f.ta{box-shadow:none;background-size:100% 2px;background-position:left bottom;background-repeat:no-repeat;}
-td.ctr.tl,.legend .f.tl{background-image:repeating-linear-gradient(90deg,var(--fail-ink) 0 6px,transparent 6px 9px);}
-td.ctr.ta,.legend .f.ta{background-image:repeating-linear-gradient(90deg,var(--fail-ink) 0 2px,transparent 2px 4px);}
-.dv{font-size:9.5px;color:var(--faint);border:1px solid var(--line);border-radius:8px;padding:0 4px;margin-left:5px;cursor:help;}
-td.pos,thead th.pos{font-family:var(--mono);color:var(--faint);white-space:nowrap;font-size:11px;padding-left:10px;padding-right:2px;text-align:right;}
-td.wsc{white-space:nowrap;color:var(--accent);font-weight:600;}
-.fb{font-family:var(--mono);font-size:9.5px;font-weight:500;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:0 6px;margin-left:6px;cursor:help;}
-.fb:empty{display:none;}
-tr.unr th.ml,tr.unr td{color:var(--faint);}
-td.ci{color:var(--muted);white-space:nowrap;text-align:left;}
-td.off{opacity:.45;}
-.legend .f.tr{box-shadow:inset 0 0 0 1px var(--fail-ink),inset 0 -4px 0 var(--fail-ink);}
-.legend .f.tl,.legend .f.ta{width:24px;background-size:100% 4px;box-shadow:inset 0 0 0 1px var(--fail-ink);}
-.meth{margin-top:13px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);}
-.meth summary{cursor:pointer;color:var(--accent);font-weight:600;font-family:var(--mono);font-size:12.5px;}
-.meth ul{margin:9px 0 0;padding-left:20px;max-width:900px;line-height:1.55;}
-.meth li{margin:4px 0;}
-.meth b{color:var(--ink);}
-.bar{display:inline-block;vertical-align:middle;width:42px;height:5px;border-radius:3px;background:var(--line);margin-left:9px;overflow:hidden;}
-.bar i{display:block;height:100%;background:var(--accent);border-radius:3px;}
-.xr{font-family:var(--mono);font-size:9px;color:var(--accent);margin-left:6px;letter-spacing:.02em;font-weight:500;}
-
-/* ---- search ---- */
-.srow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);}
-#q{font:inherit;font-size:13.5px;font-family:var(--mono);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink);min-width:min(320px,60vw);flex:1;}
-#q:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent;}
-#q.bad{border-color:var(--fail-ink);}
-.shint{font-size:12px;color:var(--faint);}
-.shint code{font-family:var(--mono);color:var(--muted);}
-.scount{font-size:12.5px;color:var(--muted);font-family:var(--mono);white-space:nowrap;}
-.rex{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;}
-.rex input{accent-color:var(--accent);}
-
-/* ---- integral score ---- */
-.wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px 22px;margin:14px 0 6px;}
-.wcell .wtop{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
-.wcell .wname{font-size:13.5px;font-weight:640;}
-.wcell .wk{font-family:var(--mono);font-size:17px;color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;}
-.wcell input[type=range]{margin-top:2px;}
-.wcell .wraw{font-family:var(--mono);font-size:11.5px;color:var(--muted);}
-.wcell .wraw b{color:var(--accent);}
-.wnote{font-size:12.5px;color:var(--faint);margin:2px 0 10px;line-height:1.5;max-width:820px;}
-.ibar{display:inline-block;vertical-align:middle;width:74px;height:6px;border-radius:3px;background:var(--line);margin-left:9px;overflow:hidden;}
-.ibar i{display:block;height:100%;background:var(--accent);border-radius:3px;}
-td.ival{text-align:left;white-space:nowrap;font-weight:700;padding-right:12px;}
-td.mval{color:var(--muted);}
-td.miss{color:var(--fail-ink);}
-.ipos{color:var(--faint);font-family:var(--mono);}
-td.etk{text-align:right;padding-right:14px;color:var(--muted);white-space:nowrap;}
-thead th.etk{text-align:right;padding-right:14px;}
-
-/* ---- test descriptions tab ---- */
-.tlede{font-size:13.5px;color:var(--muted);max-width:780px;margin:24px 0 4px;line-height:1.55;}
-.tsuite{margin-top:26px;}
-.tsh{font-size:15px;font-weight:730;letter-spacing:-.01em;margin:0 0 4px;display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;}
-.tsh .tsn{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--muted);}
-.test{scroll-margin-top:96px;background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:13px 16px;margin:10px 0;}
-.test:focus{outline:none;box-shadow:0 0 0 2px var(--accent);}
-.test:focus:not(:focus-visible){box-shadow:0 0 0 2px var(--accent);}
-.thd{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;}
-.colbadge{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px;min-width:26px;text-align:center;}
-.tid{font-family:var(--mono);font-size:11.5px;color:var(--faint);}
-.ttl{font-weight:670;font-size:14.5px;color:var(--ink);}
-.brief{margin:8px 0 0;font-size:13.5px;color:var(--muted);line-height:1.5;}
-.test details{margin-top:9px;}
-.test summary{cursor:pointer;font-size:12.5px;color:var(--accent);font-weight:600;font-family:var(--mono);list-style:none;display:inline-flex;align-items:center;gap:6px;width:max-content;}
-.test summary::-webkit-details-marker{display:none;}
-.test summary::before{content:"▸";display:inline-block;transition:transform .15s;}
-.test details[open] summary::before{transform:rotate(90deg);}
-.test summary:hover{text-decoration:underline;}
-.test summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px;}
-.detail{margin-top:10px;padding-top:11px;border-top:1px solid var(--line);display:grid;gap:9px;}
-.detail .row{font-size:13px;line-height:1.5;color:var(--ink);}
-.detail .lab{font-family:var(--mono);font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);display:block;margin-bottom:2px;}
-.test.flash{animation:flash 1.9s ease;}
-@keyframes flash{0%,16%{background:var(--accent-soft);border-color:var(--accent);}100%{background:var(--surface);border-color:var(--line);}}
-
-footer{border-top:1px solid var(--line);color:var(--faint);font-size:12.5px;padding:22px 0 44px;margin-top:24px;}
-footer a{color:var(--muted);}
-footer a:hover{color:var(--accent);}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
+a{color:var(--acc);text-underline-offset:2px}
+button{font:inherit;color:inherit;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[id]{scroll-margin-top:72px}
+h1,h2,h3,h4{text-wrap:balance}
+span.sr,caption.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
+.skip{position:absolute;left:8px;top:-60px;z-index:30;background:var(--acc);color:var(--on-acc);padding:8px 12px;border-radius:6px}
+.skip:focus{top:8px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+/* header */
+header.top{background:var(--paper);border-bottom:1px solid var(--frost)}
+.hbar{max-width:1120px;margin:0 auto;padding:0 24px;min-height:56px;display:flex;align-items:center;gap:8px 24px}
+h1{margin:0;font-size:20px;font-weight:650;line-height:1.2}
+.tabs{display:flex;gap:4px}
+.tabs button{border:0;background:none;min-height:44px;padding:0 10px;font-size:14px;color:var(--slate);cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--acc)}
+.tabs button:hover{color:var(--ink)}
+.tools{margin-left:auto;display:flex;align-items:center;gap:8px}
+.langsw{display:flex;border:1px solid var(--frost);border-radius:6px;overflow:hidden}
+.langsw button{border:0;background:none;min-width:40px;min-height:36px;font-size:13px;font-weight:600;color:var(--slate);cursor:pointer}
+.langsw button[aria-pressed=true]{background:var(--mist);color:var(--ink)}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:38px;border:1px solid var(--frost);border-radius:6px;background:none;color:var(--slate);cursor:pointer}
+.iconbtn svg{width:20px;height:20px}
+.iconbtn .sun{display:none}
+:root[data-theme=dark] .iconbtn .sun{display:block}
+:root[data-theme=dark] .iconbtn .moon{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .iconbtn .sun{display:block}:root:not([data-theme=light]) .iconbtn .moon{display:none}}
+.pdf{font-size:13px;font-weight:600;text-decoration:none;padding:9px 10px;border:1px solid var(--frost);border-radius:6px;color:var(--slate)}
+.langsw button:hover,.iconbtn:hover,.pdf:hover{color:var(--ink)}
+@media (min-width:900px){header.top{position:sticky;top:0;z-index:5}}
+main{padding-bottom:16px}
+.panel{display:none}
+.panel.active{display:block}
+/* memory picker and rank switch */
+.pick{padding-top:24px}
+#pick-h{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--slate)}
+.prow{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px}
+.presets{display:flex;gap:4px}
+.presets button{width:48px;height:44px;border:1px solid var(--frost);border-radius:6px;background:var(--paper);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer}
+.presets button:hover{border-color:var(--slate)}
+.presets button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.unit{font-size:13px;color:var(--slate);margin-left:-8px}
+.slide{display:flex;align-items:center;gap:12px;flex:1 1 220px;min-width:200px;max-width:340px}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:pointer;flex:1;min-width:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--frost)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--acc);border:2px solid var(--paper)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--frost)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--paper)}
+#gbo{font-size:13px;font-weight:600;min-width:48px;font-variant-numeric:tabular-nums}
+#gcnt{font-size:13px;font-weight:500;color:var(--slate);font-variant-numeric:tabular-nums}
+.ranksw{display:inline-flex;margin-top:16px;gap:4px;border-bottom:1px solid var(--frost)}
+.ranksw button{border:0;background:none;min-height:44px;padding:0 12px;font-size:14px;color:var(--slate);cursor:pointer}
+.ranksw button[aria-pressed=true]{color:var(--acc);font-weight:600;box-shadow:inset 0 -2px var(--acc)}
+.ranksw button:hover{color:var(--ink)}
+/* the answer */
+.answer{margin-top:24px}
+#lead{font-size:17px;line-height:1.45;margin:0 0 16px;max-width:80ch}
+#lead b{font-weight:600}
+table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ans th,.ans td{padding:0 8px;height:44px;text-align:left;vertical-align:middle}
+.ans thead th{height:32px;font-size:13px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost)}
+.ans tbody{border-top:1px solid var(--frost)}
+.ans thead+tbody{border-top:0}
+.ans tr.r:hover>*{background:var(--mist)}
+.ans .c-pos{width:64px;white-space:nowrap;line-height:1.15}
+.ans .pl{font-weight:600}
+.ans .tl{display:block;font-size:12px;color:var(--slate)}
+.ans tbody.tie td.c-pos{box-shadow:inset 2px 0 var(--frost)}
+.ans th.c-name{font-weight:600}
+.ans .nm{font-size:15px}
+.fam{border:0;background:none;padding:4px 6px;margin-left:6px;font-size:13px;font-weight:500;color:var(--acc);cursor:pointer;border-radius:4px;min-height:32px}
+.fam:hover{background:var(--mist)}
+.ans .c-gb,.ans .c-i,.ans .c-s{text-align:right;white-space:nowrap}
+.ans .c-gb{width:56px;color:var(--slate)}
+.ans .c-i{width:64px}
+.ans td.c-i{font-size:17px;font-weight:650}
+.ans .c-ci{width:28%;min-width:180px;padding:0 20px}
+.ans .c-s{width:88px;color:var(--slate)}
+.ans .c-s.on{color:var(--ink);font-weight:600}
+.trk,.ax{position:relative;display:block;height:20px}
+.trk::before{content:"";position:absolute;left:0;right:0;top:9px;height:1px;background:var(--frost)}
+.trk::after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed var(--frost)}
+.ax i{position:absolute;top:2px;transform:translateX(-50%);font-style:normal;font-size:12px;color:var(--slate)}
+.ax i:first-child{transform:none}
+.ax i:last-child{transform:translateX(-100%)}
+.trk .wk{position:absolute;top:9px;height:2px;background:var(--acc);z-index:1}
+.trk .wk::before,.trk .wk::after{content:"";position:absolute;top:-3px;width:1px;height:8px;background:var(--acc)}
+.trk .wk::before{left:0}
+.trk .wk::after{right:0}
+.trk .wk.clip::before{content:"\2039";width:auto;height:auto;background:none;color:var(--acc);top:-10px;left:-1px;font-size:13px;line-height:1}
+.trk .dt{position:absolute;top:6px;width:7px;height:7px;transform:translateX(-50%);border-radius:50%;background:var(--acc);z-index:2}
+.ans tr.tx{display:none}
+.ans tbody.open tr.tx{display:table-row}
+.ans tr.more td,.ans tr.mem td{height:auto;padding-top:2px;padding-bottom:10px}
+.lnk{border:0;background:none;padding:6px 0;color:var(--acc);font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:2px;min-height:32px}
+.read .lnk{padding:0;min-height:0;font-size:inherit;line-height:inherit}
+.ans tr.mem ul{margin:0;padding:0;list-style:none;columns:3 220px;column-gap:24px;font-size:14px;color:var(--slate)}
+.ans tr.mem li{break-inside:avoid;padding:2px 0}
+.ans tr.mem b{color:var(--ink);font-weight:600}
+.axm{display:none}
+.nrline{margin:12px 0 0;font-size:14px;color:var(--slate)}
+.read{margin:16px 0 0;font-size:14px;color:var(--slate);max-width:96ch}
+.allp{margin:12px 0 0}
+.allfit{border:1px solid var(--frost);border-radius:6px;background:var(--paper);min-height:44px;padding:0 16px;font-size:14px;font-weight:600;color:var(--acc);cursor:pointer}
+.allfit:hover{border-color:var(--acc)}
+.info{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1px solid var(--rule);border-radius:50%;background:var(--paper);color:var(--slate);font-size:12px;font-weight:600;cursor:pointer;position:relative;vertical-align:1px}
+.info::before{content:"";position:absolute;left:-11px;top:-11px;right:-11px;bottom:-11px}
+.info:hover{color:var(--ink);border-color:var(--slate)}
+.est::before{content:"\2248";content:"\2248" / "около"}
+:root:lang(en) .est::before{content:"\2248";content:"\2248" / "about"}
+/* status line */
+.banner{margin:32px 0 0;background:var(--mist);padding:10px 16px}
+.banner .st{margin:0;font-size:13px;font-weight:500;color:var(--slate);line-height:1.5}
+.banner .n{color:var(--ink);font-weight:600}
+/* folds */
+.folds{margin-top:48px;padding:0 16px}
+.folds>h2,.folds>.control,.folds>details,.mx summary,.mx .fbody>:not(.twwrap){max-width:1072px;margin-left:auto;margin-right:auto}
+.fh{margin-bottom:8px;font-size:13px;font-weight:500;color:var(--slate)}
+.folds summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px;padding:12px 0 12px 24px;position:relative;border-top:1px solid var(--rule)}
+.folds summary::-webkit-details-marker{display:none}
+.folds summary::before{content:"\25B8";position:absolute;left:4px;top:12px;font-size:14px;color:var(--slate);transition:transform .12s}
+.folds details[open]>summary::before{transform:rotate(90deg)}
+.folds summary h3,.folds summary .ft,.folds details.meth>summary{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.folds summary .sub{font-size:14px;color:var(--slate)}
+.folds summary:hover h3,.folds summary:hover .ft,.folds details.meth>summary:hover{color:var(--acc)}
+.folds details.meth{border-bottom:1px solid var(--rule)}
+.fbody{padding:16px 0 24px}
+/* the toolbar of the tables: only while a table is open */
+.control{display:none;margin-bottom:12px;padding:8px 0;align-items:center;flex-wrap:wrap;gap:8px 24px;font-size:14px;border-bottom:1px solid var(--frost);background:var(--paper)}
+.folds.anyopen .control{display:flex}
+@media (min-width:900px){.control{position:sticky;top:56px;z-index:4}}
+.cg{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
+#mxstat{color:var(--slate);font-size:13px}
+.sbtn{border:1px solid var(--frost);border-radius:6px;background:var(--paper);min-height:36px;padding:0 12px;font-size:13px;font-weight:600;cursor:pointer}
+.sbtn[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.famsw{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer}
+.famsw input,.rex input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.fambtn{border:0;background:none;padding:6px 0;color:var(--acc);font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.famline{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#q{height:36px;width:240px;padding:0 10px;border:1px solid var(--frost);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+#q.bad{border-color:var(--fail)}
+.rex{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--slate);cursor:pointer}
+.scount{font-size:13px;color:var(--slate);font-variant-numeric:tabular-nums}
+/* the tables */
+.twwrap{position:relative}
+.tw{display:flex;overflow:auto;max-height:calc(100dvh - 120px);overscroll-behavior:contain;border-top:1px solid var(--frost);border-bottom:1px solid var(--frost)}
+.tw>table{flex:none;margin:0 auto}
+.twwrap::after{content:"";position:absolute;top:0;right:0;bottom:0;width:32px;background:linear-gradient(to right,transparent,var(--paper));pointer-events:none;opacity:0;transition:opacity .12s}
+.twwrap.fr::after{opacity:1}
+.mx table{border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+.mx th,.mx td{height:28px;padding:0 6px;white-space:nowrap;text-align:center;background-color:var(--paper)}
+.mx thead th{position:sticky;top:0;z-index:2;height:34px;font-size:12px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost);vertical-align:bottom;padding-bottom:5px}
+.mx td.pos,.mx th.pos{position:sticky;left:0;z-index:1;width:64px;min-width:64px;max-width:64px;text-align:right;color:var(--slate);font-size:13px;padding:0 8px 0 4px}
+.mx th.ml{position:sticky;left:64px;z-index:1;min-width:206px;max-width:206px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
+.mx thead th.pos,.mx thead th.ml{z-index:3}
+.mx td.num{color:var(--slate);text-align:right;min-width:40px}
+.mx td.sc{text-align:left;min-width:96px;padding:0 8px}
+.scn{font-weight:600}
+.unf,.rsc{font-size:12px;color:var(--slate);margin-left:3px;cursor:help}
+.rsc{color:var(--acc)}
+.mx a.hl{display:block;min-width:18px;color:var(--slate);text-decoration:none;line-height:24px}
+.mx a.hl:hover{color:var(--acc);text-decoration:underline}
+.mx thead th.wtfh,.mx thead th.wtfh a.hl{color:var(--acc)}
+.mx thead th.annh,.mx thead th.annh a.hl{text-decoration:line-through;color:var(--slate)}
+.mx td.na{color:var(--slate);padding:0}
+.mx td.wsc{min-width:56px}
+.mx td.etk,.mx th.etk{min-width:64px;text-align:right;color:var(--slate);padding-right:10px}
+.cav{display:block;font-size:10px;line-height:1.15;white-space:normal;max-width:84px;margin-left:auto}
+.star{color:var(--slate)}
+.dv{font-size:11px;color:var(--slate);border:1px solid var(--frost);border-radius:6px;padding:0 4px;margin-left:4px;cursor:help}
+.mx tr.hid,.mx tr.hv,.mx tr.tie-x{display:none}
+.mx tr.dim{opacity:.5}
+.mx tbody tr:hover>*{background-color:var(--mist)}
+.mx tr.gs:not(:first-child)>*{border-top:1px solid var(--rule)}
+.mx tr.prep td.pos{color:transparent}
+.xr{display:none;margin-left:6px;font-size:12px;font-weight:400;color:var(--slate)}
+.mx tr:hover .xr,.mx th.ml:focus-within .xr{display:inline}
+.fb:not(:empty){margin-left:6px;font-size:12px;font-weight:500;color:var(--acc);cursor:help}
+.nrb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--slate);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--slate);cursor:help;white-space:nowrap}
+.mx tr.tiemore td{text-align:left;height:40px;padding-left:72px}
+.foot,.keyline,.icount{font-size:13px;color:var(--slate)}
+.foot{margin-top:8px;margin-bottom:0}
+.keyline{margin-top:0;margin-bottom:8px}
+.icount{margin-top:0;margin-bottom:8px}
+/* the task cells: one glyph per state; the fill is the second channel */
+.mx td.ctr{width:22px;min-width:22px;max-width:22px;padding:0;border:1px solid var(--paper);font-size:13px;line-height:1;position:relative}
+td.ctr.g::before{content:"\2713";content:"\2713" / "решена";color:var(--pass)}
+td.ctr.r{background-color:var(--failbg);color:var(--fail);font-weight:600}
+.mx tbody tr:hover>td.ctr.r{background-color:var(--failbg)}
+td.ctr.r::before{content:"\2717";content:"\2717" / "не решена"}
+td.ctr.tr.tc::before{content:"\2026";content:"\2026" / "не закончила: лимит токенов"}
+td.ctr.tl::before{content:"\2026";content:"\2026" / "остановлена движком по длине"}
+td.ctr.tl,i.f.tl{background-image:repeating-linear-gradient(90deg,var(--fail) 0 3px,transparent 3px 5px);background-size:100% 2px;background-position:left bottom;background-repeat:no-repeat}
+td.ctr.ta::before{content:"\2298";content:"\2298" / "оборвана движком"}
+td.ctr.rp::after,td.ctr.ob::after,i.f.rp::after,i.p.ob::after{position:absolute;top:1px;right:1px;font-size:9px;line-height:1;font-weight:700;color:var(--acc)}
+td.ctr.rp::after{content:"\2191";content:"\2191" / "повтор прошёл"}
+td.ctr.ob::after{content:"+";content:"+" / "бюджет выше табличного"}
+td.ctr.rp.ob::after{content:"\2191+";content:"\2191+" / "повтор прошёл; бюджет выше табличного"}
+td.ctr.an{background-color:var(--mist);color:var(--slate)}
+td.ctr.an::before{content:"\2013";content:"\2013" / "аннулирована"}
+:root:lang(en) td.ctr.g::before{content:"\2713";content:"\2713" / "solved"}
+:root:lang(en) td.ctr.r::before{content:"\2717";content:"\2717" / "not solved"}
+:root:lang(en) td.ctr.tr.tc::before{content:"\2026";content:"\2026" / "did not finish: token limit"}
+:root:lang(en) td.ctr.tl::before{content:"\2026";content:"\2026" / "stopped by the engine at length"}
+:root:lang(en) td.ctr.ta::before{content:"\2298";content:"\2298" / "cut off by the engine"}
+:root:lang(en) td.ctr.rp::after{content:"\2191";content:"\2191" / "retry passed"}
+:root:lang(en) td.ctr.ob::after{content:"+";content:"+" / "over the table budget"}
+:root:lang(en) td.ctr.rp.ob::after{content:"\2191+";content:"\2191+" / "retry passed; over the table budget"}
+:root:lang(en) td.ctr.an::before{content:"\2013";content:"\2013" / "annulled"}
+.keyline i,.key i{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;vertical-align:middle;font-style:normal;font-size:13px;font-weight:600;position:relative}
+i.p::before{content:"\2713";content:"\2713" / "";color:var(--pass)}
+i.f{background-color:var(--failbg);color:var(--fail)}
+i.f::before{content:"\2717";content:"\2717" / ""}
+i.f.tr::before,i.f.tl::before{content:"\2026";content:"\2026" / ""}
+i.f.ta::before{content:"\2298";content:"\2298" / ""}
+i.f.rp::after{content:"\2191";content:"\2191" / ""}
+i.p.ob::after{content:"+";content:"+" / ""}
+i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
+.annk{text-decoration:line-through;color:var(--slate)}
+.obm{color:var(--acc);font-weight:700}
+/* the key */
+.keycols{display:grid;grid-template-columns:1fr 1fr;gap:16px 48px}
+.key h4{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--slate)}
+.key dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:baseline;font-size:14px}
+.key dt{white-space:nowrap;font-weight:600;min-width:28px}
+.key dd{margin:0}
+.kt{font-variant-numeric:tabular-nums}
+.fbk{color:var(--acc)}
+/* the method */
+.meth ul{margin:0;padding-left:20px}
+.meth li{max-width:76ch}
+.meth li{margin:8px 0}
+.meth code{font-size:13px}
+.meth-ru{font-size:13px;color:var(--slate);margin:16px 0 0}
+:root:not(:lang(en)) .meth-en,:root:not(:lang(en)) .ru-note{display:none}
+/* the overall table */
+.folds details.wts>summary{min-height:44px;padding:10px 0 10px 24px;border-top:0;font-size:15px;font-weight:600;color:var(--acc)}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px 24px;margin:4px 0 8px}
+.wcell .wtop{display:flex;justify-content:space-between;align-items:baseline}
+.wcell .wname{font-size:14px;font-weight:600}
+.wcell .wk{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.wcell input[type=range]{width:100%}
+.wraw{font-size:13px;color:var(--slate)}
+.wnote{font-size:13px;color:var(--slate);margin:4px 0 8px;max-width:76ch}
+.mx td.ival{text-align:left;font-weight:650;padding-right:12px}
+.ibar{display:inline-block;vertical-align:middle;width:56px;height:4px;background:var(--frost);margin-left:8px}
+.ibar i{display:block;height:100%;background:var(--acc)}
+.mx td.ci{text-align:left;color:var(--slate)}
+.mx td.miss{color:var(--slate)}
+.mx td.off{opacity:.45}
+.mx tr.unr th.ml,.mx tr.unr td{color:var(--slate)}
+.mx td.nores{padding:12px;color:var(--slate);text-align:left}
+/* the tests tab */
+.tests{padding-top:24px}
+.tlede{font-size:15px;color:var(--slate);max-width:72ch;margin:0}
+.tsuite{margin-top:32px}
+.tsh{font-size:17px;font-weight:600;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.tsn{font-size:13px;font-weight:500;color:var(--slate)}
+.test{padding:12px 0;border-top:1px solid var(--frost)}
+.thd{display:flex;align-items:baseline;gap:12px}
+.colbadge{flex:none;width:32px;text-align:right;font-weight:600;color:var(--slate);font-variant-numeric:tabular-nums}
+.ttl{font-weight:600}
+.tid{font-size:12px;color:var(--slate)}
+.test .brief,.test details{margin:4px 0 0 44px;max-width:76ch}
+.brief{font-size:14px;color:var(--slate)}
+.brief.annp{color:var(--ink)}
+.test summary{cursor:pointer;color:var(--acc);font-size:14px;min-height:32px;display:inline-flex;align-items:center}
+.ru-note{font-size:13px;color:var(--slate);margin:0}
+.detail{display:grid;gap:8px;padding:8px 0 4px;font-size:14px}
+.detail .lab{display:block;font-size:12px;font-weight:600;color:var(--slate)}
+.test.flash{background:var(--mist)}
+footer{border-top:1px solid var(--frost);margin-top:48px}
+footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--slate)}
+#tip{position:absolute;z-index:20;max-width:320px;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font-size:13px;line-height:1.4}
+#tip[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media (max-width:599px){
+  .wrap,.hbar{padding-left:16px;padding-right:16px}
+  .hbar{flex-wrap:wrap;padding-top:8px;padding-bottom:4px;gap:4px 8px}
+  h1{font-size:18px;flex:1 1 100%}
+  .pdf{display:none}
+  .tabs button{padding:0 6px;font-size:13px}
+  .langsw button{min-width:44px;min-height:44px}
+  .iconbtn{width:44px;height:44px}
+  .presets{flex:1 1 100%}
+  .presets button{flex:1;width:auto}
+  .unit{display:none}
+  .slide{max-width:none;flex:1 1 60%}
+  .ranksw{display:flex;width:100%}
+  .ranksw button{flex:1;padding:0 2px;font-size:13px;white-space:nowrap}
+  #lead{font-size:16px}
+  .ans thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .axm{display:block;margin:0 0 2px 48px}
+  table.ans,.ans tbody{display:block}
+  .ans tr.r{display:flex;flex-wrap:wrap;align-items:baseline;padding:8px 0}
+  .ans tr.r::before{content:"";order:4;flex-basis:100%;height:0}
+  .ans tr.r>*{height:auto;padding:0}
+  .ans tr.r .c-pos{order:1;flex:none;width:48px;white-space:nowrap}
+  .ans tr.r .c-name{order:2;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .ans tr.r .fam{display:block;margin:2px 0 0;padding:4px 0}
+  .ans tr.r .c-i{order:3;width:auto;padding-left:8px}
+  .ans tr.r .c-gb{order:5;width:auto;margin-left:48px;font-size:13px}
+  .ans tr.r .c-gb::after{content:" " attr(data-l)}
+  .ans tr.r .c-s{order:6;width:auto;margin-left:12px;font-size:13px}
+  .ans tr.r .c-s::before{content:attr(data-l) " ";color:var(--slate);font-weight:400}
+  .ans tr.r .c-ci{order:8;flex:1 1 100%;margin:6px 0 0 48px;min-width:0;width:auto}
+  .ans tr.r .trk{height:12px}
+  .ans tr.r .trk::before,.ans tr.r .trk .wk{top:5px}
+  .ans tr.r .trk .dt{top:2px}
+  .ans tbody.tie td.c-pos{box-shadow:none}
+  .ans tr.more,.ans tr.mem{display:block;padding-left:48px}
+  .ans tr.more td,.ans tr.mem td{display:block;padding:0;height:auto}
+  .ans tr.more td:first-child,.ans tr.mem td:first-child{display:none}
+  .ans tr.mem[hidden]{display:none}
+  .ans tbody.open tr.tx{display:flex}
+  .folds{padding:0 8px}
+  .control{flex-direction:column;align-items:stretch}
+  #q{width:100%;font-size:16px}
+  .keycols{grid-template-columns:1fr}
+  .mx table{font-size:13px}
+  .mx td.pos,.mx th.pos{width:56px;min-width:56px;max-width:56px;font-size:12px;padding:0 4px 0 2px}
+  .mx th.ml{left:56px;min-width:124px;max-width:124px;font-size:13px}
+  .wgrid{grid-template-columns:1fr}
+  .test .brief,.test details{margin-left:0}
+}
+@media (max-width:359px){.ranksw{display:grid;grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
+<a class="skip" href="#answer" data-i18n="skip">@@skip@@</a>
 <header class="top"><div class="hbar">
-  <div class="brand"><span class="eyebrow">Local LLM Benchmark</span><h1>Лучшие локальные модели для вашего GPU</h1></div>
-  <nav class="tabs" role="tablist" aria-label="Разделы">
-    <button type="button" role="tab" data-tab="results" aria-selected="true" aria-controls="tab-results">Результаты</button>
-    <button type="button" role="tab" data-tab="tests" aria-selected="false" aria-controls="tab-tests">Описание тестов</button>
-  </nav>
-  <div class="spacer"></div>
-  <button class="tog" id="tt" type="button">Тема</button>
+<h1 data-i18n="h1">@@h1@@</h1>
+<nav class="tabs" role="tablist" aria-label="@@tabs_aria@@" data-i18n-label="tabs_aria">
+<button type="button" role="tab" data-tab="results" aria-selected="true" aria-controls="tab-results" data-i18n="tab_results">@@tab_results@@</button>
+<button type="button" role="tab" data-tab="tests" aria-selected="false" aria-controls="tab-tests" data-i18n="tab_tests">@@tab_tests@@</button>
+</nav>
+<div class="tools">
+<div class="langsw" id="langsw" role="group" aria-label="@@lang_aria@@" data-i18n-label="lang_aria"><button type="button" data-lang="ru" lang="ru" translate="no" aria-pressed="true">RU</button><button type="button" data-lang="en" lang="en" translate="no" aria-pressed="false">EN</button></div>
+<button type="button" id="tt" class="iconbtn" aria-pressed="false" aria-label="@@theme@@" data-i18n-label="theme"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/></svg></button>
+<a class="pdf" href="benchmark_combined_report.pdf" title="@@pdf_title@@" data-i18n-title="pdf_title">PDF</a>
+</div>
 </div></header>
-
 <main>
-  <section id="tab-results" class="panel active" role="tabpanel" aria-label="Результаты">
-    <div class="pw wide">
-      __BANNER__
-      <section class="control" aria-label="Фильтр по памяти GPU">
-        <div class="lab">Память GPU</div>
-        <div class="readout"><span class="gbval" id="gbo">48 GB</span><span class="fit" id="gcnt" role="status" aria-live="polite"></span></div>
-        <input type="range" id="gb" min="6" max="48" step="1" value="48" aria-label="Память GPU в гигабайтах"/>
-        <div class="ticks"><span>6</span><span>16</span><span>24</span><span>32</span><span>48</span></div>
-        <div class="legend">
-          <span class="sw"><i class="p"></i>тест пройден</span>
-          <span class="sw"><i class="f"></i>не пройден</span>
-          <span>число в ячейке — <code>ток/с</code></span>
-          <span>клик по <code>№</code> теста — открыть его описание</span>
-          <span><code>Ток/зад</code> — медиана выходных токенов на задачу (меньше = экономичнее и быстрее до ответа)</span>
-          <span>надстрочно — место в др. бенчах: <code>c</code> кодинг · <code>t</code> текст · <code>r</code> ризонинг</span>
-          <span><code>№</code> — место; равные баллы делят группу мест (<code>54–58</code>), внутри группы порядок алфавитный</span>
-          <span class="sw"><i class="f tr"></i>красная со сплошной чертой — генерация не закончилась сама: дошла до лимита токенов</span>
-          __KINDS__
-          <span><code>↑</code> в красной ячейке — базовая попытка не прошла, повтор с увеличенным бюджетом прошёл; в балл не входит</span>
-          __LEGEND_EXTRA__
-          <span><code>ток/с</code><span class="star">*</span> — __SPEEDMARK__: справочно, на место не влияет; метка <code>1к</code> / <code>2к</code> — на скольких видеокартах шёл прогон (есть только там, где это записано)</span>
-        </div>
-        <div class="famrow">
-          <label class="famsw" title="__FAMTIP__"><input type="checkbox" id="fam" checked/> <span>свернуть семейства</span></label>
-          <button type="button" class="fambtn" id="famall" aria-controls="fam">Показать все строки, включая производные</button>
-          <span class="famline" id="famnote"></span>
-          <span class="famtxt">__FAMTXT__</span>
-        </div>
-        <div class="srow">
-          <input id="q" type="search" placeholder="поиск модели:  qwen*   *coder*   ^gemma" autocomplete="off" spellcheck="false" aria-label="Поиск модели по имени"/>
-          <label class="rex"><input type="checkbox" id="rex"/> regex</label>
-          <span class="scount" id="scount"></span>
-          <span class="shint"><code>*</code> и <code>?</code> — подстановки; без них ищется вхождение. С «regex» — полноценное регулярное выражение.</span>
-        </div>
-        <details class="meth"><summary>Как считается балл — протокол подсчёта __PROTO__ (с __SINCE__)</summary>
-          <ul>
-            <li><b>Одна попытка на ячейку.</b> Балл ячейки — базовая попытка модели. Повторный запуск с увеличенным бюджетом токенов показан значком <code>↑</code>, но в балл не входит. Раньше засчитывалась лучшая из попыток, а повтор получала только часть моделей — одни оценивались по одной попытке, другие по двум-трём.</li>
-            __LI_CODING__
-            <li><b>Места — группами.</b> Модели с равным баллом делят группу мест (<code>54–58</code>): это одна ступень, а не пять разных мест. Внутри группы порядок алфавитный. Скорость ничью не разбивает: она измерялась в разных условиях (одна видеокарта или две, с ускоренным декодированием и без, разные движки) и показана справочно, вместе с размещением на картах там, где оно записано. Поиск по имени только скрывает строки — места от него не меняются.</li>
-            <li><b>Не закончено — не то же, что неверно.</b> Черта под красной ячейкой и <code>*N</code> у балла означают, что генерация не остановилась сама. Причин три, и они показаны по-разному: сплошная черта — выдано ровно столько токенов, сколько разрешал лимит; пунктирная — движок сам сообщил об остановке по длине (кончился лимит токенов или окно контекста); точечная — движок оборвал генерацию, не вернув ни счётчика токенов, ни причины (защита от повторов или падение процесса). Ответ, который модель закончила сама, так не помечается, даже если он остановился за несколько токенов до лимита.</li>
-            <li><b>Нет сюиты — нет места.</b> Модель, не проходившая сюиту, не получает за неё ноль: в интегральной таблице она показана без места.</li>
-            __SAMPLING__
-            __METH_EXTRA__
-          </ul>
-        </details>
-      </section>
-      __MATS__
-
-      <section class="mx" id="integral">
-        <div class="mxh"><h3>Интегральная оценка</h3><span class="mxc" id="icount"></span></div>
-        <p class="tlede" style="margin:0 0 4px">
-          <b>I = K<sub>c</sub>·F<sub>c</sub> + K<sub>t</sub>·F<sub>t</sub> + K<sub>r</sub>·F<sub>r</sub></b>,
-          где F — доля пройденных задач сюиты (кодинг — __NC_BASE__; WTF в I не входит).
-          I модели зависит только от её собственных ответов и не меняется, когда в таблицу добавляют или из неё убирают другие модели.
-          <b>Место</b> — группа равных: «54–58» значит, что пять моделей с одинаковым I делят места с 54-го по 58-е; внутри группы порядок алфавитный, скорость на место не влияет.
-          <b>95% ДИ</b> — интервал для самой оценки I при выбранных весах. Он собран из интервалов Уилсона трёх сюит (__NC__, __NT__ и __NR__ задач) по правилу «квадрат и сумма» (MOVER, Ньюкомб):
-          вниз от I откладывается √Σ K²·(F − l)², вверх — √Σ K²·(u − F)², где [l, u] — интервал Уилсона сюиты. Поэтому интервал всегда содержит I, двигается вместе с ползунками,
-          а при весе 1 у одной сюиты совпадает с её интервалом Уилсона; сюита с нулевым весом в него не входит.
-          Он показывает, насколько точно такой набор задач вообще способен измерить модель: если интервалы двух моделей перекрываются, эти задачи их не различают.
-          Ячейки считаются независимыми испытаниями; разброс между повторными прогонами одной и той же модели в интервал не входит.
-          Модель, не проходившая сюиту с ненулевым весом, показана внизу без места (<b style="color:var(--fail-ink)">—</b>), а не с нулём; обнулите вес этой сюиты — и модель получит место по остальным.
-          Строка с пометкой «вне зачёта» места не получает при любых весах: её условия прогона отличались от условий таблицы.
-        </p>
-        <div class="wgrid">
-          <div class="wcell">
-            <div class="wtop"><span class="wname">Кодинг</span><span class="wk" id="wcv">33</span></div>
-            <input type="range" id="wc" min="0" max="100" value="33" aria-label="Значимость кодинга, 0-100"/>
-            <div class="wraw">K<sub>c</sub> = <b id="kc">0.33</b></div>
-          </div>
-          <div class="wcell">
-            <div class="wtop"><span class="wname">Текст</span><span class="wk" id="wtv">33</span></div>
-            <input type="range" id="wt" min="0" max="100" value="33" aria-label="Значимость текста, 0-100"/>
-            <div class="wraw">K<sub>t</sub> = <b id="kt">0.33</b></div>
-          </div>
-          <div class="wcell">
-            <div class="wtop"><span class="wname">Ризонинг</span><span class="wk" id="wrv">33</span></div>
-            <input type="range" id="wr" min="0" max="100" value="33" aria-label="Значимость ризонинга, 0-100"/>
-            <div class="wraw">K<sub>r</sub> = <b id="kr">0.33</b></div>
-          </div>
-        </div>
-        <p class="wnote">Каждый ползунок задаёт свою «значимость» 0–100 и двигается независимо от других.
-        K — уже нормированные веса (значимость ÷ сумма значимостей), их сумма всегда 1; если все три обнулить, берутся равные доли.</p>
-        <div class="twwrap"><div class="tw"><table aria-label="Интегральная оценка">
-          <thead><tr><th scope="col" class="pos" title="Место. Модели с равным I делят группу мест; внутри группы порядок алфавитный">№</th><th scope="col" class="ml">Модель</th><th scope="col">ГБ</th><th scope="col">GPU</th>
-            <th scope="col" title="Кодинг: пройдено из __NC__ базовых задач (WTF не входит)">Кодинг</th><th scope="col" title="Текст: пройдено из __NT__">Текст</th><th scope="col" title="Ризонинг: пройдено из __NR__">Ризонинг</th><th scope="col" class="sc">I</th>
-            <th scope="col" title="95% интервал для самой оценки I при текущих весах: интервалы Уилсона сюит, объединённые по правилу «квадрат и сумма» (MOVER). Всегда содержит I и меняется вместе с ползунками. Перекрывающиеся интервалы — модели этим набором задач не различаются">95% ДИ для I</th><th scope="col" class="wtfh" title="__WTFTIP__ В I и в место не входит">WTF</th><th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это записал; без метки размещение не записано">ток/с<span class="star">*</span><span class="cav">__SPEEDMARK__</span></th></tr></thead>
-          <tbody id="ibody"></tbody>
-        </table></div></div>
-        <p class="foot"><span class="star">*</span> <b>ток/с — __SPEEDMARK__</b>: __SPEEDFOOT__</p>
-      </section>
-    </div>
-  </section>
-
-  <section id="tab-tests" class="panel" role="tabpanel" aria-label="Описание тестов">
-    <div class="pw">
-      __DESCS__
-    </div>
-  </section>
+<section id="tab-results" class="panel active" role="tabpanel" aria-label="@@tab_results@@" data-i18n-label="tab_results">
+<div class="wrap">
+<section class="pick" aria-labelledby="pick-h">
+<h2 id="pick-h" data-i18n="pick_h">@@pick_h@@</h2>
+<div class="prow">
+<div class="presets" role="group" aria-label="@@presets_aria@@" data-i18n-label="presets_aria">__PRESETS__</div>
+<span class="unit" data-i18n="gb">@@gb@@</span>
+<div class="slide"><input type="range" id="gb" min="6" max="48" step="1" value="16" aria-label="@@slider_aria@@" data-i18n-label="slider_aria"/><output id="gbo" for="gb">16 @@gb@@</output></div>
+<span id="gcnt" role="status" aria-live="polite">__GCNT__</span>
+</div>
+<div class="ranksw" role="group" aria-label="@@rank_aria@@" data-i18n-label="rank_aria"><button type="button" data-mode="I" aria-pressed="true" data-i18n="rank_i">@@rank_i@@</button><button type="button" data-mode="c" aria-pressed="false" data-i18n="rank_c">@@rank_c@@</button><button type="button" data-mode="t" aria-pressed="false" data-i18n="rank_t">@@rank_t@@</button><button type="button" data-mode="r" aria-pressed="false" data-i18n="rank_r">@@rank_r@@</button></div>
+</section>
+<section class="answer" id="answer" aria-labelledby="lead">
+<p id="lead">__LEAD__</p>
+<div id="alist">__ANSWER__</div>
+<p class="nrline" id="nrline"__NRHID__>__NRLINE__</p>
+<p class="read"><span id="readm">__READ__</span> <span data-i18n="read_ci">@@read_ci@@</span> <button type="button" class="lnk" data-go="meth" data-i18n="how">@@how@@</button></p>
+<p class="allp"><button type="button" class="allfit" id="allfit">__ALLFIT__</button></p>
+</section>
+__BANNER__
+</div>
+<div class="folds" id="folds">
+<h2 class="fh" data-i18n="folds_h">@@folds_h@@</h2>
+<section class="control" id="mxbar" aria-label="@@mxbar_aria@@" data-i18n-label="mxbar_aria">
+<div class="cg"><span id="mxstat"></span><button type="button" id="mxall" class="sbtn" aria-pressed="false" data-i18n="mxall">@@mxall@@</button><button type="button" class="lnk" id="mxgo" data-i18n="mxgo">@@mxgo@@</button></div>
+<div class="cg"><label class="famsw" title="__FAMTIP__"><input type="checkbox" id="fam" checked/> <span data-i18n="fam_sw">@@fam_sw@@</span></label><button type="button" class="info" data-tip-from="famsw" aria-label="@@info_aria@@" data-i18n-label="info_aria">?</button><button type="button" class="fambtn" id="famall" aria-controls="fam">__FAMBTN__</button><span class="famline" id="famnote"></span></div>
+<div class="cg"><input id="q" type="search" placeholder="@@q_ph@@" data-i18n-ph="q_ph" autocomplete="off" spellcheck="false" aria-label="@@q_aria@@" data-i18n-label="q_aria"/><label class="rex"><input type="checkbox" id="rex"/> regex</label><button type="button" class="info" data-tip-key="search_tip" aria-label="@@search_info@@" data-i18n-label="search_info">?</button><span class="scount" id="scount"></span></div>
+</section>
+<section class="mx" id="integral"><details class="fold mxd" id="mx-i"><summary><span class="ft" data-i18n="mx_i_t">@@mx_i_t@@</span> <span class="sub" data-i18n="mx_i_sub">@@mx_i_sub@@</span></summary>
+<div class="fbody">
+<details class="wts"><summary data-i18n="wts">@@wts@@</summary>
+<div class="wgrid">
+<div class="wcell"><div class="wtop"><span class="wname" data-i18n="rank_c">@@rank_c@@</span><span class="wk" id="wcv">33</span></div>
+<input type="range" id="wc" min="0" max="100" value="33" aria-label="@@w_aria_c@@" data-i18n-label="w_aria_c"/>
+<div class="wraw">K<sub>c</sub> = <b id="kc">0.33</b></div></div>
+<div class="wcell"><div class="wtop"><span class="wname" data-i18n="rank_t">@@rank_t@@</span><span class="wk" id="wtv">33</span></div>
+<input type="range" id="wt" min="0" max="100" value="33" aria-label="@@w_aria_t@@" data-i18n-label="w_aria_t"/>
+<div class="wraw">K<sub>t</sub> = <b id="kt">0.33</b></div></div>
+<div class="wcell"><div class="wtop"><span class="wname" data-i18n="rank_r">@@rank_r@@</span><span class="wk" id="wrv">33</span></div>
+<input type="range" id="wr" min="0" max="100" value="33" aria-label="@@w_aria_r@@" data-i18n-label="w_aria_r"/>
+<div class="wraw">K<sub>r</sub> = <b id="kr">0.33</b></div></div>
+</div>
+<p class="wnote" data-i18n="wnote">@@wnote@@</p>
+</details>
+<p class="icount"><span id="icount"></span></p>
+<div class="twwrap"><div class="tw"><table aria-label="@@mx_i_t@@" data-i18n-label="mx_i_t">
+<thead><tr><th scope="col" class="pos" title="Место. Модели с равным I делят группу мест; внутри группы порядок алфавитный" data-i18n="th_pos">№</th><th scope="col" class="ml" data-i18n="th_model">@@th_model@@</th><th scope="col" class="num" data-i18n="gb">@@gb@@</th><th scope="col" title="Кодинг: пройдено из __NC__ базовых задач (WTF не входит)" data-i18n="rank_c">@@rank_c@@</th><th scope="col" title="Текст: пройдено из __NT__" data-i18n="rank_t">@@rank_t@@</th><th scope="col" title="Ризонинг: пройдено из __NR__" data-i18n="rank_r">@@rank_r@@</th><th scope="col" class="sc">I</th><th scope="col" title="95% интервал для самой оценки I при текущих весах: интервалы Уилсона сюит, объединённые по правилу «квадрат и сумма» (MOVER). Всегда содержит I и меняется вместе с ползунками. Перекрывающиеся интервалы — модели этим набором задач не различаются" data-i18n="th_ci">@@th_ci@@</th><th scope="col" class="wtfh" title="__WTFTIP__ В I и в место не входит">WTF</th><th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это записал; без метки размещение не записано" data-i18n-html="th_spd">@@!th_spd@@</th></tr></thead>
+<tbody id="ibody"></tbody>
+</table></div></div>
+<p class="foot">@@!foot@@</p>
+</div></details></section>
+__MATS__
+<details class="fold" id="key"><summary><span class="ft" data-i18n="key_t">@@key_t@@</span> <span class="sub" data-i18n="key_sub">@@key_sub@@</span></summary>
+<div class="fbody key">
+__KEY__
+</div></details>
+<details class="meth"><summary data-i18n="meth_t">@@meth_t@@</summary>
+<div class="fbody">
+__METH_EN__
+<ul lang="ru">
+__METH__
+</ul>
+</div></details>
+</div>
+</section>
+<section id="tab-tests" class="panel" role="tabpanel" aria-label="@@tab_tests@@" data-i18n-label="tab_tests">
+<div class="wrap tests">
+__DESCS__
+</div>
+</section>
 </main>
-
-<footer><div class="pw wide">Протокол подсчёта __PROTO__ · Обновляется автоматически после каждого прогона бенчмарка · <a href="/benchmark_combined_report.pdf">PDF-версия</a> · locallm.fregene.ai</div></footer>
-
+<footer><div class="wrap" data-i18n-html="footer">@@!footer@@</div></footer>
+<div id="tip" role="tooltip" hidden></div>
+<script id="i18n" type="application/json">__I18N__</script>
 <script id="mdata" type="application/json">__MODELS__</script>
 <script id="fdata" type="application/json">__FAMS__</script>
 <script>
 const root=document.documentElement,RM=matchMedia('(prefers-reduced-motion:reduce)');
-document.getElementById('tt').addEventListener('click',()=>{const s=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';const cur=root.getAttribute('data-theme')||s;root.setAttribute('data-theme',cur==='dark'?'light':'dark');});
+// ---- storage and the address: every access guarded (private mode, a page opened from disk, the test stub)
+function uiGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function uiSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function uiParam(n){ try{ if(typeof location.search!=='string') return null; return new URLSearchParams(location.search).get(n); }catch(e){ return null; } }
+// ---- theme: the boot script in the head has set data-theme from the stored choice before the first paint
+const uiTt=document.getElementById('tt');
+function uiDark(){ const t=root.getAttribute('data-theme'); if(t==='dark'||t==='light') return t==='dark'; return !!matchMedia('(prefers-color-scheme:dark)').matches; }
+function uiThemeSync(){ if(uiTt) uiTt.setAttribute('aria-pressed',uiDark()?'true':'false'); }
+uiTt.addEventListener('click',()=>{ const t=uiDark()?'light':'dark'; root.setAttribute('data-theme',t); uiSet('bench-theme',t); uiThemeSync(); });
+const uiMq=matchMedia('(prefers-color-scheme:dark)'); if(uiMq.addEventListener) uiMq.addEventListener('change',uiThemeSync);
+// ---- tabs
 const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
 const panels={results:document.getElementById('tab-results'),tests:document.getElementById('tab-tests')};
 function showTab(name){tabBtns.forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===name?'true':'false'));Object.keys(panels).forEach(k=>panels[k].classList.toggle('active',k===name));}
@@ -1215,11 +1872,20 @@ document.querySelector('.tabs').addEventListener('keydown',e=>{
   else if(e.key==='ArrowLeft'||e.key==='ArrowUp')j=(i-1+tabBtns.length)%tabBtns.length;
   else if(e.key==='Home')j=0;else if(e.key==='End')j=tabBtns.length-1;
   if(j<0)return;e.preventDefault();tabBtns[j].focus();showTab(tabBtns[j].dataset.tab);});
+// ---- the reader's choices: the address first, then what this browser remembers, then the defaults
+let uiLang=(function(){ const l=uiParam('lang')||uiGet('bench-lang'); return (l==='en'||l==='ru')?l:'ru'; })();
+let uiMode=(function(){ const r=uiParam('rank'); return (r==='c'||r==='t'||r==='r')?r:'I'; })();
+const uiGbStart=(function(){ let g=uiParam('gb'); if(g===null||g==='') g=uiGet('bench-gb');
+  if(g===null||g===undefined||!/^\d+$/.test(String(g).trim())) return null; return Math.max(6,Math.min(48,parseInt(g,10))); })();
+const uiI18n=(function(){ try{ const o=JSON.parse(document.getElementById('i18n').textContent); return (o&&typeof o==='object')?o:{}; }catch(e){ return {}; } })();
+function uiT(k){ const d=(uiLang==='en'?uiI18n.ui:uiI18n.ru)||{}; return (k in d)?d[k]:tr(uiLang,k); }
 const sl=document.getElementById('gb'),ou=document.getElementById('gbo'),cn=document.getElementById('gcnt');
 const MD=JSON.parse(document.getElementById('mdata').textContent);
 const qEl=document.getElementById('q'),rexEl=document.getElementById('rex'),scEl=document.getElementById('scount');
 const famEl=document.getElementById('fam'),FAMN=JSON.parse(document.getElementById('fdata').textContent);
 const famAll=document.getElementById('famall');
+let uiMxAll=false;
+const uiTieOpen=new Set();
 // What the places in the three matrices are recomputed from when families are collapsed: the pass
 // fraction of every model in every suite it ran completely (the same numbers I is computed from),
 // and the family of every model. A row registered as unranked (m.nr) is left out: it has no place
@@ -1246,62 +1912,84 @@ function buildMatcher(){
 }
 function nameOf(k){ return (MD[k]&&MD[k].label)?MD[k].label:k; }
 
-// cap every matrix at ~20 visible rows; the rest scrolls inside the card
-function capHeight(){
-  document.querySelectorAll('.tw').forEach(tw=>{
-    const th=tw.querySelector('thead'), rows=tw.querySelectorAll('tbody tr:not(.hid)');
-    if(!th||!rows.length){ tw.style.maxHeight=''; return; }
-    const rh=rows[0].getBoundingClientRect().height||27;
-    tw.style.maxHeight=Math.round(th.getBoundingClientRect().height+rh*20+2)+'px';
-  });
-}
-
 function render(){
-  const b=+sl.value; ou.textContent=b+' GB';
+  const b=+sl.value; ou.textContent=b+' '+tr(uiLang,'gb');
   const re=buildMatcher(), collapse=famEl.checked;
   const seen=new Set(),fit=new Set(),shown=new Set();
-  // Families collapsed: the places in the matrices (the № column and the superscript places) count
-  // every family once, as the integral table below does - see collapsedPos(). Until 2026-12-06 only
-  // the integral table recounted and the matrices kept places among all rows, so the two halves of
-  // the page disagreed. The text the server built (places among all rows) is kept in data-p0 /
-  // data-x0 and put back when the switch is turned off.
+  // Families collapsed: the places in the matrices (the № column and the cross-table places) count
+  // every family once, as the integral table does - see collapsedPos(). The text the server built
+  // (places among all rows) is kept in data-p0 / data-x0 and put back when the switch is turned off.
   const CP=collapse?{c:collapsedPos(SC.c,FAMK),t:collapsedPos(SC.t,FAMK),r:collapsedPos(SC.r,FAMK)}:null;
   document.querySelectorAll('table[data-suite]').forEach(tbl=>{
     const suite=tbl.dataset.suite;
-    const st=Array.prototype.map.call(tbl.querySelectorAll('tr[data-v]'),tr=>{
-      const m=tr.dataset.m,xr=tr.querySelector('.xr');
-      if(tr.dataset.p0===undefined){ tr.dataset.p0=tr.cells[0].textContent; if(xr) tr.dataset.x0=xr.textContent; }
+    // the fold rows of long tie groups are built by the previous render: drop them first
+    tbl.querySelectorAll('tr.tiemore').forEach(x=>{ if(x.classList.contains('tiemore')&&x.parentNode) x.parentNode.removeChild(x); });
+    const st=Array.prototype.map.call(tbl.querySelectorAll('tr[data-v]'),row=>{
+      const m=row.dataset.m,xr=row.querySelector('.xr');
+      if(row.dataset.p0===undefined){ row.dataset.p0=row.cells[0].textContent; if(xr) row.dataset.x0=xr.textContent; }
       // famReps() compares the places among ALL rows (data-p0), whatever is displayed
-      const s={tr:tr,f:tr.dataset.f||'',okV:(+tr.dataset.v)<=b,okQ:!re||re.test(nameOf(m)),
-               pos:tr.dataset.p0,base:tr.dataset.b==='1'};
-      tr.cells[0].textContent=(CP&&CP[suite]&&CP[suite][m])?fmtPos(CP[suite][m]):tr.dataset.p0;
-      if(xr) xr.textContent=CP?['c','t','r'].filter(l=>l!==suite&&CP[l][m]).map(l=>l+':'+fmtPos(CP[l][m])).join(', '):tr.dataset.x0;
+      const s={tr:row,f:row.dataset.f||'',okV:(+row.dataset.v)<=b,okQ:!re||re.test(nameOf(m)),
+               pos:row.dataset.p0,base:row.dataset.b==='1'};
+      row.cells[0].textContent=(CP&&CP[suite]&&CP[suite][m])?fmtPos(CP[suite][m]):row.dataset.p0;
+      if(xr) xr.textContent=CP?['c','t','r'].filter(l=>l!==suite&&CP[l][m]).map(l=>l+':'+fmtPos(CP[l][m])).join(', '):row.dataset.x0;
       seen.add(m); if(s.okV) fit.add(m); if(s.okQ) shown.add(m);
       return s;
     });
     // family collapse: which row stays is decided by famReps() (pure, tested under node)
     const fr=collapse?famReps(st):{rep:{},cnt:{}};
+    // per family: how many rows are visible under the memory filter, and its best row (rows are best-first)
+    const vis={},best={};
+    st.forEach(s=>{ if(!s.f) return; if(best[s.f]===undefined) best[s.f]=s; if(s.okQ&&(s.okV||uiMxAll)) vis[s.f]=(vis[s.f]||0)+1; });
     st.forEach((s,i)=>{
       const mine=collapse&&!!s.f&&fr.rep[s.f]===i;
       s.tr.classList.toggle('dim',!s.okV);
+      s.tr.classList.toggle('hv',!s.okV&&!uiMxAll);
       s.tr.classList.toggle('hid',!s.okQ||(collapse&&!!s.f&&!mine));
       const fb=s.tr.querySelector('.fb');
-      if(fb){ const n=mine?fr.cnt[s.f]-1:0;
+      if(fb){ const n=mine?(vis[s.f]||0)-((s.okQ&&(s.okV||uiMxAll))?1:0):0;
+        const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos&&(!bs.okQ||(!bs.okV&&!uiMxAll));
         fb.textContent=n>0?('+'+n):'';
-        fb.title=n>0?('семейство '+(FAMN[s.f]||s.f)+': ещё '+n+' строк свёрнуто, показана лучшая'):''; }
+        fb.title=n>0?(fmt(tr(uiLang,'fam_title'),{f:FAMN[s.f]||s.f,n:n})+(weaker?tr(uiLang,'fam_weaker'):'')):''; }
     });
+    // long tie groups (search empty only): a run of more than 12 visible rows with one place keeps its first 5
+    const on=st.filter(s=>!s.tr.classList.contains('hid')&&!s.tr.classList.contains('hv'));
+    for(let i=0;i<on.length;){ const p=on[i].tr.cells[0].textContent; let j=i;
+      while(j+1<on.length&&on[j+1].tr.cells[0].textContent===p) j++;
+      const n=j-i+1,key=suite+'|'+p,fold=!re&&p!=='—'&&n>12&&!uiTieOpen.has(key);
+      for(let x=i;x<=j;x++) on[x].tr.classList.toggle('tie-x',fold&&x-i>=5);
+      if(fold&&on[i+4].tr.insertAdjacentHTML)
+        on[i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:p}))+'</button></td></tr>');
+      i=j+1; }
+    // the place is printed once per group: the first visible row of a group starts it, the others repeat it
+    let prev=null;
+    st.forEach(s=>{ const c=s.tr.classList; if(c.contains('hid')||c.contains('hv')||c.contains('tie-x')) return;
+      const p=s.tr.cells[0].textContent; c.toggle('gs',p!==prev); c.toggle('prep',p===prev); prev=p; });
   });
-  // the line next to the switch: what "collapsed" means for the places, and - when some rows do not
+  // the line for the family switch: what "collapsed" means for the places, and - when some rows do not
   // fit the GPU-memory setting - where the matrices and the integral table then count differently
   const fn=document.getElementById('famnote');
-  if(fn) fn.textContent=famNote(collapse,fit.size===seen.size);
+  if(fn) fn.textContent=uiLang==='ru'?famNote(collapse,fit.size===seen.size):famNote(collapse,fit.size===seen.size,uiLang);
   // the switch is a visible button as well: it says what a click will do, with the numbers
-  if(famAll) famAll.textContent=famButton(collapse,Object.keys(MD).length,FAMHID);
-  cn.innerHTML='<b>'+fit.size+'</b> / '+seen.size+' моделей помещаются';
-  sl.setAttribute('aria-valuetext',b+' ГБ — '+fit.size+' из '+seen.size+' моделей помещаются');
-  scEl.textContent = re ? ('найдено: '+shown.size) : '';
+  if(famAll) famAll.textContent=famButton(collapse,Object.keys(MD).length,FAMHID,uiLang);
+  cn.textContent=fitLine(fit.size,seen.size,uiLang);
+  sl.setAttribute('aria-valuetext',b+' '+tr(uiLang,'gb')+' — '+fitLine(fit.size,seen.size,uiLang));
+  scEl.textContent = re ? fmt(tr(uiLang,'found'),{n:shown.size}) : '';
+  const ms=document.getElementById('mxstat'); if(ms) ms.textContent=fmt(tr(uiLang,uiMxAll?'mxstat_all':'mxstat'),{gb:b,fit:fit.size,total:seen.size});
+  const ma=document.getElementById('mxall'); if(ma) ma.setAttribute('aria-pressed',uiMxAll?'true':'false');
+  const af=document.getElementById('allfit'); if(af) af.textContent=fmt(tr(uiLang,'allfit'),{fit:fit.size,fit_w:plural(uiLang,'n_model',fit.size),gb:b});
+  document.querySelectorAll('.presets button').forEach(x=>x.setAttribute('aria-pressed',(+x.dataset.gb===b)?'true':'false'));
+  document.querySelectorAll('.ranksw button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.mode===uiMode?'true':'false'));
   buildIntegral(b,re);
-  capHeight();
+  renderAnswer(b);
+  uiSync();
+}
+// the answer at the top: the best places among the models that fit, in the chosen ranking
+function renderAnswer(b){
+  const A=answerModel(MD,b,uiMode);
+  const le=document.getElementById('lead'); if(le) le.innerHTML=leadText(A,MD,uiLang);
+  const al=document.getElementById('alist'); if(al) al.innerHTML=answerHTML(A,MD,uiLang);
+  const nl=document.getElementById('nrline'); if(nl){ const h=nrLine(A,MD,uiLang,uiI18n.nr||{}); nl.innerHTML=h; nl.hidden=!h; }
+  const rd=document.getElementById('readm'); if(rd) rd.textContent=tr(uiLang,'read_'+uiMode.toLowerCase());
 }
 
 // --- integral score ---
@@ -1318,9 +2006,7 @@ function integralCI(I,parts){
   // Square-and-add over the per-suite Wilson intervals [l, u] (MOVER / Newcombe):
   //   lo = I - sqrt(sum K^2 (F - l)^2),  hi = I + sqrt(sum K^2 (u - F)^2),  F = passes / n.
   // It contains I for every model at every slider setting, moves with the sliders, and with one
-  // suite at weight 1 it is that suite's Wilson interval. (Until 2026-12-06 this column showed the
-  // Wilson interval of the pooled count p/52 - an interval for another quantity: I lay outside it
-  // for 7 of 206 models at equal weights.) The Python twin is master_table.integral_interval.
+  // suite at weight 1 it is that suite's Wilson interval. The Python twin is master_table.integral_interval.
   let a=0,b=0;
   parts.forEach(q=>{ const f=q[1]/q[2],ci=wilson(q[1],q[2]),dl=q[0]*(f-ci[0]),du=q[0]*(ci[1]-f); a+=dl*dl; b+=du*du; });
   return [Math.max(0,I-Math.sqrt(a)),Math.min(1,I+Math.sqrt(b))];
@@ -1410,16 +2096,16 @@ function collapsedPos(sc,fam){
   return out;
 }
 function fmtPos(p){ return p[0]===p[1]?String(p[0]):(p[0]+'–'+p[1]); }
-// The line shown next to the family switch. PURE (no DOM).
+// The line for the family switch (visually hidden, read by screen readers). PURE (no DOM).
 //   collapse  the switch is on
 //   allFit    every model fits the GPU-memory setting (the slider is at a value nobody exceeds)
 // collapsedPos() places a family by its best row whatever the slider says, while the integral table
 // counts places among the rows that fit. So with the slider lowered the two can print different
 // places for one row: a family whose best row does not fit still stands at that row's place in the
-// matrices. That is by design (2.4, 2.10 of the methodology) - and the page has to say it where the
-// reader meets it, not only in a tooltip.
-function famNote(collapse,allFit){
+// matrices. That is by design (2.4, 2.10 of the methodology).
+function famNote(collapse,allFit,lang){
   if(!collapse) return '';
+  if(lang==='en') return 'families collapsed: places in every table count each family once'+(allFit?'':'. In the matrices a family stands at its best row even when that row does not fit the chosen memory; the overall table counts places only among rows that fit, so places there and in the matrices may differ now');
   const base='семейства свёрнуты: места во всех таблицах считают каждое семейство один раз';
   return allFit?base:base+'. В матрицах семейство стоит по своей лучшей строке, даже если она не помещается в выбранную память; интегральная таблица считает места только среди помещающихся строк, поэтому места в ней и в матрицах сейчас могут различаться';
 }
@@ -1427,18 +2113,108 @@ function famNote(collapse,allFit){
 //   collapse  the switch is on (the page's default)      all     rows of the page (models)
 //   hidden    rows a collapsed table hides: every member of a registered family but one
 // It always says what a click will do: show every row, or collapse again.
-function famButton(collapse,all,hidden){
+function famButton(collapse,all,hidden,lang){
+  if(lang==='en') return collapse?('Show all rows ('+all+'), including derivatives ('+hidden+')'):('Collapse families: hide derivatives ('+hidden+')');
   return collapse?('Показать все строки ('+all+'), включая производные ('+hidden+')')
                  :('Свернуть семейства: скрыть производные ('+hidden+')');
 }
-const WC=document.getElementById('wc'),WT=document.getElementById('wt'),WR=document.getElementById('wr');
+// ---- the words of the script in both languages (page_strings.py), and the helpers that use them. PURE.
+const STR=__STR__;
+function tr(l,k){ const d=STR[l]||STR.ru; return (k in d)?d[k]:STR.ru[k]; }
+function fmt(s,o){ return String(s).replace(/\{(\w+)\}/g,(m,k)=>(k in o)?String(o[k]):m); }
+function ruN(n,one,few,many){ const a=n%10,b=n%100; return (a===1&&b!==11)?one:(a>=2&&a<=4&&(b<12||b>14))?few:many; }
+function enN(n,one,many){ return n===1?one:many; }
+function plural(l,k,n){ const f=tr(l,k).split('|'); return l==='en'?enN(n,f[0],f[1]):ruN(n,f[0],f[1],f[2]); }
 function fmtn(x){ return Number.isInteger(x)?String(x):x.toFixed(2).replace(/0+$/,'').replace(/\.$/,''); }
 function escH(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fitLine(fit,total,lang){ const l=lang||'ru'; return fmt(tr(l,'fit_line'),{fit:fit,total:total,total_w:plural(l,'n_model_gen',total),fit_w:plural(l,'n_fits',fit)}); }
+// The answer: the tie groups whose first place is 10 or better among the models that fit `gb`,
+// ranked by the overall score at equal weights (mode 'I') or by one suite ('c', 't', 'r').
+// Families are always collapsed here; mem = the family's other rows that fit and are ranked, in the
+// order of the uncollapsed ranking. K = rows outside the top group whose interval reaches the top's.
+function answerModel(MD,gb,mode){
+  const all=Object.keys(MD),keys=all.filter(k=>MD[k].vram<=gb);
+  const w={c:(mode==='I'||mode==='c')?1:0,t:(mode==='I'||mode==='t')?1:0,r:(mode==='I'||mode==='r')?1:0};
+  const res=computeIntegral(MD,keys,w,true,null),flat=computeIntegral(MD,keys,w,false,null);
+  const groups=[];
+  res.rows.forEach(r=>{ if(!r.ranked) return; const g=groups[groups.length-1];
+    if(g&&g.p1===r.pos1) g.rows.push(r); else groups.push({p1:r.pos1,p2:r.pos2,rows:[r]}); });
+  groups.forEach(g=>g.rows.forEach(r=>{ r.mem=flat.rows.filter(x=>!!r.fam&&x.fam===r.fam&&x.k!==r.k&&x.ranked); }));
+  const top=groups.length?groups[0]:null; let K=0;
+  if(top){ const lo=Math.min.apply(null,top.rows.map(r=>r.lo)); groups.slice(1).forEach(g=>g.rows.forEach(r=>{ if(r.hi>=lo) K++; })); }
+  return {gb:gb,mode:mode,fit:keys.length,total:all.length,groups:groups.filter(g=>g.p1<=10),top:top,K:K,nr:keys.filter(k=>!!MD[k].nr)};
+}
+// The sentence above the list (HTML; names escaped).
+function leadText(A,MD,lang){
+  const l=lang||'ru',T=k=>tr(l,k),gb=A.gb;
+  if(!A.fit) return fmt(T('lead_none'),{gb:gb});
+  const top=A.top,mo=A.mode.toLowerCase();
+  if(!top) return fmt(T('lead_noranked'),{gb:gb,suite:T('suite_'+mo)});
+  const sfx=T('sfx_'+mo),r0=top.rows[0],n=top.rows.length,m0=MD[r0.k];
+  const s=A.mode==='I'?r0.I.toFixed(3):(fmtn(m0[A.mode][0])+'/'+m0[A.mode][1]);
+  let h;
+  if(n===1){ h=fmt(T('lead_one'),{sfx:sfx,gb:gb,name:escH(r0.label),s:s});
+    if(r0.vram<=gb/2&&!m0.vs) h+=fmt(T('lead_needs'),{v:String(r0.vram)}); }
+  else if(n<=5){ const nm=top.rows.map(r=>'<b>'+escH(r.label)+'</b>');
+    h=fmt(T('lead_few'),{sfx:sfx,gb:gb,s:s,n:n,n_w:plural(l,'n_model',n),names:nm.slice(0,-1).join(', ')+T('and_w')+nm[nm.length-1]}); }
+  else h=fmt(T('lead_many'),{sfx:sfx,gb:gb,s:s,n:n,n_w:plural(l,'n_model',n),sat:T('sat_'+mo)});
+  if(A.K>0&&n<=5) h+=fmt(T('lead_tail'),{k:A.K,k_w:plural(l,'n_model_gen',A.K),k_v:plural(l,'n_overlap',A.K),whose:T(n===1?'whose_one':'whose_many')});
+  return h;
+}
+// the interval on the shared 0.6 .. 1 axis of the list
+function xPct(v){ return Math.max(0,Math.min(100,Math.round((v-0.6)*250))); }
+function whisker(r){ const a=xPct(r.lo),b=xPct(r.hi),c=xPct(r.I);
+  return '<span class="wk'+(r.lo<0.6?' clip':'')+'" style="left:'+a+'%;width:'+(b-a)+'%"></span><span class="dt" style="left:'+c+'%"></span>'; }
+const AXIS='<span class="ax" aria-hidden="true"><i style="left:0%">0.6</i><i style="left:50%">0.8</i><i style="left:100%">1</i></span>';
+// The list (HTML). Rows carry data-k, never data-m; the place cell is c-pos, never pos.
+function answerHTML(A,MD,lang){
+  const l=lang||'ru',T=k=>tr(l,k);
+  if(!A.groups.length) return '';
+  const mo=A.mode,on=s=>mo===s?' on':'';
+  let h='<div class="axm" aria-hidden="true">'+AXIS+'</div>'+
+    '<table class="ans"><caption class="sr">'+escH(fmt(T('a_caption'),{gb:A.gb,sfx:T('sfx_'+mo.toLowerCase())}))+'</caption><thead><tr>'+
+    '<th scope="col" class="c-pos">'+T('a_pos')+'</th><th scope="col" class="c-name">'+T('a_model')+'</th>'+
+    '<th scope="col" class="c-gb">'+T('gb')+'</th><th scope="col" class="c-i">'+T('a_score')+'</th>'+
+    '<th scope="col" class="c-ci"><span class="sr">'+T('a_ci')+'</span>'+AXIS+'</th>'+
+    '<th scope="col" class="c-s'+on('c')+'">'+T('rank_c')+'</th><th scope="col" class="c-s'+on('t')+'">'+T('rank_t')+'</th>'+
+    '<th scope="col" class="c-s'+on('r')+'">'+T('rank_r')+'</th></tr></thead>';
+  A.groups.forEach((g,gi)=>{
+    const tie=g.rows.length>1,pl=g.p1===g.p2?String(g.p1):(g.p1+'–'+g.p2);
+    h+='<tbody class="g'+(tie?' tie':'')+'">';
+    g.rows.forEach((r,i)=>{
+      const m=MD[r.k],n=r.mem.length;
+      const fam=n?('<button type="button" class="fam" aria-expanded="false" data-fam="'+gi+'-'+i+'" aria-label="'+escH(fmt(T('fam_aria'),{label:r.label,n:n}))+'">+'+n+' '+plural(l,'n_deriv',n)+'</button>'):'';
+      const sc=s=>'<td class="c-s'+on(s)+'" data-l="'+T('s_'+s)+'">'+(m[s]?(fmtn(m[s][0])+'/'+m[s][1]):'—')+'</td>';
+      const pos=i===0?('<span class="pl">'+pl+'</span>'+(tie?'<span class="tl">'+T('tied')+'</span>':'')):('<span class="sr">'+pl+'</span>');
+      h+='\n<tr class="r'+(i>=5?' tx':'')+'" data-k="'+escH(r.k)+'"><td class="c-pos">'+pos+'</td>'+
+        '<th scope="row" class="c-name"><span class="nm" translate="no">'+escH(r.label)+'</span>'+fam+'</th>'+
+        '<td class="c-gb'+(m.vs?' est':'')+'" data-l="'+T('gb')+'">'+r.vram+'</td>'+
+        '<td class="c-i">'+r.I.toFixed(3)+'</td>'+
+        '<td class="c-ci"><span class="trk" role="img" aria-label="'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'" title="'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'">'+whisker(r)+'</span></td>'+
+        sc('c')+sc('t')+sc('r')+'</tr>';
+      if(n) h+='\n<tr class="mem" hidden><td></td><td colspan="7"><ul>'+r.mem.map(x=>'<li><span translate="no">'+escH(x.label)+'</span> <b>'+x.I.toFixed(3)+'</b> <span class="gbm'+(MD[x.k].vs?' est':'')+'">'+x.vram+' '+T('gb')+'</span></li>').join('')+'</ul></td></tr>';
+    });
+    if(g.rows.length>5){ const n=g.rows.length-5;
+      h+='\n<tr class="more"><td></td><td colspan="7"><button type="button" class="lnk" data-more="'+gi+'" data-n="'+n+'" aria-expanded="false">'+fmt(T('more'),{n:n})+'</button></td></tr>'; }
+    h+='</tbody>';
+  });
+  return h+'</table>';
+}
+// "Вне зачёта": the rows that fit and have no place, with their suites and a "?" that says why.
+function nrLine(A,MD,lang,nrEn){
+  const l=lang||'ru';
+  return A.nr.map(k=>{ const m=MD[k];
+    const su=['c','t','r'].filter(s=>m[s]).map(s=>tr(l,'suite_'+s)+' '+fmtn(m[s][0])+'/'+m[s][1]).join(', ');
+    const tip=(l==='en'&&nrEn&&(k in nrEn))?nrEn[k]:m.nr[1];
+    return fmt(tr(l,'nr_line'),{label:escH(m.label||k),suites:su})+' <button type="button" class="info" data-tip="'+escH(tip)+'" aria-label="'+tr(l,'why')+'">?</button>';
+  }).join('<br>');
+}
+const WC=document.getElementById('wc'),WT=document.getElementById('wt'),WR=document.getElementById('wr');
 function buildIntegral(b,re){
   const body=document.getElementById('ibody'); if(!body) return;
   // eligible = fits the VRAM budget. Positions are counted among the eligible rows ("the best models
   // for this much GPU memory"). The name search does NOT take part: it only hides rows, so the place
-  // shown next to a found model is the place it holds, exactly as in the three matrices above.
+  // shown next to a found model is the place it holds, exactly as in the three matrices.
   const keys=Object.keys(MD).filter(k=>MD[k].vram<=b);
   const res=computeIntegral(MD,keys,{c:+WC.value,t:+WT.value,r:+WR.value},famEl.checked,re?(s=>re.test(s)):null);
   const shown=res.rows.filter(r=>r.shown);
@@ -1454,23 +2230,22 @@ function buildIntegral(b,re){
   document.getElementById('wcv').textContent=WC.value;
   document.getElementById('wtv').textContent=WT.value;
   document.getElementById('wrv').textContent=WR.value;
-  const tier=v=>v<=8?'t8':v<=16?'t16':v<=24?'t24':v<=32?'t32':v<=48?'t48':'tx';
+  const T=k=>tr(uiLang,k);
   const sc=(m,s)=>m[s]?('<td class="num mval'+(res.K[s]>0?'':' off')+'">'+fmtn(m[s][0])+'/'+m[s][1]+'</td>')
-                      :'<td class="num miss" title="эту сюиту модель не проходила (или прошла не полностью)">—</td>';
+                      :'<td class="num miss" title="'+T('miss_title')+'">—</td>';
   body.innerHTML = shown.length ? shown.map(r=>{
     const m=MD[r.k];
     const dv=m.dv?('<span class="dv" title="'+escH(m.dv[1])+'">'+escH(m.dv[0])+'</span>'):'';
     const pos=r.ranked?(r.pos1===r.pos2?String(r.pos1):(r.pos1+'–'+r.pos2)):'—';
-    const fam=r.hidden?('<span class="fb" title="семейство '+escH(FAMN[r.fam]||r.fam)+': ещё '+r.hidden+' строк свёрнуто, показана лучшая">+'+r.hidden+'</span>'):'';
+    const fam=r.hidden?('<span class="fb" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden}))+'">+'+r.hidden+'</span>'):'';
     const wtf=m.w?(fmtn(m.w[0])+'/'+m.w[2]+(m.w[1]<m.w[2]?' ('+m.w[1]+')':'')):'·';
     // a row registered as unranked: the same badge as in the matrices, with its conditions in the tooltip
-    const nrb=m.nr?('<span class="nrb" title="'+escH(m.nr[1])+'">вне зачёта</span>'):'';
-    const why=m.nr?escH(m.nr[1]):'нет одной из сюит с ненулевым весом — без места';
+    const nrb=m.nr?('<span class="nrb" title="'+escH(m.nr[1])+'">'+T('nr_badge')+'</span>'):'';
+    const why=m.nr?escH(m.nr[1]):T('no_place');
     return '<tr data-v="'+r.vram+'" data-m="'+escH(r.k)+'"'+(r.ranked?'':' class="unr"')+'>'+
       '<td class="pos">'+pos+'</td>'+
       '<th scope="row" class="ml">'+escH(r.label)+nrb+fam+'</th>'+
-      '<td class="num">'+r.vram+'</td>'+
-      '<td><span class="chip '+tier(r.vram)+'">'+(r.vram<=48?(r.vram<=8?8:r.vram<=16?16:r.vram<=24?24:r.vram<=32?32:48):'>48')+'</span></td>'+
+      '<td class="num'+(m.vs?' est':'')+'">'+r.vram+'</td>'+
       sc(m,'c')+sc(m,'t')+sc(m,'r')+
       (r.ranked
         ? '<td class="ival">'+r.I.toFixed(3)+'<span class="ibar"><i style="width:'+Math.round(r.I*100)+'%"></i></span></td>'+
@@ -1478,195 +2253,204 @@ function buildIntegral(b,re){
           '<td class="ci">'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'</td>'
         : '<td class="ival miss" title="'+why+'">—</td><td class="ci">—</td>')+
       '<td class="wsc">'+wtf+'</td><td class="etk">'+(m.spd||'·')+dv+'</td></tr>';
-  }).join('') : '<tr><td colspan="11" class="nores">Ничего не найдено под текущие фильтры.</td></tr>';
+  }).join('\n') : '<tr><td colspan="10" class="nores">'+T('nores')+'</td></tr>';
   const nr=res.rows.filter(r=>r.ranked).length, nu=res.rows.length-nr;
-  document.getElementById('icount').textContent=nr+' с местом'+(nu?(' · '+nu+' без места'):'')+(re?(' · показано '+shown.length):'');
+  document.getElementById('icount').textContent=fmt(T('i_ranked'),{n:nr})+(nu?fmt(T('i_unranked'),{n:nu}):'')+(re?fmt(T('i_shown'),{n:shown.length}):'');
 }
-[WC,WT,WR].forEach(w=>w.addEventListener('input',()=>{buildIntegral(+sl.value,buildMatcher());capHeight();}));
+[WC,WT,WR].forEach(w=>w.addEventListener('input',()=>{ buildIntegral(+sl.value,buildMatcher()); }));
 qEl.addEventListener('input',render);
 rexEl.addEventListener('change',render);
 famEl.addEventListener('change',render);
 // the button does what the checkbox does - one switch, two handles
 if(famAll) famAll.addEventListener('click',()=>{ famEl.checked=!famEl.checked; render(); });
-sl.addEventListener('input',render);
-addEventListener('resize',capHeight);
-render();
+sl.addEventListener('input',()=>{ uiSet('bench-gb',sl.value); render(); });
+// ---- the address keeps what differs from the defaults (gb, rank, lang, open), so a view can be shared
+const uiFolds={i:'mx-i',c:'mx-c',t:'mx-t',r:'mx-r',key:'key'};
+function uiFold(n){ return n==='meth'?document.querySelector('details.meth'):document.getElementById(uiFolds[n]); }
+function uiOpenList(){ return ['i','c','t','r','key','meth'].filter(n=>{ const d=uiFold(n); return !!(d&&d.open); }); }
+function uiSync(){
+  try{
+    if(typeof history==='undefined'||!history.replaceState||typeof location.search!=='string') return;
+    const p=[],g=+sl.value,o=uiOpenList();
+    if(g!==16) p.push('gb='+g);
+    if(uiMode!=='I') p.push('rank='+uiMode);
+    if(uiLang!=='ru') p.push('lang='+uiLang);
+    if(o.length) p.push('open='+o.join(','));
+    history.replaceState(null,'',location.pathname+(p.length?('?'+p.join('&')):'')+location.hash);
+  }catch(e){}
+}
+// the folds: the toolbar of the tables shows while a table is open
+function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w.querySelector('.tw'); if(!tw) return;
+  const over=tw.scrollWidth>tw.clientWidth+2; w.classList.toggle('has-scroll',over); w.classList.toggle('sl',tw.scrollLeft>4);
+  w.classList.toggle('fr',over&&tw.scrollLeft+tw.clientWidth<tw.scrollWidth-4); }); }
+function uiFoldSync(){
+  const any=['i','c','t','r'].some(n=>{ const d=uiFold(n); return !!(d&&d.open); });
+  const f=document.getElementById('folds'); if(f) f.classList.toggle('anyopen',any);
+  uiFades(); uiSync();
+}
+['i','c','t','r','key','meth'].forEach(n=>{ const d=uiFold(n); if(d&&d.addEventListener) d.addEventListener('toggle',uiFoldSync); });
+document.querySelectorAll('.tw').forEach(tw=>tw.addEventListener('scroll',uiFades,{passive:true}));
+addEventListener('resize',uiFades);
+function uiOpenAndGo(d){ if(!d) return; d.open=true; uiFoldSync(); if(d.scrollIntoView) d.scrollIntoView({behavior:RM.matches?'auto':'smooth',block:'start'}); }
+// ---- the toggletip: one for the page; the "?" buttons, and a tap on anything with a tooltip
+const uiTip=document.getElementById('tip');
+let uiTipFor=null,uiPtr='mouse';
+function uiTipHide(){ if(uiTip) uiTip.hidden=true; if(uiTipFor){ uiTipFor.removeAttribute('aria-describedby'); uiTipFor=null; } }
+function uiTipShow(el,text){
+  if(!uiTip||!text) return;
+  if(uiTipFor===el){ uiTipHide(); return; }
+  uiTipHide(); uiTip.textContent=text; uiTip.hidden=false;
+  const r=el.getBoundingClientRect(),w=Math.min(320,innerWidth-16);
+  uiTip.style.maxWidth=w+'px';
+  const tw=uiTip.offsetWidth;
+  uiTip.style.left=Math.max(8,Math.min(r.left,innerWidth-tw-8))+scrollX+'px';
+  uiTip.style.top=r.bottom+scrollY+6+'px';
+  el.setAttribute('aria-describedby','tip'); uiTipFor=el;
+}
+function uiXrText(s){ const nm={c:uiT('suite_c'),t:uiT('suite_t'),r:uiT('suite_r')};
+  const parts=String(s||'').split(', ').map(x=>{ const m=/^([ctr]):(.+)$/.exec(x); return m?(nm[m[1]]+' '+m[2]):''; }).filter(Boolean);
+  return parts.length?fmt(tr(uiLang,'xr_tip'),{list:parts.join(', ')}):''; }
+const uiRes=document.getElementById('tab-results');
+uiRes.addEventListener('pointerdown',e=>{ uiPtr=e.pointerType||'mouse'; },{passive:true});
+uiRes.addEventListener('click',e=>{
+  const t=e.target; if(!t||!t.closest) return;
+  let x;
+  if((x=t.closest('.presets button'))){ sl.value=x.dataset.gb; uiSet('bench-gb',sl.value); render(); return; }
+  if((x=t.closest('.ranksw button'))){ uiMode=x.dataset.mode; render(); return; }
+  if((x=t.closest('button.fam'))){ const row=x.closest('tr'),m=row&&row.nextElementSibling;
+    if(m&&m.classList.contains('mem')){ m.hidden=!m.hidden; x.setAttribute('aria-expanded',m.hidden?'false':'true'); } return; }
+  if((x=t.closest('[data-more]'))){ const tb=x.closest('tbody'); if(!tb) return; const o=tb.classList.toggle('open');
+    x.setAttribute('aria-expanded',o?'true':'false'); x.textContent=o?tr(uiLang,'less'):fmt(tr(uiLang,'more'),{n:x.dataset.n}); return; }
+  if((x=t.closest('[data-tie]'))){ uiTieOpen.add(x.dataset.tie); render(); return; }
+  if((x=t.closest('#mxall'))){ uiMxAll=!uiMxAll; render(); return; }
+  if((x=t.closest('#mxgo'))){ const h=document.getElementById('pick-h'); if(h&&h.scrollIntoView) h.scrollIntoView({behavior:RM.matches?'auto':'smooth',block:'start'}); sl.focus({preventScroll:true}); return; }
+  if((x=t.closest('#allfit'))){ uiOpenAndGo(uiFold('i')); return; }
+  if((x=t.closest('[data-go="meth"]'))){ uiOpenAndGo(uiFold('meth')); return; }
+  if((x=t.closest('.info'))){
+    let s='';
+    if(x.dataset.tip) s=x.dataset.tip;
+    else if(x.dataset.tipKey) s=uiT(x.dataset.tipKey);
+    else if(x.dataset.tipFrom){ const lab=document.querySelector('.'+x.dataset.tipFrom); s=(uiLang==='en'&&uiI18n.ui&&uiI18n.ui.fam_tip)?uiI18n.ui.fam_tip:(lab?lab.getAttribute('title'):''); }
+    uiTipShow(x,s); return; }
+  if(uiPtr!=='mouse'&&!t.closest('summary')&&!t.closest('a')&&!t.closest('button')&&!t.closest('input')&&!t.closest('label')){
+    const ml=t.closest('th.ml'),xr=ml&&ml.querySelector('.xr');
+    const ti=t.closest('[title]');
+    if(ti&&ti!==ml){ uiTipShow(ti,ti.getAttribute('title')); return; }
+    if(xr){ uiTipShow(ml,uiXrText(xr.textContent)); return; }
+  }
+  uiTipHide();
+});
+addEventListener('keydown',e=>{ if(e.key==='Escape') uiTipHide(); });
+addEventListener('scroll',()=>{ if(uiTipFor) uiTipHide(); },{passive:true});
+addEventListener('click',e=>{ if(uiTipFor&&uiRes&&uiRes.contains&&!uiRes.contains(e.target)) uiTipHide(); });
+// ---- the language switch: the Russian text is the page's own; the English comes from the i18n block
+const uiTestRu=new Map();
+function applyLang(l,save){
+  uiLang=l; root.setAttribute('lang',l); uiTipHide();
+  const D=(l==='en'?uiI18n.ui:uiI18n.ru)||{};
+  document.title=uiT('title');
+  document.querySelectorAll('[data-i18n]').forEach(e=>{ const k=e.getAttribute('data-i18n'); if(k in D) e.textContent=D[k]; });
+  document.querySelectorAll('[data-i18n-html]').forEach(e=>{ const k=e.getAttribute('data-i18n-html'); if(k in D) e.innerHTML=D[k]; });
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>{ const k=e.getAttribute('data-i18n-ph'); if(k in D) e.setAttribute('placeholder',D[k]); });
+  document.querySelectorAll('[data-i18n-label]').forEach(e=>{ const k=e.getAttribute('data-i18n-label'); if(k in D) e.setAttribute('aria-label',D[k]); });
+  document.querySelectorAll('[data-i18n-title]').forEach(e=>{ const k=e.getAttribute('data-i18n-title'); if(k in D) e.setAttribute('title',D[k]); });
+  document.querySelectorAll('section[data-suite-key]').forEach(s=>{ const h=s.querySelector('h3'); if(h) h.textContent=uiT('ts_'+s.getAttribute('data-suite-key')); });
+  if('foot' in D) document.querySelectorAll('p.foot').forEach(p=>{ p.innerHTML=D.foot; });
+  const TE=uiI18n.tests||{},AN=uiI18n.annc||{};
+  document.querySelectorAll('article.test').forEach(a=>{
+    const m=/^d-(\w+?)-(.+)$/.exec(a.id); if(!m) return;
+    const t=a.querySelector('.ttl'),b=a.querySelector('p.brief:not(.annp)'),an=a.querySelector('p.annp b');
+    if(!uiTestRu.has(a)) uiTestRu.set(a,[t?t.textContent:'',b?b.textContent:'',an?an.textContent:'']);
+    const ru=uiTestRu.get(a),en=(TE[m[1]]||{})[m[2]];
+    if(t) t.textContent=(l==='en'&&en)?en.t:ru[0];
+    if(b) b.textContent=(l==='en'&&en)?en.b:ru[1];
+    if(an) an.textContent=(l==='en'&&AN[m[2]])?AN[m[2]]:ru[2];
+  });
+  document.querySelectorAll('#langsw button').forEach(x=>x.setAttribute('aria-pressed',x.getAttribute('data-lang')===l?'true':'false'));
+  if(save) uiSet('bench-lang',l);   // only the reader's click is remembered, not a ?lang= in a shared link
+  render();
+}
+document.getElementById('langsw').addEventListener('click',e=>{ const b=e.target&&e.target.closest?e.target.closest('button[data-lang]'):null; if(b&&b.dataset.lang!==uiLang) applyLang(b.dataset.lang,true); });
 function gotoDesc(id){const el=document.getElementById(id);if(!el)return;showTab('tests');
   requestAnimationFrame(()=>{el.scrollIntoView({behavior:RM.matches?'auto':'smooth',block:'center'});
     if(!el.hasAttribute('tabindex'))el.setAttribute('tabindex','-1');el.focus({preventScroll:true});
     el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');});}
 document.querySelectorAll('a.hl').forEach(a=>a.addEventListener('click',function(e){const id=this.getAttribute('href').slice(1);if(document.getElementById(id)){e.preventDefault();gotoDesc(id);}}));
 if(location.hash.length>1){const id=location.hash.slice(1);if(/^d-/.test(id)&&document.getElementById(id))setTimeout(()=>gotoDesc(id),60);}
-document.querySelectorAll('.twwrap').forEach(function(w){
-  const tw=w.querySelector('.tw'),top=w.querySelector('.twtop'),inner=w.querySelector('.twtop-in');
-  function fades(){const over=tw.scrollWidth>tw.clientWidth+2;
-    w.classList.toggle('has-scroll',over);
-    w.classList.toggle('sl',tw.scrollLeft>4);
-    w.classList.toggle('sr',over&&tw.scrollLeft+tw.clientWidth<tw.scrollWidth-4);}
-  function sizeTop(){if(inner)inner.style.width=tw.scrollWidth+'px';fades();}
-  let lock=false;
-  tw.addEventListener('scroll',function(){if(!lock&&top){lock=true;top.scrollLeft=tw.scrollLeft;lock=false;}fades();},{passive:true});
-  if(top)top.addEventListener('scroll',function(){if(lock)return;lock=true;tw.scrollLeft=top.scrollLeft;lock=false;},{passive:true});
-  window.addEventListener('resize',sizeTop);sizeTop();});
+// ---- start: the address or the stored memory size, the folds named in the address, then the first render
+if(uiGbStart!==null) sl.value=uiGbStart;
+(function(){ const o=uiParam('open'); if(!o) return; o.split(',').forEach(n=>{ const d=uiFold(n.trim()); if(d) d.open=true; }); uiFoldSync(); })();
+uiThemeSync();
+render();
+if(uiLang==='en') applyLang('en');
 </script>
 </body>
 </html>"""
-DTAB = [("coding", "Кодинг", "%s в балле (30 базовых + 2 «длинный контекст») и отдельно задачи финала мирового тура AtCoder "
-                              "(WTF-2026: в счёт идут %s; в балл не входят)" % (ru_n(NC, "задача", "задачи", "задач"), wtf_what()), c_order, c_ann),
-        ("text", "Текст", ru_n(NT, "тест", "теста", "тестов"), t_cols, t_ann),
-        ("reason", "Ризонинг", "%s (процедурно сгенерированы)" % ru_n(NR, "оригинальный тест", "оригинальных теста", "оригинальных тестов"), r_cols, r_ann)]
-dparts = ['<p class="tlede">Каждый тест — короткая формулировка задачи. Нажмите «Подробнее…», чтобы увидеть '
-          'полную постановку, правильный ответ и способ проверки код-грейдером (без участия LLM-судьи). '
-          'Номера тестов в таблице результатов ведут прямо сюда.</p>']
-for key, label, note, order, ann in DTAB:
-    dparts.append('<section class="tsuite"><h3 class="tsh">%s <span class="tsn">%s</span></h3>' % (esc(label), esc(note)))
-    for tid in order:
-        d = TESTDESC[key].get(tid)
-        if not d:
-            continue
-        badge = esc(short_cols([tid])[0])
-        # an annulled test says so on its card, with the reason from its definition
-        annp = ('<p class="brief annp"><b>%s</b></p>' % esc(ann_line(ann[tid]))) if tid in ann else ""
-        dparts.append(
-            '<article class="test" id="d-%s-%s">'
-            '<div class="thd"><span class="colbadge">%s</span><span class="tid">%s</span><span class="ttl">%s</span></div>'
-            '%s<p class="brief">%s</p>'
-            '<details><summary>Подробнее…</summary><div class="detail">'
-            '<div class="row"><span class="lab">Задача</span>%s</div>'
-            '<div class="row"><span class="lab">Правильный ответ</span>%s</div>'
-            '<div class="row"><span class="lab">Проверка</span>%s</div>'
-            '</div></details></article>'
-            % (key, tid, badge, esc(tid), esc(d["title"]), annp, esc(d["brief"]),
-               esc(d["full"]), esc(d["answer"]), esc(d["grading"])))
-    dparts.append('</section>')
-descs_html = "".join(dparts)
-# The token cap is explained always; the two rarer kinds only when the page holds such a cell.
-KINDS_ON_PAGE = {k for _, lst in SUITES for r in lst for c in r["cells"].values() for k in kinds_of(c)}
-KIND_LEGEND = {"length": '<span class="sw"><i class="f tl"></i>с пунктирной чертой — движок остановил генерацию по длине '
-                         '(исчерпан бюджет токенов или окно контекста)</span>',
-               "aborted": '<span class="sw"><i class="f ta"></i>с точечной чертой — движок оборвал генерацию: текст есть, '
-                          'но нет ни счётчика токенов, ни причины остановки (защита от повторов или падение раннера)</span>'}
-KINDS_LEGEND = "".join(KIND_LEGEND[k] for k in ("length", "aborted") if k in KINDS_ON_PAGE)
 
-# ---- legend lines that depend on what the page holds
-# cells whose scored generation used more tokens than the table's budget: (label, test column, passed)
-OVER = [(r["label"], short_cols([t])[0], c["f"] >= 1) for l, lst in SUITES for r in lst
-        for t, c in r["cells"].items() if c.get("ob") and t in SCORED_IDS[l]]
-WTF_COLS_RU = ("столбцы <code>%s</code>–<code>%s</code> и <code>WTF</code>" % (short_cols(w_cols)[0], short_cols(w_cols)[-1])) if len(w_cols) > 1 else "столбец <code>WTF</code>"
-_legend = []
-if w_cols:
-    _legend.append('<span>%s — финал WTF-2026: отдельный счёт (пройдено/%d), в балл кодинга и в интегральную оценку не входит</span>' % (WTF_COLS_RU, NW))
-if any(ANN.values()):
-    _legend.append('<span>зачёркнутый столбец и серые ячейки — аннулированная задача, она не входит ни в один счёт: %s</span>' % esc(_ann_all))
-if OVER:
-    _legend.append('<span><span class="obm">+</span> в углу ячейки — генерация заняла больше токенов, чем бюджет таблицы на задачу (%s): '
-                   'эта ячейка получена с бюджетом больше табличного</span>' % BUDGET_RU)
-if any(k in UNRANKED for k in EXC_ON_PAGE):
-    _legend.append('<span><span class="nrb">вне зачёта</span> — строка показана с баллом, но без места и вне групп равных: '
-                   'её условия прогона отличались (в подсказке у пометки)</span>')
-LEGEND_EXTRA = "".join(_legend)
+# ============================ putting the page together ============================
+PRESETS = (8, 12, 16, 24, 32, 48)
+_presets_html = "".join('<button type="button" data-gb="%d" aria-pressed="%s">%d</button>' % (g, "true" if g == GB_START else "false", g)
+                        for g in PRESETS)
+_famsize = {}
+for _e in _m.values():
+    if _e.get("fam"):
+        _famsize[_e["fam"]] = _famsize.get(_e["fam"], 0) + 1
+FAMHID = sum(n - 1 for n in _famsize.values())          # rows a collapsed table hides (famHid of the page script)
+WTF_TIP = ("WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все."
+           % (ru_n(NW, "задачи", "задач", "задач"), (" (" + ann_note("c") + ")") if c_ann else ""))
 
-# ---- the family switch: tooltip, and the sentence printed next to it (question 12 of the third report)
-FAM_TIP = ("Семейство — одна исходная модель и её производные: файнтюны, аблитерации, слияния, перепаковки и кванты. "
-           "Сворачиваются только семейства, у которых база подтверждена в реестре (models_meta.json): производная, чья база там "
-           "не подтверждена, остаётся отдельной строкой. Пока семейства свёрнуты (так по умолчанию), в каждой таблице от семейства "
-           "остаётся одна строка — лучшая (при равном балле — сама исходная модель). Баллы от этого не меняются. Места "
-           "пересчитываются во всех таблицах: каждое семейство считается один раз, своей лучшей строкой — и в интегральной "
-           "таблице, и в номере места (№) и надстрочных местах трёх матриц. В матрицах семейство стоит по лучшей строке, даже "
-           "если она не помещается в выбранную память; интегральная таблица считает места только среди помещающихся строк, "
-           "поэтому при уменьшенном ползунке памяти места в ней и в матрицах могут различаться. Если показать все строки, "
-           "места считаются по всем строкам.")
-FAM_TXT = ("Свёрнуты только семейства с базой, подтверждённой в реестре: от каждого показана одна, лучшая строка. "
-           "При одной генерации на ячейку разница в 1–3 задачи между базовой моделью и её производной — шум: "
-           "вывода о пользе или вреде дообучения из неё не следует.")
+_sub = {
+    "PRESETS": _presets_html,
+    "GCNT": esc(fit_line_py(A_START["fit"], A_START["total"], "ru")),
+    "LEAD": LEAD_HTML, "ANSWER": ANSWER_HTML, "NRLINE": NRLINE_HTML, "NRHID": "" if NRLINE_HTML else " hidden",
+    "READ": TX("read_i"),
+    "ALLFIT": esc(fmt(tr("ru", "allfit"), fit=A_START["fit"], fit_w=plural("ru", "n_model", A_START["fit"]), gb=GB_START)),
+    "BANNER": banner_html(),
+    "FAMTIP": attr(FAM_TIP),
+    "FAMBTN": esc("Показать все строки (%d), включая производные (%d)" % (len(_m), FAMHID)),
+    "WTFTIP": attr(WTF_TIP),
+    "NC": str(NC), "NT": str(NT), "NR": str(NR),
+    "MATS": mats, "KEY": KEY_HTML, "METH": METH_HTML, "METH_EN": METH_EN_HTML, "DESCS": descs_html,
+    "MODELS": models_json, "FAMS": fam_json, "BUILD": attr(BUILD_STAMP),
+    # the words of the page script, one key per line (the pure part of the script must hold neither
+    # 'document' nor 'window': checked above)
+    "STR": json.dumps(STR_JS, ensure_ascii=False, indent=0).replace("</", "<\\/"),
+}
+_unk = sorted(set(re.findall(r"__([A-Z][A-Z0-9_]*?)__", HTML)) - set(_sub) - {"I18N"})
+if _unk:
+    die("page template: placeholder(s) the builder does not fill: %s" % ", ".join(_unk))
+_html = re.sub(r"@@(!?)([a-z0-9_]+)@@", lambda m: (HX if m.group(1) else TX)(m.group(2)), HTML)
+_left = sorted(set(re.findall(r"@@!?[a-z0-9_]*@@", _html)))
+if _left:
+    die("page template: unknown string(s) %s" % ", ".join(_left))
 
-LI_CODING = ("<li><b>Кодинг — %s.</b> Задачи финала AtCoder (WTF) получала только часть моделей. У них отдельный счёт (в счёт идут %s); "
-             "в балл, место и интегральную оценку они не входят.</li>" % (ru_n(NC, "задача", "задачи", "задач"), wtf_what()))
-_meth = ["<li><b>Семейства свёрнуты по умолчанию.</b> " + FAM_TXT + " Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
-if any(ANN.values()):
-    _meth.append("<li><b>Аннулированная задача не считается.</b> %s. Её столбец оставлен в таблице серым: ответы на неё оценены, "
-                 "но ни в балл, ни в отдельный счёт, ни в знаменатель они не входят.</li>" % esc(_ann_all))
-if OVER:
-    # Not "каждой задаче отведено N": the first runs of the corpus recorded no budget, and some of them
-    # had another one (METHODOLOGY.md 6.2). The sentence says what the table's budget is and what the mark shows.
-    _meth.append("<li><b>Бюджет токенов.</b> Бюджет таблицы на задачу — %s. Ячейка с плюсом в углу — генерация, занявшая больше: "
-                 "эта ячейка получена с бюджетом больше табличного, вердикт оставлен как есть. На этой странице таких ячеек %d (%s). "
-                 "Отсутствие плюса не значит, что бюджет был ровно табличным: ранние прогоны его в строку не записывали.</li>"
-                 % (BUDGET_RU, len(OVER), "; ".join("%s, задача %s — %s" % (esc(lab), col, "зачтена" if ok else "не зачтена") for lab, col, ok in OVER)))
-METH_EXTRA = "".join(_meth)
+# one pass: what is put in place is not searched again for placeholders
+_html = re.sub(r"__([A-Z][A-Z0-9_]*?)__", lambda m: _sub[m.group(1)] if m.group(1) in _sub else m.group(0), _html)
 
-def sampling_note():
-    """The item of "Как считается балл" that says how many generations a cell is and under which
-    sampler setting - written from the data, not as a fixed sentence.
-
-    Until 2026-12-06 the page said "every cell is a single generation at temperature 0.2" whatever
-    it held. What can make that sentence false is a row registered in models_meta.json ->
-    "run_conditions" as generated under other conditions (one June llama.cpp run: temperature 0.6
-    and a larger token budget): such a row is named here as the exception, and when it is
-    registered as unranked the sentence says that it is shown without a place.
-    The rest is enforced before this function runs: MT.load_rows refuses every row that was not
-    generated under MT.TABLE_SAMPLING (by its `sampling` field, by the temperature it records or
-    by a sent top-p / top-k it records) and every row with a sample index, and the build stops on
-    a coding cell that holds several samples - so "one generation, temperature 0.2 sent" is a
-    property of the whole table.
-    The sentence names what the runners sent PER ENGINE: temperature 0.2 on both, top-p 0.9 and
-    top-k 40 on llama.cpp only. That is not one identical sampler across the two engines, and the
-    page says so.
-    """
-    exc = "".join(" Исключение — <b>%s</b>: %s.%s" % (esc(ON_PAGE[k]), esc(RUN_COND[k]["note"].rstrip(".")),
-                                                      " Эта строка показана вне зачёта: без места и вне групп равных." if k in UNRANKED else "")
-                  for k in EXC_ON_PAGE)
-    base = ("Каждой модели раннер отправлял температуру 0.2. Моделям на Ollama — только её: остальные параметры "
-            "семплинга (top-p, top-k и прочие) брались из пакета модели, а где пакет их не задаёт — из умолчаний движка. "
-            "Моделям на llama.cpp раннер задавал ещё top-p 0.9 и top-k 40, поэтому на двух движках настройка семплинга "
-            "не одна и та же.") + exc
-    return ("<li><b>Один прогон — одна выборка.</b> Каждая ячейка — единственная генерация. " + base +
-            " Разница в 1–3 задачи между двумя моделями лежит внутри 95% интервала, показанного в интегральной таблице.</li>")
-
-SAMPLING_NOTE = sampling_note()
-
-def banner_html():
-    """The banner above the tables (question 10 of the third report). The numbers of the second
-    item sit in data attributes as well, so that a test can compare them with the page's data."""
-    one, two, three = BANNER
-    tops = []
-    for l in ("c", "t", "r"):
-        g = TOP[l]
-        if g:
-            tops.append('%s — <span class="n" data-top="%s" data-n="%d" data-nfam="%d" data-score="%s">%s</span> с %s%s'
-                        % (SUITE_RU[l], l, g["n"], g["nfam"], g["score"], ru_n(g["n"], "модель", "модели", "моделей"), g["score"],
-                           (" (%d, если считать каждое семейство один раз)" % g["nfam"]) if g["nfam"] != g["n"] else ""))
-    two_html = "Верхнюю группу делят: " + "; ".join(tops) + ". Этот набор задач модели внутри группы не различает."
-    return ('<section class="banner" role="note" aria-label="Что это за таблицы" data-v2runs="%d">'
-            '<h2>Что это за таблицы</h2><ol><li>%s</li><li>%s</li><li>%s</li></ol></section>'
-            % (len(V2_RESULTS), esc(one), two_html, esc(three)))
-
-# What identifies this build: the protocol version, the grading run of the coding cells and the
-# fingerprints of the three graders. Two pages built under different rules or from different
-# grading runs carry different stamps; publish.ps1 compares the stamp of the page the site serves
-# with the stamp of the file it copied there.
-BUILD_STAMP = "protocol=%s; cells=%s; coding=%s; text=%s; reason=%s" % (
-    PROTO, CELLS_BLOB.get("generated"), str(CELLS_BLOB.get("grader"))[:12],
-    MT.grader_fingerprint("grader_text", MT.code_dirs(ARGS.code_dir))[:12],
-    MT.grader_fingerprint("grader_reason", MT.code_dirs(ARGS.code_dir))[:12])
+# The language switch: for every key the page names in a data-i18n attribute, its English and its
+# Russian text (the Russian to switch back). Plus what the script asks for by name, the English test
+# titles and summaries, the English notes of unranked rows and the English cards of annulled tasks.
+_keys = set(re.findall(r'data-i18n(?:-html|-ph|-label|-title)?="([a-z0-9_]+)"', _html))
+_keys |= {"title", "foot", "search_tip", "ts_c", "ts_t", "ts_r", "suite_c", "suite_t", "suite_r"}
+_miss = sorted(k for k in _keys if k not in FILLED)
+if _miss:
+    die("page template: the language switch names key(s) page_strings.py does not hold: %s" % ", ".join(_miss))
+I18N = {"ui": {k: FILLED[k][1] for k in sorted(_keys)}, "ru": {k: FILLED[k][0] for k in sorted(_keys)},
+        "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN}
+I18N["ui"]["fam_tip"] = FILLED["fam_tip"][1]
+_slot = '<script id="i18n" type="application/json">__I18N__</script>'
+if _html.count(_slot) != 1:
+    die("page template: the i18n block must appear once")
+_html = _html.replace(_slot, _slot.replace("__I18N__", json.dumps(I18N, ensure_ascii=False).replace("</", "<\\/")))
+# a line longer than this outside the three data blocks makes the page hard to read and to diff
+_long = [i + 1 for i, ln in enumerate(_html.split("\n")) if len(ln) > 20000 and not ln.lstrip().startswith("<script id=")]
+if _long:
+    die("page: line(s) %s are longer than 20 000 characters" % ", ".join(map(str, _long[:5])))
 
 _page = os.path.join(OUT, "benchmark_combined.html")
-_subst = [("__MATS__", mats), ("__DESCS__", descs_html), ("__MODELS__", models_json),
-          ("__BANNER__", banner_html()),
-          ("__KINDS__", KINDS_LEGEND), ("__LEGEND_EXTRA__", LEGEND_EXTRA),
-          ("__SAMPLING__", SAMPLING_NOTE), ("__METH_EXTRA__", METH_EXTRA), ("__LI_CODING__", LI_CODING),
-          ("__FAMTIP__", attr(FAM_TIP)), ("__FAMTXT__", esc(FAM_TXT)),
-          ("__SPEEDMARK__", esc(SPEED_MARK)), ("__SPEEDFOOT__", esc(SPEED_FOOT)),
-          ("__WTFTIP__", attr("WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все."
-                              % (ru_n(NW, "задачи", "задач", "задач"), (" (" + ann_note("c") + ")") if c_ann else ""))),
-          ("__NC_BASE__", ru_n(NC, "базовая задача", "базовые задачи", "базовых задач")),
-          ("__NC__", str(NC)), ("__NT__", str(NT)), ("__NR__", str(NR)),
-          ("__BUILD__", attr(BUILD_STAMP)),
-          # the header of "Как считается балл" and the footer state the version the page was built under
-          ("__PROTO__", esc(PROTO)), ("__SINCE__", esc(PROTO_SINCE)),
-          ("__FAMS__", fam_json)]
-_html = HTML
-for _k, _v in _subst:
-    _html = _html.replace(_k, _v)
 open(_page, "w", encoding="utf-8").write(_html)
+# The three statements the page's banner used to carry. They stay in the PDF (above its tables);
+# the build prints them, so that a run shows them and a test can read them.
+MT._safe_streams()
+print("banner (PDF): " + " ".join("(%d) %s" % (i, s) for i, s in enumerate(BANNER, 1)))
 print("wrote %s" % _page)

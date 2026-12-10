@@ -216,8 +216,10 @@ formed from the other rows, and the row is listed after them with its score.
 The name search on the page only hides rows. A model found by search keeps the place it
 holds in the table. The GPU-memory slider is different: it answers "which models fit my
 card", and the integral table counts places among the rows that fit. The three matrices do
-not recount: there the slider only dims the rows that do not fit, and every row keeps its
-place among all rows.
+not recount: there the rows that do not fit are hidden (the button "Показать все" of the
+toolbar above the tables shows them, dimmed), and every row keeps its place among all rows.
+A run of more than twelve tied rows in a matrix shows its first five and a line that opens
+the rest: that hides rows, never a place.
 
 ### 2.5 The 95% interval
 
@@ -641,7 +643,7 @@ line or name states the base. The architecture and tokenizer of those 25 files h
 read against the base for this document; eight further 27B rows that name no base are not in
 the family (6.2).
 
-**What a collapsed family does not show.** Next to the switch the page says that, at one
+**What a collapsed family does not show.** Under "Как считается балл" the page says that, at one
 generation per cell, a difference of one to three tasks between a base model and a
 derivative is noise, and that no conclusion about a fine-tune follows from it. Whether a
 derivative is better or worse than its base can be said only from several generations per
@@ -657,8 +659,10 @@ weight 1 and every row fitting the GPU-memory setting (the slider at its maximum
 integral table and that suite's matrix therefore print the same places. With the slider
 lowered they can differ, as they do without the switch (2.4): in the matrices a family still
 stands at the place of its best row, also when that row does not fit, while the integral
-table counts only the rows that fit. A line next to the switch says that families are
-collapsed, and while some rows do not fit the memory setting it says this as well. (Until
+table counts only the rows that fit. The tooltip of the switch says how places are counted
+while families are collapsed, and a line attached to the switch (read out by screen readers)
+says that families are collapsed, and while some rows do not fit the memory setting it says
+this as well. (Until
 2026-12-06 only the integral table recounted; the matrices kept the positions counted over
 every row, and the two halves of the page disagreed while the switch was on.)
 
@@ -685,6 +689,12 @@ not as a figure to compare across models. The v2 runners write the placement int
 print it next to the speed: `1к` for one card, `2к` for two, `1–2к` when a model's cells were
 measured on both, with the speed of each placement in the tooltip.
 
+A speed of 100 000 tokens per second or more is not a measurement but a sentinel (a runner
+that divided by a near-zero duration): `master_table.SPEED_CAP`. Such a cell keeps its
+verdict and enters no mean speed, in the tables or in the per-placement means. Until
+2026-12-11 such cells turned the mean speed of three rows - one in coding, one in text, one
+in reasoning - from 202, 283 and 70 tokens per second into 31 446, 100 254 and 100 063.
+
 Where a cell holds several samples (never in the published tables), the tools that print a
 speed for it take the median over all of its scored samples: `study_table.py`,
 `quick_grade.py` and the command line of `grader.py` (2.1). The study figures above are
@@ -695,11 +705,11 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 
 | Marker | Where | Meaning |
 |---|---|---|
-| green / red cell, a number | matrices | passed / lost; the number is tokens per second of the scored attempt; a dash when the row records no speed |
-| red cell with a solid bar underneath (`*` in the PDF) | matrices | lost, and the generation reached its token budget (2.6) |
-| red cell with a dashed bar (`~` in the PDF) | matrices | lost, and the engine stopped the generation for length (2.6) |
-| red cell with a dotted bar (`!` in the PDF) | matrices | lost, and the engine aborted the generation (2.6) |
-| arrow in a red cell (`^` in the PDF) | matrices | the base attempt was lost, a retry with a larger budget passes; not counted (2.1) |
+| `✓` / a red cell with `✗` (in the PDF a green / red cell with the speed in it) | matrices | passed / lost. The page shows a mark, not a number: the speed of a model is in its own column (2.11) |
+| red cell with `…` (`*` in the PDF) | matrices | lost, and the generation reached its token budget (2.6) |
+| red cell with `…` and a dashed line under it (`~` in the PDF) | matrices | lost, and the engine stopped the generation for length (2.6) |
+| red cell with `⊘` (`!` in the PDF) | matrices | lost, and the engine aborted the generation (2.6) |
+| `↑` in the corner of a red cell (`^` in the PDF) | matrices | the base attempt was lost, a retry with a larger budget passes; not counted (2.1) |
 | `*N` after a score | matrices | N of the lost tasks are unfinished, all three kinds together; the tooltip splits them by kind |
 | arrow and N after a score | matrices | N of the lost tasks pass on a retry |
 | dagger after a score, dash for the position | matrices | the suite was run only in part: no position, no integral score |
@@ -711,11 +721,27 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 | `ток/с*` with "условия не унифицированы" in the header | speed columns | the speed was not measured under unified conditions; footnote under the table (2.11) |
 | `1к`, `2к`, `1–2к` after a speed | speed columns | GPU placement of the run, where recorded (2.11) |
 | `0.825–0.994` | integral table, column "95% ДИ для I" | the 95% interval of `I` itself at the current weights (2.5) |
+| a horizontal line with a dot | the list at the top of the page | the same interval and `I` at equal weights, drawn on one axis from 0.6 to 1 for all rows (2.5) |
+| `≈` before a memory value | memory columns, the list at the top | the memory was estimated, not measured: the model is registered in `models_meta.json` -> `vram_source` with how the value was derived |
 | `+26` after a name | with families collapsed | so many more rows of the family are hidden |
-| the line "семейства свёрнуты: ..." next to the switch | with families collapsed | positions in every table count each family once; while some rows do not fit the GPU-memory setting the line adds that the matrices and the integral table can then print different places (2.10) |
+| the line "семейства свёрнуты: ..." attached to the switch (read out by screen readers) | with families collapsed | positions in every table count each family once; while some rows do not fit the GPU-memory setting the line adds that the matrices and the integral table can then print different places (2.10) |
 
-**The banner.** Above the controls the page carries a box headed "Что это за таблицы" with
-three statements, and the PDF prints the same three above its tables: (1) every cell is one
+**The first screen.** The page opens on the question "which model is best for this much GPU
+memory": a choice of memory (presets 8 to 48 GB and a slider, 16 GB by default) and of the
+ranking (the integral score at equal weights, or one suite), then the tie groups whose first
+place is 10 or better among the models that fit, each with its memory, `I`, its interval and
+the three suite scores. Places, ties and families there are those of the integral table at
+equal weights (or of the chosen suite at weight 1) with families collapsed; the list adds no
+rule of its own. The full tables, the key to the marks and this protocol in short follow
+below it, folded. The page is Russian with an English switch; the test titles and summaries
+have English versions, the full task texts stay Russian.
+
+**The status line and the banner of the PDF.** Above the folded tables the page carries one
+line: the date of the data, the protocol version, and how many models share the best score
+group of each suite, every registered family counted once (the numbers also sit in data
+attributes, so that a test can compare them with the page's own data). The PDF prints three
+statements above its tables, and the build prints the same three on its console (the page
+carried them in a box headed "Что это за таблицы" until 2026-12-11): (1) every cell is one
 generation, with temperature 0.2 sent by the runner, and how many rows were measured under
 other conditions; (2) how many models share the best score group of each suite, also with
 every registered family counted once; (3) whether Benchmark v2.0 (new tasks, at least three
@@ -724,7 +750,7 @@ computed from the rows of the build, and (3) is read from the data directory. A 
 of Benchmark v2.0 is a file named `results_v2_<suite>.jsonl`, or
 `results_v2_<suite>_protocol.jsonl` for the comparison arm, that holds at least one row; the
 error log the agentic suite writes next to its results and a file without a row do not
-count. While there is no such file the page says that Benchmark v2.0 is prepared and has
+count. While there is no such file the PDF says that Benchmark v2.0 is prepared and has
 not been run; once there is, it says how many there are and how many of them are the
 comparison arm.
 
@@ -1874,7 +1900,7 @@ sentences of this document that say no model has been run describe the state bef
 Benchmark v2.0 is the name of the next-generation task sets: five suites under `bench\v2`
 (coding, reasoning, text, long-context code, agentic), each with its generator, its checker,
 its selftest and a README, run by `bench_v2.ps1` (2.13). No model has been run on them; while
-the benchmark directory holds no `results_v2_*.jsonl` file with a row in it the page says so
+the benchmark directory holds no `results_v2_*.jsonl` file with a row in it the PDF says so
 in its banner (2.12). Their scores are never mixed with the tables this document describes: other tasks,
 no sampler fields sent (2.13 names the one exception, a vendor card), several generations
 per cell.

@@ -1,0 +1,353 @@
+# -*- coding: utf-8 -*-
+# The words of the web page (benchmark_combined.html) in Russian and in English.
+#
+# build_combined.py builds the page in Russian; the language switch of the page puts the English
+# text in place. Every string the page shows in both languages is one entry here:
+#
+#   STRINGS  {key: (Russian, English)}
+#            Keys are [a-z0-9_]. A key never contains the words the privacy gate reads as a secret
+#            (token, secret, password, api_key, bearer, authorization, credential): "tpt" stands for
+#            tokens per task, "spd" for speed. A value may hold {name} slots that the builder or the
+#            page script fills in, and plural forms separated by "|" (Russian: one|few|many, English:
+#            one|many). The build stops when a key lacks either language.
+#   EN_OF    English twins of the long Russian texts that build_combined.py itself owns (they are
+#            printed in the PDF as well, and some of them are pinned by the selftest): the build
+#            stops when a twin is missing.
+#   NR_EN / NR_SRC    the English twin of the note of a row shown without a place
+#            (models_meta.json -> run_conditions), and the Russian note it translates. When the
+#            Russian note changes, the twin is stale: the page shows the Russian note and the build
+#            prints a warning (the selftest names the gap).
+#   ANN_EN / ANN_SRC  the same for the reason of an annulled task (its test definition).
+#   METH_EN  the short English version of "Как считается балл" (the full text stays Russian).
+#
+# No value holds an address, a path, a host other than the site's own, or anything from notes.
+
+STRINGS = {
+    # ---- header
+    "title": ("Лучшие локальные модели для вашего GPU — Local LLM Benchmark",
+              "The best local models for your GPU — Local LLM Benchmark"),
+    "skip": ("К списку моделей", "Skip to the model list"),
+    "h1": ("Лучшие локальные модели для вашего GPU", "The best local models for your GPU"),
+    "tabs_aria": ("Разделы", "Sections"),
+    "tab_results": ("Результаты", "Results"),
+    "tab_tests": ("Описание тестов", "Test descriptions"),
+    "lang_aria": ("Язык", "Language"),
+    "theme": ("Тёмная тема", "Dark theme"),
+    "pdf_title": ("PDF-версия, на русском", "PDF version, in Russian"),
+
+    # ---- memory picker and rank switch
+    "pick_h": ("Память видеокарты", "GPU memory"),
+    "presets_aria": ("Быстрый выбор памяти", "Memory presets"),
+    "gb": ("ГБ", "GB"),
+    "slider_aria": ("Память видеокарты, ГБ", "GPU memory, GB"),
+    "fit_line": ("{fit} из {total} {total_w} {fit_w}", "{fit} of {total} {total_w} {fit_w}"),
+    "n_model": ("модель|модели|моделей", "model|models"),
+    "n_model_gen": ("модели|моделей|моделей", "model|models"),
+    "n_fits": ("помещается|помещаются|помещаются", "fits|fit"),
+    "rank_aria": ("Ранжировать по", "Rank by"),
+    "rank_i": ("Общий балл", "Overall"),
+    "rank_c": ("Кодинг", "Coding"),
+    "rank_t": ("Текст", "Text"),
+    "rank_r": ("Ризонинг", "Reasoning"),
+
+    # ---- the answer sentence
+    "sfx_i": ("общий балл", "overall score"),
+    "sfx_c": ("балл по кодингу", "coding score"),
+    "sfx_t": ("балл по тексту", "text score"),
+    "sfx_r": ("балл по ризонингу", "reasoning score"),
+    "lead_one": ("Наивысший {sfx} для {gb} ГБ: <b>{name}</b>, {s}.", "Highest {sfx} for {gb} GB: <b>{name}</b>, {s}."),
+    "lead_needs": (" Ей хватает {v} ГБ.", " It needs only {v} GB."),
+    "lead_few": ("Наивысший {sfx} для {gb} ГБ, {s}, делят {n} {n_w}: {names}.",
+                 "{n} {n_w} share the highest {sfx} for {gb} GB, {s}: {names}."),
+    "lead_many": ("Наивысший {sfx} для {gb} ГБ, {s}, делят {n} {n_w}: {sat}.",
+                  "{n} {n_w} share the highest {sfx} for {gb} GB, {s}: {sat}."),
+    "and_w": (" и ", " and "),
+    "sat_i": ("общий балл не различает лидеров", "the overall score does not separate the leaders"),
+    "sat_c": ("задачи кодинга не различают лидеров", "the coding tasks do not separate the leaders"),
+    "sat_t": ("тексты не различают лидеров", "the text tests do not separate the leaders"),
+    "sat_r": ("задачи ризонинга не различают лидеров", "the reasoning tasks do not separate the leaders"),
+    "lead_tail": (" Ещё у {k} {k_w} интервал перекрывает {whose}: разница может быть случайной.",
+                  " {k} more {k_w} {k_v} {whose} interval: the difference may be chance."),
+    "n_overlap": ("перекрывает|перекрывают|перекрывают", "overlaps|overlap"),
+    "whose_one": ("её интервал", "its"),
+    "whose_many": ("интервал лидеров", "the leaders'"),
+    "lead_none": ("Ни одна модель не помещается в {gb} ГБ.", "No model fits in {gb} GB."),
+    "lead_noranked": ("Для {gb} ГБ нет моделей с полным прогоном: {suite}.",
+                      "No model that fits in {gb} GB ran the whole suite: {suite}."),
+    "suite_i": ("кодинг, текст и ризонинг", "coding, text and reasoning"),
+    "suite_c": ("кодинг", "coding"),
+    "suite_t": ("текст", "text"),
+    "suite_r": ("ризонинг", "reasoning"),
+
+    # ---- the answer list
+    "a_pos": ("Место", "#"),
+    "a_model": ("Модель", "Model"),
+    "a_score": ("Балл", "Score"),
+    "a_ci": ("95% интервал", "95% interval"),
+    "s_c": ("Код", "Code"),
+    "s_t": ("Текст", "Text"),
+    "s_r": ("Риз", "Reas."),
+    "tied": ("равны", "tied"),
+    "a_caption": ("Лучшие модели для {gb} ГБ: {sfx}", "Best models for {gb} GB: {sfx}"),
+    "n_deriv": ("производная|производные|производных", "derivative|derivatives"),
+    "fam_aria": ("Показать производные модели {label}: {n}", "Show {n} derivatives of {label}"),
+    "more": ("ещё {n} с тем же баллом", "{n} more with the same score"),
+    "less": ("свернуть", "collapse"),
+    "nr_line": ("Вне зачёта: <span translate=\"no\">{label}</span>, {suites} — прогон в других условиях, места нет.",
+                "Off the record: <span translate=\"no\">{label}</span>, {suites} — run under different conditions, no place."),
+    "why": ("Почему", "Why"),
+    "read_i": ("Балл — доля решённых задач; кодинг, текст и ризонинг весят поровну.",
+               "Score is the share of tasks solved; coding, text and reasoning weigh the same."),
+    "read_c": ("Балл — доля решённых задач кодинга ({nc}).", "Score is the share of the {nc} coding tasks solved."),
+    "read_t": ("Балл — доля решённых тестов «Текст» ({nt}).", "Score is the share of the {nt} text tests solved."),
+    "read_r": ("Балл — доля решённых задач ризонинга ({nr}).", "Score is the share of the {nr} reasoning tasks solved."),
+    "read_ci": ("Черта — 95% интервал: где черты перекрываются, разница может быть случайной.",
+                "The line is the 95% interval: where lines overlap, the difference may be chance."),
+    "how": ("Как считается балл", "How the score works"),
+    "allfit": ("Все {fit} {fit_w} для {gb} ГБ — полная таблица", "All {fit} {fit_w} for {gb} GB — full table"),
+
+    # ---- the status line (the numbers come from the build)
+    "status_aria": ("Состояние данных", "Data status"),
+    "status": ("Данные от {date} · протокол подсчёта {proto} · Лучший балл делят: {tops}; каждое семейство считается один раз. "
+               "Внутри этих групп задачи модели не различают.",
+               "Data as of {date} · scoring protocol {proto} · The top score is shared: {tops}; each family counted once. "
+               "Within these groups the tasks do not tell the models apart."),
+    "status_top": ("{suite} — {n} с {score}", "{suite} — {n} at {score}"),
+
+    # ---- the folds
+    "folds_h": ("Полные таблицы и пояснения", "Full tables and notes"),
+    "mx_i_t": ("Общий балл: все модели", "Overall score: all models"),
+    "mx_i_sub": ("те же места, что в списке наверху, плюс настройка весов",
+                 "the same places as the list above, plus adjustable weights"),
+    "mx_c_sub": ("{nc} · финал AtCoder (WTF) — отдельный счёт", "{nc} tasks · the AtCoder final (WTF) is scored separately"),
+    "mx_t_sub": ("{nt}", "{nt} tests"),
+    "mx_r_sub": ("{nr}", "{nr} tasks"),
+    "key_t": ("Обозначения", "Key"),
+    "key_sub": ("что значат значки и пометки в таблицах", "what the marks in the tables mean"),
+    "meth_t": ("Как считается балл — протокол подсчёта {proto} (с {since})",
+               "How the score works — scoring protocol {proto} (since {since})"),
+    "meth_ru": ("Полный текст на русском:", "Full text in Russian:"),
+    "keyline": ("<i class=\"p\"></i> решена · <i class=\"f\"></i> не решена · <i class=\"f tr\"></i> не закончила сама (лимит токенов) · "
+                "<i class=\"f ta\"></i> оборвана движком · «·» не получала. Номер задачи в заголовке открывает её описание. "
+                "Остальное — в «Обозначениях».",
+                "<i class=\"p\"></i> solved · <i class=\"f\"></i> not solved · <i class=\"f tr\"></i> did not finish (token limit) · "
+                "<i class=\"f ta\"></i> cut off by the engine · “·” not given. A task number in the header opens its description. "
+                "Everything else is in the Key."),
+
+    # ---- the toolbar of the tables
+    "mxbar_aria": ("Фильтры таблиц", "Table filters"),
+    "mxstat": ("Показаны модели, которые помещаются в {gb} ГБ: {fit} из {total}. Места считаются среди всех.",
+               "Showing models that fit in {gb} GB: {fit} of {total}. Places count all models."),
+    "mxstat_all": ("Показаны все {total}; не помещающиеся в {gb} ГБ — бледнее.",
+                   "Showing all {total}; those that do not fit in {gb} GB are dimmed."),
+    "mxall": ("Показать все", "Show all"),
+    "mxall_on": ("Только помещающиеся", "Only those that fit"),
+    "mxgo": ("изменить память", "change memory"),
+    "fam_sw": ("свернуть семейства", "collapse families"),
+    "info_aria": ("Что это", "What is this"),
+    "q_ph": ("Поиск модели: qwen*, *coder*", "Find a model: qwen*, *coder*"),
+    "q_aria": ("Поиск модели по имени", "Search models by name"),
+    "search_info": ("Как искать", "How to search"),
+    "search_tip": ("* и ? — подстановки; без них ищется вхождение. С «regex» — полноценное регулярное выражение.",
+                   "* and ? are wildcards; without them the text is matched anywhere in the name. With \"regex\" the query "
+                   "is a full regular expression."),
+    "found": ("найдено: {n}", "found: {n}"),
+    "tiemore": ("Ещё {n} с тем же баллом ({place}) — показать", "{n} more with the same score ({place}) — show"),
+    "xr_tip": ("Места в других таблицах: {list}", "Places in the other tables: {list}"),
+    "fam_title": ("семейство {f}: ещё {n} строк свёрнуто, показана лучшая", "family {f}: {n} more rows folded, the best one is shown"),
+    "fam_weaker": (". Лучшая строка семейства сейчас скрыта фильтром; эта строка стоит на месте, которое заняла бы, "
+                   "будь она единственной строкой семейства",
+                   ". The family's best row is hidden by a filter now; this row stands where it would stand as the "
+                   "family's only row"),
+
+    # ---- the overall table
+    "wts": ("Настроить веса", "Adjust weights"),
+    "wnote": ("Каждый ползунок задаёт свою «значимость» 0–100 и двигается независимо от других. K — уже нормированные веса "
+              "(значимость ÷ сумма значимостей), их сумма всегда 1; если все три обнулить, берутся равные доли.",
+              "Each slider sets its own weight from 0 to 100 and moves independently of the others. K are the normalised "
+              "weights (weight ÷ sum of weights); they always add up to 1. With all three at zero the weights are equal."),
+    "w_aria_c": ("Значимость кодинга, 0-100", "Weight of coding, 0-100"),
+    "w_aria_t": ("Значимость текста, 0-100", "Weight of text, 0-100"),
+    "w_aria_r": ("Значимость ризонинга, 0-100", "Weight of reasoning, 0-100"),
+    "i_ranked": ("{n} с местом", "{n} ranked"),
+    "i_unranked": (" · {n} без места", " · {n} without a place"),
+    "i_shown": (" · показано {n}", " · {n} shown"),
+    "nores": ("Ничего не найдено под текущие фильтры.", "Nothing matches the current filters."),
+    "miss_title": ("эту сюиту модель не проходила (или прошла не полностью)", "the model did not run this suite (or not in full)"),
+    "nr_badge": ("вне зачёта", "off the record"),
+    "no_place": ("нет одной из сюит с ненулевым весом — без места", "missing a suite with a non-zero weight — no place"),
+    "th_pos": ("№", "#"),
+    "th_model": ("Модель", "Model"),
+    "th_score": ("Балл", "Score"),
+    "th_ci": ("95% ДИ для I", "95% CI for I"),
+    "th_spd": ("ток/с<span class=\"star\">*</span><span class=\"cav\">условия не унифицированы</span>",
+               "tok/s<span class=\"star\">*</span><span class=\"cav\">conditions not unified</span>"),
+    "th_tpt": ("Ток/зад", "Tok/task"),
+
+    # ---- the tests tab
+    "ts_lede": ("Каждый тест — короткая формулировка задачи. Нажмите «Подробнее…», чтобы увидеть полную постановку, "
+                "правильный ответ и способ проверки код-грейдером (без участия LLM-судьи). Номера тестов в таблице "
+                "результатов ведут прямо сюда.",
+                "Each test is a short statement of the task. Open \"Details\" to see the full task, the correct answer and "
+                "how the code grader checks it (no LLM judge is involved; the details are in Russian). The task numbers in "
+                "the result tables link here."),
+    "ts_c": ("Кодинг", "Coding"),
+    "ts_t": ("Текст", "Text"),
+    "ts_r": ("Ризонинг", "Reasoning"),
+    "tsn_c": ("{nc} в балле (30 базовых + 2 «длинный контекст») и отдельно задачи финала мирового тура AtCoder "
+              "(WTF-2026: в счёт идут {nw}; в балл не входят)",
+              "{nc} tasks in the score (30 base + 2 \"long context\") and, separately, tasks of the AtCoder World Tour "
+              "Finals (WTF-2026: {nw}; not part of the score)"),
+    "tsn_t": ("{nt}", "{nt} tests"),
+    "tsn_r": ("{nr_orig} (процедурно сгенерированы)", "{nr_orig} original tests (procedurally generated)"),
+    "more_ru": ("Подробнее…", "Details (in Russian)"),
+    "ru_note": ("Полное описание — на русском.", "Full description in Russian."),
+    "ann_card": ("Задача аннулирована {date} и не засчитывается ни в один счёт: {reason}.",
+                 "Task annulled on {date} and counted nowhere: {reason}."),
+
+    # ---- footer
+    "footer": ("Протокол подсчёта {proto} · данные от {date} · <a href=\"benchmark_combined_report.pdf\">PDF-версия</a>",
+               "Scoring protocol {proto} · data as of {date} · <a href=\"benchmark_combined_report.pdf\">PDF version (in Russian)</a>"),
+
+    # ---- the key (legend); [cond] items are printed only when the page has such cells
+    "k_cells": ("Ячейки", "Cells"),
+    "k_rows": ("Строки", "Rows"),
+    "k_p": ("решена", "solved"),
+    "k_f": ("не решена: ответ неверный", "not solved: wrong answer"),
+    "k_tr": ("не закончила сама: дошла до лимита токенов. Это не то же самое, что неверный ответ, но балл за неё не даётся",
+             "did not finish by itself: hit the token limit. Not the same as a wrong answer, but it scores nothing"),
+    "k_tl": ("не закончила: движок остановил генерацию по длине (исчерпан бюджет токенов или окно контекста); "
+             "под ячейкой пунктир",
+             "did not finish: the engine stopped it at its length limit (the token budget or the context ran out); "
+             "a dashed line under the cell"),
+    "k_ta": ("оборвана движком: текст есть, но нет ни счётчика токенов, ни причины остановки (защита от повторов или "
+             "падение раннера)",
+             "cut off by the engine: there is text, but no token count and no stop reason (repetition guard or a runner crash)"),
+    "k_rp": ("↑ в углу — базовая попытка не прошла, повтор с увеличенным бюджетом прошёл; в балл не входит",
+             "↑ in the corner — the base attempt failed, a retry with a larger budget passed; not counted"),
+    "k_ob": ("в углу ячейки — генерация заняла больше токенов, чем бюджет таблицы на задачу ({budget}): эта ячейка "
+             "получена с бюджетом больше табличного",
+             "in the corner of a cell — the generation used more tokens than the table's budget per task ({budget}); "
+             "this cell was produced with a larger budget"),
+    "k_na": ("задачу не получала", "not given"),
+    "k_ann": ("зачёркнутый столбец и серые ячейки — аннулированная задача, она не входит ни в один счёт: {ann}",
+              "a struck-through column with grey cells — an annulled task; it counts nowhere. {ann}"),
+    "k_pos": ("место; равные баллы делят группу мест (<code>54–58</code>), внутри группы порядок алфавитный. Номер "
+              "напечатан у первой строки группы, линия отделяет группы",
+              "place; equal scores share a range (<code>54–58</code>), alphabetical inside. The range is printed on the "
+              "group's first row; a rule separates groups"),
+    "k_score": ("<code>*3</code> — у трёх потерянных задач генерация не закончилась сама; <code>↑1</code> — ещё одна "
+                "проходит при повторе, в балл не входит; <code>†</code> — сюита пройдена не полностью: без места",
+                "<code>*3</code> — three lost tasks did not finish by themselves; <code>↑1</code> — one more passes on a "
+                "retry, not counted; <code>†</code> — the suite was not run in full: no place"),
+    "k_fam": ("свёрнутые производные той же модели (семейство)", "folded derivatives of the same model (a family)"),
+    "k_nr": ("строка показана с баллом, но без места и вне групп равных: её условия прогона отличались (в подсказке у пометки)",
+             "shown with its score but without a place and outside tie groups: its run conditions differed (see the mark's tip)"),
+    "k_gb_t": ("ГБ / ≈", "GB / ≈"),
+    "k_gb": ("память под веса и кэш; ≈ — оценка, не замер", "memory for weights and cache; ≈ — estimated, not measured"),
+    "k_spd_t": ("ток/с<span class=\"star\">*</span>", "tok/s<span class=\"star\">*</span>"),
+    "k_wtf": ("{cols} — финал WTF-2026: отдельный счёт (пройдено/{nwn}), в балл кодинга и в интегральную оценку не входит",
+              "{cols} — the WTF-2026 final: a separate count (passed/{nwn}); not part of the coding score or the overall score"),
+    "k_spd": ("условия не унифицированы: справочно, на место не влияет; метка <code>1к</code> / <code>2к</code> — на "
+              "скольких видеокартах шёл прогон (есть только там, где это записано)",
+              "conditions not unified: for reference, never affects places; <code>1к</code> / <code>2к</code> — on how many "
+              "GPUs the run went (only where recorded)"),
+    "k_tpt": ("медиана выходных токенов на задачу: меньше — экономичнее", "median output tokens per task: fewer is cheaper"),
+    "k_hover": ("наведите на строку — рядом с именем появятся её места в других таблицах (c — кодинг, t — текст, "
+                "r — ризонинг)",
+                "hover a row to see its places in the other tables (c — coding, t — text, r — reasoning)"),
+    "k_hover_t": ("наведение", "hover"),
+    "k_ci": ("балл и его 95% интервал (в списке наверху)", "the score and its 95% interval (in the list at the top)"),
+}
+
+# English twins of the Russian texts that build_combined.py owns.
+EN_OF = {
+    # the tooltip of the family switch (FAM_TIP)
+    "fam_tip": ("A family is one upstream model and its derivatives: fine-tunes, abliterations, merges, repacks and "
+                "quantizations. Only families whose base is confirmed in the registry are collapsed; a derivative whose "
+                "base is not confirmed there stays a row of its own. While families are collapsed (the default), each "
+                "table keeps one row per family, the best one (on equal scores, the upstream model itself). No score "
+                "changes. Places are recounted in every table: each family counts once, by its best row, in the overall "
+                "table as well as in the place column and the cross-table places of the three matrices. In the matrices "
+                "a family stands at its best row even when that row does not fit the chosen memory; the overall table "
+                "counts places only among the rows that fit, so with the memory slider lowered the places there and in "
+                "the matrices can differ. With all rows shown, places count every row."),
+    # the speed footnote (SPEED_FOOT)
+    "spd_foot": ("speed was measured under different conditions — one GPU or two, with and without speculative decoding, "
+                 "different engines and their versions — so across rows it compares only roughly; it never affects a "
+                 "place and never breaks a tie."),
+    "spd_mark": "conditions not unified",
+}
+
+# The note of a row shown without a place (models_meta.json -> run_conditions): English twin and the Russian note it translates.
+NR_EN = {
+    "qwen3.6-27b-q6": "a June 2026 run on llama.cpp with the settings the model's publisher recommends (temperature 0.6, "
+                      "top-p 0.95, top-k 20) and a budget of 40,960 tokens per task instead of 20,000",
+}
+NR_SRC = {
+    "qwen3.6-27b-q6": "прогон июня 2026 на llama.cpp с настройками, которые рекомендует издатель модели (температура 0.6, "
+                      "top-p 0.95, top-k 20), и с бюджетом 40 960 токенов на задачу вместо 20 000",
+}
+# The reason of an annulled task: English twin and the Russian reason it translates.
+ANN_EN = {
+    "wtf_e_evenrows": "the statement the model receives does not name the rule the reference answers were computed with "
+                      "(at most one chip per cell)",
+}
+ANN_SRC = {
+    "wtf_e_evenrows": "в условии, которое получает модель, не названо правило, по которому посчитаны эталонные ответы "
+                      "(в клетке не более одной фишки)",
+}
+
+# "How the score works" in short, for the English mode; the full method stays Russian under it.
+METH_EN = [
+    "<b>One attempt per cell.</b> A cell's score is the model's base attempt. A retry with a larger token budget is shown "
+    "with ↑ but not counted.",
+    "<b>Places come in groups.</b> Equal scores share a place range (3–5), alphabetical inside. A row \"off the record\" "
+    "has no place.",
+    "<b>Not finished is not wrong, but it scores nothing.</b> Generations that hit the token limit or were cut by the "
+    "engine are marked separately.",
+    "<b>Families.</b> A base model with its fine-tunes, merges and quantizations counts once, by its best row, unless all "
+    "rows are shown. With one generation per cell, 1–3 tasks between a base model and a derivative are noise.",
+    "<b>Overall score.</b> I = Kc·Fc + Kt·Ft + Kr·Fr, equal weights by default. Its 95% interval combines the three "
+    "suites' Wilson intervals (MOVER).",
+    "<b>Speed and tokens per task are for reference.</b> They were measured under different conditions and never affect "
+    "places.",
+]
+
+# The strings the page script uses (the rest are put in place by the language switch through data-i18n attributes).
+JS_KEYS = (
+    "gb", "fit_line", "n_model", "n_model_gen", "n_fits",
+    "sfx_i", "sfx_c", "sfx_t", "sfx_r", "lead_one", "lead_needs", "lead_few", "lead_many", "and_w",
+    "sat_i", "sat_c", "sat_t", "sat_r", "lead_tail", "whose_one", "whose_many", "lead_none", "lead_noranked", "n_overlap",
+    "suite_i", "suite_c", "suite_t", "suite_r",
+    "a_pos", "a_model", "a_score", "a_ci", "rank_c", "rank_t", "rank_r", "s_c", "s_t", "s_r", "tied", "a_caption",
+    "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
+    "read_i", "read_c", "read_t", "read_r", "allfit",
+    "mxstat", "mxstat_all", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_weaker",
+    "i_ranked", "i_unranked", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
+)
+
+# words the privacy gate reads as the name of a secret when they stand in a key
+_GATE_WORDS = ("token", "secret", "password", "api_key", "bearer", "authorization", "credential")
+
+
+def problems():
+    """What is wrong with the tables above: [] when the page can be built from them."""
+    import re
+    out = []
+    for name, table in (("STRINGS", STRINGS),):
+        for k, v in table.items():
+            if not re.match(r"^[a-z0-9_]+$", k) or any(w in k for w in _GATE_WORDS):
+                out.append("%s key %r: use [a-z0-9_] and none of %s" % (name, k, ", ".join(_GATE_WORDS)))
+            if not (isinstance(v, tuple) and len(v) == 2 and all(isinstance(x, str) and x.strip() for x in v)):
+                out.append("%s[%r] must be (Russian, English), both non-empty" % (name, k))
+    for k, v in EN_OF.items():
+        if not re.match(r"^[a-z0-9_]+$", k) or any(w in k for w in _GATE_WORDS) or not (isinstance(v, str) and v.strip()):
+            out.append("EN_OF[%r]: a key of [a-z0-9_] and a non-empty English text" % k)
+    for k in JS_KEYS:
+        if k not in STRINGS:
+            out.append("JS_KEYS names %r, which STRINGS does not hold" % k)
+    for a, b, name in ((NR_EN, NR_SRC, "NR"), (ANN_EN, ANN_SRC, "ANN")):
+        if set(a) != set(b):
+            out.append("%s_EN and %s_SRC must name the same keys" % (name, name))
+    return out

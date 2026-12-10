@@ -3738,7 +3738,8 @@ def test_page(root, data, code, out, meta):
     MD = mdata_of(html)
     check(not published_changed(), "... into --out-dir: the published page and PDF in the benchmark directory are untouched")
     check(("Протокол подсчёта %s " % scoring.PROTOCOL_VERSION) in html
-          and not any(ph in html for ph in ("__MATS__", "__DESCS__", "__MODELS__", "__FAMS__", "__PROTO__", "__KINDS__", "__SAMPLING__")),
+          and not any(ph in html for ph in ("__MATS__", "__DESCS__", "__MODELS__", "__FAMS__", "__PROTO__", "__KINDS__", "__SAMPLING__",
+                                            "__LEAD__", "__ANSWER__", "__I18N__", "__STR__", "__KEY__", "__METH__", "@@")),
           "the page footer states the protocol version; no template placeholder is left in the page")
     # how many generations a cell is, and under which sampler setting: said from the data (see also section K)
     check("Каждая ячейка — единственная генерация." in html and "отправлял температуру 0.2" in html and "Исключение" not in html
@@ -3781,15 +3782,22 @@ def test_page(root, data, code, out, meta):
           "with no placement recorded in any row (the corpus as it is) the header says so: 'В этих таблицах строк с записанным размещением нет'")
     cond = json.loads(json.dumps(meta))
     cond["run_conditions"] = {"_about": "note", "eta": "температура 0.6 и бюджет 40 960 токенов.", "not-on-the-page": "x", "zeta": ""}
+    cond["vram_source"] = {"_about": "how each value was derived", "alpha": "оценка: размер файла весов плюс кэш на 32k токенов"}
     json.dump(cond, open(os.path.join(data, "models_meta.json"), "w", encoding="utf-8"))
     out_c = os.path.join(out, "cond")
     p = run([bc, "--data-dir", data, "--code-dir", code, "--out-dir", out_c, "--cells", os.path.join(out, MT.CELLS_NAME), "--no-pdf"])
     json.dump(meta, open(os.path.join(data, "models_meta.json"), "w", encoding="utf-8"))
     hc = open(os.path.join(out_c, "benchmark_combined.html"), encoding="utf-8").read() if p.returncode == 0 else ""
     check("Исключение — <b>Eta</b>: температура 0.6 и бюджет 40 960 токенов. Разница" in hc
-          and "not-on-the-page" not in hc and "<b>zeta</b>" not in hc and hc and mdata_of(hc) == MD,
+          and "not-on-the-page" not in hc and "<b>zeta</b>" not in hc and hc
+          and {k: {f: v for f, v in m.items() if f != "vs"} for k, m in mdata_of(hc).items()} == MD,
           "a row registered in models_meta.json -> run_conditions is named as the exception to that sentence, with what differed; "
           "nothing else on the page changes (old: 'every cell at temperature 0.2', also for the June run made at 0.6)")
+    hcm = mdata_of(hc) if hc else {}
+    check(sorted(k for k, m in hcm.items() if m.get("vs")) == ["alpha"] and not any(m.get("vs") for m in MD.values())
+          and re.search(r'<tr data-v="[^"]*" data-m="alpha"[^>]*><td class="pos">[^<]*</td><th[^>]*>.*?</th><td class="num est">', hc) is not None,
+          "a model registered in models_meta.json -> vram_source (its memory is an estimate) carries `vs` in the page data and '≈' "
+          "before its memory in the matrices; no other model does")
     check(not re.search(r"<script[^>]+src=|<link\b|@import|fetch\(|XMLHttpRequest|\bimport\(", html),
           "the page is one self-contained file: no external script or style, no request (it is published as a static file)")
     check(MD["alpha"]["c"] == [32, 32] and MD["alpha"]["w"] == [1, 5, 5], "page data: coding = base tasks [32, 32]; WTF separate [1 of 5]")
@@ -3843,8 +3851,9 @@ def test_page(root, data, code, out, meta):
           "80 tok/s on one card and 40 on two are the same tier: speed and placement decide no position")
     check('data-v="10.5"' in d1 and '<td class="num">10.5</td>' in d1 and MD["devone"]["vram"] == 10.5,
           "a fractional VRAM value is the same number in the matrix rows and in the page data (old: %d cut it to 10 in the rows only)")
-    check('<td class="ctr g">–</td>' in d1 and not re.search(r'<td class="ctr g"[^>]*>0</td>', d1),
-          "a cell whose row records no speed shows a dash, not '0' tok/s")
+    check(('<td class="ctr g"></td>' in d1 and not re.search(r'<td class="ctr[^"]*"[^>]*>[^<]+</td>', d1))
+          or ('<td class="ctr g">–</td>' in d1 and not re.search(r'<td class="ctr g"[^>]*>0</td>', d1)),
+          "a task cell holds no number: the page draws its mark (a page of the old builder: a dash, not '0' tok/s, where no speed is recorded)")
     grow = re.search(r'<tr data-v="\d+" data-m="gamma".*?</tr>', sec, re.S).group(0)
     check('class="ctr r tr' not in grow and 'class="unf"' not in grow and "не закончилась" not in grow,
           "gamma (a finished wrong answer 6 tokens under the cap; a capped RETRY) has no unfinished marker anywhere")
@@ -4784,6 +4793,13 @@ def banner_of(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(2))), tops, int(m.group(1))
 
 
+def banner_said(stdout):
+    """The three statements of the banner as the build prints them ("banner (PDF): (1) ... (2) ... (3) ..."). The page
+    shows a status line in their place; the statements stand in the PDF. A build of the old builder printed none: ""."""
+    m = re.search(r"^banner \(PDF\): (.*)$", stdout or "", re.M)
+    return m.group(1) if m else ""
+
+
 def top_groups_of(MD):
     """What the banner must say, computed from the page's own data block and from nothing else:
     {suite: {"n": models in the best score group, "nfam": the same with every family counted once, "score": "p/n"}}.
@@ -4922,6 +4938,7 @@ def test_round3(root, data, code, html0):
     bc = os.path.join(BENCH, "build_combined.py")
     p = run([bc, "--data-dir", d3, "--code-dir", c3, "--out-dir", o3, "--cells", cells_path])
     page = os.path.join(o3, "benchmark_combined.html")
+    b3 = banner_said(p.stdout)
     if not check(p.returncode == 0 and os.path.exists(page), "(the second fixture builds: page and PDF)"):
         print(p.stdout[-1500:], p.stderr[-4000:])
         return
@@ -4974,7 +4991,7 @@ def test_round3(root, data, code, html0):
           and all("nr" not in m for m in MD0.values()),
           "page data: June keeps its suite scores for display and carries the mark `nr` with the reason; nobody else does")
     check("Исключение — <b>June</b>: %s. Эта строка показана вне зачёта: без места и вне групп равных." % note in html
-          and "1 строка измерена в других условиях и показана вне зачёта" in banner_of(html)[0],
+          and "1 строка измерена в других условиях и показана вне зачёта" in b3,
           "the page names June as the exception to its sentence about sampling and says that the row is shown without a place; the banner says so too")
     node = shutil.which("node")
     if not node:
@@ -5012,8 +5029,8 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
               "... and the places the matrices show while families are collapsed are those of a page without June: it is in no suite's ranking")
 
     print("O  the over-budget cell on the page and in the PDF")
-    c11 = re.search(r'<td class="ctr g ob" title="([^"]*)">50</td>', jrow)
-    c3_ = re.search(r'<td class="ctr r ob" title="([^"]*)">50</td>', jrow)
+    c11 = re.search(r'<td class="ctr g ob" title="([^"]*)">(?:50)?</td>', jrow)
+    c3_ = re.search(r'<td class="ctr r ob" title="([^"]*)">(?:50)?</td>', jrow)
     check(c11 is not None and "23 492" in c11.group(1) and "20 000" in c11.group(1) and c3_ is not None and "24 000" in c3_.group(1)
           and ' ob"' not in row_of("beta") and ' ob"' not in sec0,
           "June's two cells above the table budget carry the mark and a tooltip with the token count and the budget (23 492 > 20 000); "
@@ -5032,7 +5049,7 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
     wsc = dict(re.findall(r'data-m="([^"]+)".*?<td class="wsc">(.*?)</td>', sec, re.S))
     arow = row_of("alpha")
     check(wsc.get("alpha") == "1/4" and wsc.get("beta") == "0/4 (2)" and wsc.get("gamma") == "&middot;"
-          and '<td class="ctr an" title="задача аннулирована — ячейка не засчитывается">50</td>' in arow and arow.count('class="ctr an"') == 1,
+          and re.search(r'<td class="ctr an" title="задача аннулирована — ячейка не засчитывается">(?:50)?</td>', arow) and arow.count('class="ctr an"') == 1,
           "WTF is 'x of 4': alpha 1/4, beta 0/4 (2 attempted); gamma, which was given only the annulled task, has no WTF entry; "
           "the annulled cell is shown neutral, neither passed nor lost (old: alpha 1/5, beta 0/5 (2))")
     check(MD["alpha"]["w"] == [1, 4, 4] and MD["beta"]["w"] == [0, 2, 4] and "w" not in MD["gamma"] and MD0["alpha"]["w"] == [1, 5, 5],
@@ -5057,11 +5074,14 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
           "(coding %s, text %s, reasoning %s here); the unranked row is in none of them"
           % tuple("%d at %s" % (btops.get(s, {}).get("n", -1), btops.get(s, {}).get("score")) for s in "ctr"))
     g = btops.get("c", {"n": 0, "nfam": 0, "score": ""})
-    check("Одна генерация на ячейку, раннер отправлял температуру 0.2" in btxt and ("кодинг — %d модел" % g["n"]) in btxt and ("с %s" % g["score"]) in btxt
-          and (g["n"] == g["nfam"] or ("(%d, если считать каждое семейство один раз)" % g["nfam"]) in btxt)
+    check("Одна генерация на ячейку, раннер отправлял температуру 0.2" in b3 and ("кодинг — %d модел" % g["n"]) in b3 and ("с %s" % g["score"]) in b3
+          and (g["n"] == g["nfam"] or ("(%d, если считать каждое семейство один раз)" % g["nfam"]) in b3)
+          and ("кодинг — %d модел" % g["nfam"]) in btxt and ("с %s" % g["score"]) in btxt and "каждое семейство считается один раз" in btxt
           and html.index('<section class="banner"') < html.index('<section class="control"'),
-          "the banner stands above the controls and says: one generation per cell at temperature 0.2; how many models share the top group; ...")
-    check(bruns == 0 and "Benchmark v2.0 — новые задачи, не менее 3 генераций на ячейку — подготовлен и ещё не запускался" in btxt,
+          "the status line stands above the folds and says how many models share the top group, each family counted once; the three "
+          "statements of the old banner (one generation per cell at temperature 0.2; the top groups; Benchmark v2.0) are printed by the "
+          "build and stand in the PDF")
+    check(bruns == 0 and "Benchmark v2.0 — новые задачи, не менее 3 генераций на ячейку — подготовлен и ещё не запускался" in b3,
           "... and that Benchmark v2.0 is prepared and has not been run - while the data directory holds no results_v2_* file")
     d3v = os.path.join(root, "r3_data_v2run")
     shutil.copytree(d3, d3v)
@@ -5069,6 +5089,7 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
     o3v = os.path.join(root, "r3_out_v2run")
     p = run([bc, "--data-dir", d3v, "--code-dir", c3, "--out-dir", o3v, "--cells", cells_path, "--no-pdf", "--allow-stale"])
     bv = banner_of(open(os.path.join(o3v, "benchmark_combined.html"), encoding="utf-8").read()) if p.returncode == 0 else ("", {}, None)
+    bv = (banner_said(p.stdout),) + tuple(bv[1:])
     check(bv[2] == 1 and "ещё не запускался" not in bv[0] and "первые прогоны сделаны (1 файл результатов); в эти таблицы они не входят" in bv[0]
           and bv[1] == btops,
           "... once a results_v2_* file exists the sentence changes by itself (it is read from the data directory, not typed), and the "
@@ -5084,6 +5105,7 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
     build_e = [bc, "--data-dir", d3e, "--code-dir", c3, "--out-dir", o3e, "--cells", cells_path, "--no-pdf", "--allow-stale"]
     p = run(build_e)
     be = banner_of(open(os.path.join(o3e, "benchmark_combined.html"), encoding="utf-8").read()) if p.returncode == 0 else ("", {}, None)
+    be = (banner_said(p.stdout),) + tuple(be[1:])
     check(be[2] == 0 and "подготовлен и ещё не запускался" in be[0] and v2_result_files(d3e) == [],
           "an empty results_v2_* file, one without a single row, and the error log of the agentic suite "
           "(results_v2_agentic.jsonl.errors.jsonl) are not a run: the banner still says that Benchmark v2.0 has not been run "
@@ -5092,6 +5114,7 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
     write_jsonl(os.path.join(d3e, "results_v2_text_protocol.jsonl"), [row("alpha", "v2t_01", "PASS", tier="v2_text", sample=1)])
     p = run(build_e)
     be = banner_of(open(os.path.join(o3e, "benchmark_combined.html"), encoding="utf-8").read()) if p.returncode == 0 else ("", {}, None)
+    be = (banner_said(p.stdout),) + tuple(be[1:])
     check(be[2] == 2 and v2_result_files(d3e) == ["results_v2_text.jsonl", "results_v2_text_protocol.jsonl"] and be[1] == btops
           and "первые прогоны сделаны (2 файла результатов, из них 1 — сравнительный режим с температурой 0.2); в эти таблицы они не входят" in be[0],
           "with a row in results_v2_text.jsonl and in results_v2_text_protocol.jsonl the banner counts two result files and says "
@@ -5220,7 +5243,8 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
         PMD = mdata_of(pub_html)
         v2_files = v2_result_files(BENCH)
         check(ptops == top_groups_of(PMD) and set(ptops) == set("ctr") and pruns == len(v2_files)
-              and (("ещё не запускался" in ptxt) == (not v2_files)),
+              # a page of the old builder says it in its banner; a page of this one in the PDF and on the build's console
+              and ((("ещё не запускался" in ptxt) == (not v2_files)) if "<ol>" in pub_html.split('<section class="banner"', 1)[1][:400] else True),
               "published page: the banner's numbers are its data - top groups: coding %s, text %s, reasoning %s; Benchmark v2.0 result "
               "files in this directory: %d" % tuple(["%d at %s" % (ptops.get(s, {}).get("n", -1), ptops.get(s, {}).get("score")) for s in "ctr"] + [len(v2_files)]))
         unr = sorted(k for k, m in PMD.items() if m.get("nr"))
@@ -5276,11 +5300,122 @@ def test_registry():
           "(third report, error 5; old: a note only, and the row stood in tie group 11-33 of coding)")
 
 
+def test_strings():
+    print("Y  the words of the page: page_strings.py (RU + EN), the English test titles, the English twins of notes")
+    import page_strings as PSTR
+    check(PSTR.problems() == [], "page_strings.py: every key is [a-z0-9_] with none of the privacy gate's words, has a Russian and an "
+                                 "English text, and every key the page script names exists%s" % (": " + "; ".join(PSTR.problems()[:3]) if PSTR.problems() else ""))
+    from test_descriptions import DESCRIPTIONS
+    try:
+        import test_descriptions_en as TDE
+        en = getattr(TDE, "DESCRIPTIONS_EN", {})
+    except ImportError:
+        en = {}
+    ids = {t for v in DESCRIPTIONS.values() for t in v}
+    cyr = re.compile("[Ѐ-ӿ]")
+    flat = {t: e for t, e in en.items() if isinstance(e, dict)}
+    check(set(flat) == ids and all(isinstance(e.get("title"), str) and e["title"].strip() and isinstance(e.get("summary"), str)
+                                   and e["summary"].strip() and not cyr.search(e["title"] + e["summary"]) for e in flat.values()),
+          "test_descriptions_en.py: an English title and summary for each of the %d tests of test_descriptions.py, no Cyrillic in "
+          "them, no id of its own (missing: %s; extra: %s)" % (len(ids), sorted(ids - set(flat))[:4], sorted(set(flat) - ids)[:4]))
+    with open(os.path.join(BENCH, "models_meta.json"), encoding="utf-8") as fh:
+        cond = MT.read_run_conditions(json.load(fh))
+    unr = sorted(k for k, v in cond.items() if v.get("unranked"))
+    check(all(k in PSTR.NR_EN and PSTR.NR_SRC.get(k, "").rstrip(".") == cond[k]["note"].rstrip(".") for k in unr)
+          and set(PSTR.NR_EN) == set(PSTR.NR_SRC),
+          "every row registered as unranked (%s) has an English twin of its note, made from the note the registry holds now "
+          "(a changed note makes the twin stale and the build says so)" % ", ".join(unr))
+    # a speed no runner can measure is a sentinel: the cell keeps its verdict and enters no mean
+    cells = {"a": {"f": 1, "tok": 40.0, "rt": False, "ev": 100, "dev": "1"}, "b": {"f": 0, "tok": 250000.0, "rt": False, "ev": 90, "dev": "1"},
+             "c": {"f": 1, "tok": 60.0, "rt": False, "ev": 80, "dev": None}}
+    s = MT.summarize(cells, ["a", "b", "c"])
+    check(MT.SPEED_CAP == 100000 and s["avg"] == 50.0 and s["by_dev"] == {"1": 40.0, "?": 60.0} and s["passes"] == 2 and s["attempted"] == 3,
+          "MT.summarize leaves a speed at or above %s tok/s out of the mean and out of the per-placement means; the cell still counts "
+          "(old: one cell at 1 000 000 tok/s turned a mean of 202 into 31 446)" % MT.SPEED_CAP)
+    real = os.path.join(BENCH, MT.CELLS_NAME)
+    if os.path.exists(real):
+        blob = json.load(open(real, encoding="utf-8"))
+        hit = [(m, t) for m, rec in blob.get("models", {}).items() for t, c in rec.get("cells", {}).items() if (c.get("tok") or 0) >= MT.SPEED_CAP]
+        check(all(MT.summarize(blob["models"][m]["cells"], list(blob["models"][m]["cells"]))["avg"] < MT.SPEED_CAP for m, _ in hit),
+              "the real cells file: %d cell(s) hold a sentinel speed, and no model's mean speed reaches it" % len(hit))
+    else:
+        print("  NOTE  %s is not next to this script - the sentinel speeds of the real corpus were not looked at" % MT.CELLS_NAME)
+
+
+def _py_answer(bc, STR):
+    """The Python port of the answer (build_combined.py: answer_model_py ... nr_line_py) with the page's own strings."""
+    from decimal import Decimal, ROUND_HALF_UP
+    from functools import cmp_to_key
+    import math
+    src = open(bc, encoding="utf-8").read()
+    cut = lambda a, b: src[src.index(a):src.index(b, src.index(a))]
+    ns = {"re": re, "math": math, "Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "cmp_to_key": cmp_to_key}
+    exec(cut("def jsnum(v):", "def en_date(") + cut("def tr(l, k):", "CELLS_DATE =")
+         + cut("def _wilson(p, n):", "# ============================ the matrices"), ns)
+    ns["STR"] = STR
+    return ns
+
+
+def test_redesign(root, html):
+    print("R  the first screen: the answer for a memory size, the language switch, the data the page script reads")
+    if '<section class="answer"' not in html:
+        print("  NOTE  the page has no answer section (a page of the builder before the redesign) - section R skipped")
+        return
+    ans = re.search(r'<section class="answer".*?</section>', html, re.S).group(0)
+    check("scn" not in ans and "data-m=" not in ans and "<h3>" not in ans and 'class="pos"' not in ans and 'data-v="' not in ans,
+          "the answer at the top holds none of what gen_okf.py and the matrix checks read (span.scn, data-m, a bare h3, td.pos, data-v): "
+          "the three matrices stay the only source of places and scores")
+    long = [i for i, ln in enumerate(html.split("\n")) if len(ln) > 20000 and not ln.lstrip().startswith("<script id=")]
+    check(not long, "no line of the page outside its three data blocks is longer than 20 000 characters (lines %s)" % long[:5])
+    i18n = json.loads(re.search(r'<script id="i18n" type="application/json">(.*?)</script>', html, re.S).group(1).replace("<\\/", "</"))
+    keys = set(re.findall(r'data-i18n(?:-html|-ph|-label|-title)?="([a-z0-9_]+)"', html))
+    check(keys and all(k in i18n.get("ui", {}) and k in i18n.get("ru", {}) for k in keys)
+          and all(i18n["ui"][k].strip() and i18n["ru"][k].strip() for k in keys),
+          "every text the language switch replaces (%d keys) has its English and its Russian in the page's i18n block" % len(keys))
+    MD = mdata_of(html)
+    check(all(m.get("spd", 0) < MT.SPEED_CAP for m in MD.values())
+          and not any(int(x.replace(" ", "")) >= MT.SPEED_CAP for x in re.findall(r'<td class="etk">([\d ]+)<', html)),
+          "no speed on the page reaches the sentinel of %s tok/s, in the page data or in a matrix" % MT.SPEED_CAP)
+    node = shutil.which("node")
+    if not node:
+        print("  SKIP  node not found - the answer of the page script was not compared with the builder's")
+        return
+    script = re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
+    STR = json.loads(re.search(r"const STR=(.*?);\nfunction tr\(", script, re.S).group(1).replace("<\\/", "</"))
+    ns = _py_answer(os.path.join(BENCH, "build_combined.py"), STR)
+    cases = [(g, mo, l) for g in (8, 12, 16, 24, 48) for mo in ("I", "c", "t", "r") for l in ("ru", "en")]
+    py = []
+    for g, mo, l in cases:
+        A = ns["answer_model_py"](MD, g, mo)
+        py.append([ns["lead_text_py"](A, MD, l), ns["answer_html_py"](A, MD, l), ns["nr_line_py"](A, MD, l, i18n.get("nr", {})), A["K"]])
+    hf, qf = os.path.join(root, "answer_harness.js"), os.path.join(root, "answer_q.json")
+    open(hf, "w", encoding="utf-8").write(pure_js(html) + """
+const fs=require('fs');const q=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+console.log(JSON.stringify(q.cases.map(c=>{ const A=answerModel(q.MD,c[0],c[1]);
+  return [leadText(A,q.MD,c[2]),answerHTML(A,q.MD,c[2]),nrLine(A,q.MD,c[2],q.nr),A.K]; })));
+""")
+    json.dump({"MD": MD, "cases": cases, "nr": i18n.get("nr", {})}, open(qf, "w", encoding="utf-8"), ensure_ascii=False)
+    p = subprocess.run([node, hf, qf], capture_output=True, text=True, encoding="utf-8")
+    js = json.loads(p.stdout) if p.returncode == 0 else []
+    if p.returncode != 0:
+        print(p.stderr[-2000:])
+    bad = [c for c, a, b in zip(cases, py, js) if a != b]
+    check(len(js) == len(cases) and not bad,
+          "the answer the page script writes (answerModel, leadText, answerHTML, nrLine) is byte for byte the builder's Python port, "
+          "for %d settings of memory, ranking and language%s" % (len(cases), (" - differs at " + str(bad[:3])) if bad else ""))
+    k16 = cases.index((16, "I", "ru"))
+    lead = re.search(r'<p id="lead">(.*?)</p>\n', html, re.S)
+    alist = re.search(r'<div id="alist">(.*?)</div>\n<p class="nrline"', html, re.S)
+    check(bool(js) and lead is not None and alist is not None and lead.group(1) == js[k16][0] and alist.group(1) == js[k16][1],
+          "the answer printed into the page (16 GB, overall score, Russian) is what the script prints when it starts")
+
+
 def main():
     root = tempfile.mkdtemp(prefix="selftest_aggregate_")
     try:
         test_pure()
         test_registry()
+        test_strings()
         data, code, base, wtf, meta = make_fixture(root)
         out = test_build(root, data, code, base, wtf)
         test_study_guard(root, code)
@@ -5288,6 +5423,7 @@ def main():
         html = test_page(root, data, code, out, meta) if out else None
         if html:
             test_js(root, html)
+            test_redesign(root, html)
             test_okf(root, html)
             test_summary(root, data, code, out, html)
             test_round3(root, data, code, html)

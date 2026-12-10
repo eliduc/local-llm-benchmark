@@ -51,9 +51,12 @@
 !/response_norm.py
 !/master_table.py
 !/build_combined.py
+# the words of the web page in Russian and English (added with the redesign of the page)
+!/page_strings.py
 !/summary_table.py
 !/study_table.py
 !/test_descriptions.py
+!/test_descriptions_en.py
 !/publish.ps1
 !/selftest_publish.ps1
 # the gate that publish.ps1 runs on every file before it is copied (added 2026-12-09)
