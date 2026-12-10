@@ -16,10 +16,10 @@ tests_public.json, read the tasks, the solvers and the reference answers, and ru
 them. The table is measured on the LIVE instance set, tests.json, built from a seed that is kept
 in one file outside the suite directory (bench/v2/seed_live.txt). When the season is rotated a new
 seed is drawn and only the old tests.json and the rows are published: the old seed and the
-reference answers are NOT published until the five narrow task families are widened to at least 12
-sets of rules and the generators take a list of the seeds of former seasons; after both,
-everything is published, the seed included (bench/v2/README.md, "Rotating the season", is the
-procedure).
+reference answers are NOT published until the generators take a list of the seeds of former
+seasons. The five narrow task families were widened to at least 12 sets of rules on 2026-12-09;
+that list is not built yet. Once it is, everything is published, the seed included
+(bench/v2/README.md, "Rotating the season", is the procedure).
 The live seed is never printed and never written
 into a file this generator produces: tests.json names its instance set by a hash of its content
 ("seed": "live-<12 hex digits>"), which is what a runner copies into its rows. --live draws the

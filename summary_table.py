@@ -26,8 +26,9 @@ What it reads, and through which functions - the same ones build_combined.py bui
 Scores are master_table.summarize, places master_table.rank_groups, the integral score and its
 interval master_table.integral_interval at equal weights. Nothing is taken from the built page.
 
-The block is a function of that data alone: it carries the time stamp and grader fingerprint of
-the cells file and the fingerprints of the two other graders, and no "today". A cells file that
+The block is a function of that data alone: it carries the day and grader fingerprint of the
+cells file (the day only: a document holds no time of day) and the fingerprints of the two
+other graders, and no "today". A cells file that
 no longer matches the current coding grader (master_table.load_cells calls it stale) is still
 summarised - it IS what the published page was built from - and a note says so on stderr; after
 `python -B master_table.py` the block changes and has to be regenerated (--update-doc).
@@ -258,7 +259,7 @@ def block(res):
     L = [BEGIN,
          "Derived by `summary_table.py` from the data the published tables are built from: the coding cells of",
          "`master_cells.json` written %s under scoring protocol `%s` (coding grader fingerprint `%s`), and the text"
-         % (res["cells"]["generated"], res.get("protocol"), str(g["c"])[:12]),
+         % (str(res["cells"]["generated"])[:10], res.get("protocol"), str(g["c"])[:12]),
          "and reasoning rows graded by the graders of fingerprint `%s` and `%s`. Place ranges are tie groups (2.4)."
          % (str(g["t"])[:12], str(g["r"])[:12]),
          "",

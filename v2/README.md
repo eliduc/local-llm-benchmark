@@ -1,12 +1,24 @@
 # Benchmark v2.0 - the task sets, their scores, their seeds
 
 This folder holds the next-generation task sets of the benchmark and everything that turns
-their result rows into a table. No model has been run on them yet: there is no
-`results_v2_*.jsonl` file. The plan of the first run is [RUN_PLAN.md](RUN_PLAN.md).
+their result rows into a table. The plan of the first run is [RUN_PLAN.md](RUN_PLAN.md), a
+working document that is not in the repository.
 
-Status on 2026-12-09: the first runs have begun, see `README.md` at the top of the
-repository. The sentences of this file that say no model has been run describe the state
-before them. `RUN_PLAN.md` is a working document and is not in the repository.
+Status on 2026-12-10. A pilot ran on 2026-12-09: three models, the five suites, 347
+result rows. `pilot_check.py` said NOT OK for every suite, in four of them for the ceiling
+(the best pilot model scored above 95%). The owner decided that the ceiling verdict does not
+block the main run of the present suites, and approved the main run of a pool of models. That
+run began on 2026-12-09 with text, reasoning and long-context code. It is paused since
+2026-12-10: the second video card of the GPU machine was lost. Coding and agentic have not
+started in it. No score of Benchmark v2.0 is published.
+
+A new scoring rule is being built on the owner's decision of 2026-12-09: an error is a
+concrete answer that is wrong in substance, and a token or time limit is not an error (the
+limit is raised, and then the owner is asked). It is not in this version. The checkers here
+apply the old rule of Benchmark v2.0: an unfinished generation fails ("An unfinished
+generation fails", below). The defects of the present checkers that the audit of the pilot
+rows confirmed are open in this version; the READMEs of `text`, `reasoning`, `longctx_code`
+and `coding` list them under "Known issues".
 
 Three names that are easy to confuse:
 
@@ -454,7 +466,9 @@ prompt:
   passes it - the expected value of a trace question is not the public one, and neither
   reference answer of the public code task passes its hidden cases;
 - agentic (`agentic/gen.py`, `instantiate`): its reference answer is not the public one with
-  the seeded names exchanged, and no set is written on which a public reference answer,
+  the seeded names exchanged, no single file of it is the public file of the same place with
+  the names exchanged (since 2026-12-09; one listed exception, `formats/__init__.py` of
+  `ag04`, `gen.ONE_TEXT_FILES`), and no set is written on which a public reference answer,
   names exchanged, passes a hidden battery.
 
 In reasoning and text (`gen.build`) the guarantee is the prompt. A task family whose prompt
@@ -503,7 +517,7 @@ fingerprint, not the number. `selftest_aggregate_v2.py` checks that the number i
 number, in no other file under `bench/v2`.
 
 **One disclosure, on record.** The table above is the rule; this is what happened. On
-2026-12-06 (20:05 UTC) a shell command of an agent session that worked on this benchmark
+2026-12-06 a shell command of an agent session that worked on this benchmark
 printed the content of `seed_live.txt` once. The value of the live seed is therefore in one
 session transcript on the workstation, outside the benchmark folder, and it was part of that
 session's request to the model API: the value has left the workstation that once. The file
@@ -598,11 +612,11 @@ suites and the rows, and nothing else of the old season - no reference answer of
 reference answer from it; move that file out of the benchmark folder and keep it on the
 workstation; run `python gen.py --live` in `agentic`, `reasoning` or `text` first (each of
 them draws a fresh seed when the file is missing and never overwrites one), then in `coding`
-and `longctx_code` (which only read the file). This holds until two things are done: the five
-narrow families (`c01`, `c12`, `c25` and `c26` of coding, `ag06` of agentic) are widened to
-at least 12 sets of rules, and the generators take a list of retired seeds ("What a rotation
-does not do", below). The kept seed is what that list will name; once both are done, a
-rotation publishes everything of the old season, the reference answers and the seed included.
+and `longctx_code` (which only read the file). This holds until the generators take a list of
+retired seeds ("What a rotation does not do", below); the five narrow families (`c01`, `c12`,
+`c25` and `c26` of coding, `ag06` of agentic) were widened to at least 12 sets of rules on
+2026-12-09. The kept seed is what that list will name; once it is built, a rotation publishes
+everything of the old season, the reference answers and the seed included.
 The new live sets carry new fingerprints, so the old rows are refused against them by every
 program named above; they are moved out of `results_v2_<suite>.jsonl` with the season. Scores
 of two seasons are measured on different instances and are not comparable cell by cell.
@@ -654,19 +668,19 @@ retired seeds and keep a new set apart from the sets of those seeds as they keep
 from the public one, and the five narrow families - `c01`, `c12`, `c25` and `c26` of coding
 and `ag06` of agentic - are to be widened to at least 12 sets of rules. The five families
 were widened the same day (`coding/README.md`, `agentic/README.md`). The list of retired
-seeds is not built (`RUN_PLAN.md`, section 8, point 16). Until both are done, a rotation publishes no
+seeds is not built (`RUN_PLAN.md`, section 8, point 16). Until it is built, a rotation publishes no
 reference answer, of any family, and not the old `seed_live.txt`: the generator rebuilds
-every reference answer from the seed, so a published seed would publish them all, those of
-the narrow families among them. "Rotating the season", above, is written for that state: the
-old `tests.json` files and the rows are published, the reference answers and the seed are
-kept. After both are done a rotation publishes everything, the seed included.
+every reference answer from the seed, so a published seed would publish them all. "Rotating
+the season", above, is written for that state: the old `tests.json` files and the rows are
+published, the reference answers and the seed are kept. After the list is built a rotation
+publishes everything, the seed included.
 
 ## Files of this folder
 
 | file | what it is |
 |---|---|
 | `coding/`, `reasoning/`, `text/`, `longctx_code/`, `agentic/` | the five suites |
-| `seed_live.txt` | the live seed; not to be published before the season is rotated, and at a rotation only once the five narrow task families are widened and the generators take a list of retired seeds ("Rotating the season") |
+| `seed_live.txt` | the live seed; not to be published before the season is rotated, and at a rotation only once the generators take a list of retired seeds (the five narrow task families were widened on 2026-12-09; "Rotating the season") |
 | `aggregate.py` | the table: scores, intervals, leagues, the stage-two list |
 | `pilot_check.py` | the calibration gate between the pilot and the pool |
 | `selftest_aggregate_v2.py` | `python -B selftest_aggregate_v2.py` - selftest of the two programs above (`--no-study`, `--no-real` leave out the slow parts) |
@@ -675,8 +689,10 @@ kept. After both are done a rotation publishes everything, the seed included.
 
 ## What does not exist yet
 
-- No model has been run on any suite. The difficulty ladders, the token budgets and the
-  tool-call limit are designs; the pilot is what measures them.
+- A calibration on the pool. The difficulty ladders, the token budgets and the tool-call
+  limit are designs; the pilot of 2026-12-09 measured them on three models only, and its
+  gate said NOT OK for every suite (the head of this file). The main run of the pool is
+  paused before its end.
 - The weights of `I` (fixed on 2026-12-08) and the stage-two margin of 0.05 are choices made
   before any data.
 - The two six-task suites are small: one task of them moves `I` three times as far as a
@@ -686,37 +702,40 @@ kept. After both are done a rotation publishes everything, the seed included.
 - The table is markdown and JSON. Nothing puts it on the published page.
 - The table has no speed column measured under fixed conditions: `bench\bench_speed.ps1`
   writes such measurements to `results_speed.jsonl`, and nothing in this folder reads them.
-  That is an open point, left open on purpose on 2026-12-08: the script has never measured a
-  model, so no row of that file exists to build a reader on. Decided with the external
+  That is an open point, left open on purpose on 2026-12-08: the script had never measured a
+  model, so no row of that file existed to build a reader on. Decided with the external
   auditor on 2026-12-09: it stays open until the first real measurements on the GPU machine,
-  and the reader is written after them (`RUN_PLAN.md`, section 8, point 11). What the table
+  and the reader is written after them (`RUN_PLAN.md`, section 8, point 11). The first
+  measurements were made in the pilot of 2026-12-09 (27 rows, three models); the reader is
+  not written yet. What the table
   prints is the median output tokens and seconds per task of the quality runs.
 - Two rules of `pilot_check.py` are plain thresholds, not counts with bounds like its budget
   rule: the one on tool calls and the one on stops - generations cut by the wall clock or
   aborted by the engine, and agentic runs that ended at their time limit between two turns
   (see "The gate before the pool"). Their numbers - 70%, 85% and 50% of the call
   limit; 10% of a suite's generations, 2 in a small suite - were agreed with the external
-  auditor on 2026-12-09 and have been tried on no real run.
+  auditor on 2026-12-09 and have been tried on one real run only, the pilot of that day.
 - The level of the budget rule's tests on one model alone is open: each is made at 90%, which
   lets the gate as a whole say "too tight" more often than one test does.
 - Of two things decided with the external auditor on 2026-12-09 one is not built (`RUN_PLAN.md`,
   section 8, points 15 and 16): the five narrow task families were widened that day, and no
-  generator takes a list of retired seeds. Until both are done a rotation publishes the old
+  generator takes a list of retired seeds. Until one does, a rotation publishes the old
   `tests.json` files and the rows only ("Rotating the season"). The third, a mode of the
   coding selftest for the width check over the 24 fixed seeds, was built that day:
   `python -B selftest.py --width 24` in `bench\v2\coding`.
 - The loop heuristics of the gate (on the text, and on the tool calls of an agentic run) have
-  not been tried on real runs.
+  been tried on one real run only, the pilot of 2026-12-09.
 - `aggregate.py --agentic-isolation docker` has not been run: the workstation's Docker daemon
   was not running when this was written. `--agentic-isolation none` and `--agentic-trust` are
   exercised by the selftest.
-- The agentic harness has not started a real container on any machine (`agentic/README.md`,
-  "Isolation"). Installing Docker on the GPU machine is the coordinator's task by the owner's
-  decision of 2026-12-07. State on 2026-12-08, as the coordinator reported it: prepared, not
+- By 2026-12-08 the agentic harness had started no real container on any machine
+  (`agentic/README.md`, "Isolation"). Installing Docker on the GPU machine is the
+  coordinator's task by the owner's decision of 2026-12-07. State on 2026-12-08, as the coordinator reported it: prepared, not
   installed - the Windows features it needs are enabled and wait for a restart of the machine,
   and the installer is downloaded; the installation follows that restart, which is the owner's
   action. The agentic suite does not run there before it is done (`RUN_PLAN.md`, section 6,
-  condition 4).
+  condition 4). Docker was installed there on 2026-12-09, and the agentic rows of the pilot
+  of that day were made in containers: all 53 record `docker` as their isolation.
 - Three vendor cards were entered on 2026-12-08, for the pool models Darwin-27B-RSI,
   Qwen-AgentWorld-35B-A3B and Muse-Glimmer-30B, and a fourth entry on 2026-12-09, for
   Inkling-2-Mini: its card does not mention sampling parameters at all, and the entry holds
@@ -726,8 +745,9 @@ kept. After both are done a rotation publishes everything, the seed included.
   that gives ranges or only the conditions of the author's own evaluations gives no entry;
   `bench\_staging_runners_v2\DEPLOY.md`, section 7, gives the addresses of the cards and what
   was read and not entered - no entry for Suri-Qwen3.8-27B-Uncensored and none for
-  gemma-4-31B-it-scotoma-2, decided on 2026-12-09). None of the four has been run on
+  gemma-4-31B-it-scotoma-2, decided on 2026-12-09). Inkling-2-Mini and Darwin-27B-RSI
+  have rows of the main run labelled `vendor_card`: the main run of Benchmark v2.0 sent the
+  values of their entries. Qwen-AgentWorld-35B-A3B and Muse-Glimmer-30B have not been run on
   Benchmark v2.0. The first three have not been run in the no-sampler arm of the published
-  suites either; Inkling-2-Mini has rows of that arm from the sampling study of 2026-12-05,
-  generated on the engine's defaults before it had an entry. So no row labelled
-  `vendor_card` exists, and no request of any engine has carried a card's values.
+  suites; Inkling-2-Mini has rows of that arm from the sampling study of 2026-12-05,
+  generated on the engine's defaults before it had an entry.

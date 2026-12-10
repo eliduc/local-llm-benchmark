@@ -2,6 +2,61 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-10 - SECURITY.md released; the final guard; the documents brought up to date
+
+- In the repository now, after it was held back: `SECURITY.md` (how the code that models
+  write is run, and what is not isolated). `README.md` says so. `SECURITY.md` dates its
+  statements that no real container had been run: they hold for 2026-12-08.
+- For the release of `SECURITY.md`: its `#HELD` line in `.gitignore` is a plain line that
+  lets it in, `repo_guard.py` no longer holds it back, and the guard's self-test counts it
+  among the files that must pass. The two held-back files of the runner set
+  (`selftest_runners.ps1`, `retrunc_minicpm.ps1`) stay held back. Three rows of the table of
+  the selftests in a clone in `README.md` were measured again.
+- `repo_guard.py` in its final version (its section of `README.md` says the same): it finds
+  more ways of writing a secret - a key name with a dot (`api.key`, `secret.key`), a key
+  named in two words (`API key: ...`), a password word with a short note before its value,
+  `Set the password to ...`, a value in Markdown or in a table row - and lets through a value
+  that is only the name of an algorithm. It refuses a file or folder whose name begins with
+  `results`, and a file that is neither valid UTF-8 nor UTF-16 or UTF-32 with a byte-order
+  mark. For a branch or tag that is new to the remote, `pre-push` asks the remote itself
+  what it has (`git ls-remote`), and refuses the push when the remote cannot be asked. A
+  contributor whose account or computer name is an ordinary word of a file may set
+  `REPO_GUARD_MACHINE_NAMES=note`; the workstation does not follow it. `publish_gate.py`
+  prints nothing of a value it found any more, not even two characters and the length
+  (`selftest_publish.ps1` checks that).
+- The checkers of the text, reasoning, long-context and coding suites are as in the version
+  before. A set of narrow fixes for them was tried and is not in this version: three reviews
+  in a row still found serious defects in it. Instead, the README of each of these suites has
+  a section "Known issues": the defects of its present checker that the audit of the pilot
+  rows of 2026-12-09 confirmed, and what each means for a score. A stricter reading is to
+  come with the new scoring rule.
+- The four suite READMEs and the docstrings of three generators no longer say that the five
+  narrow task families are to be widened: they were widened on 2026-12-09, and the list of
+  retired seeds is what a rotation still waits for. `v2/agentic/README.md` no longer says
+  that no real container has run: the 53 agentic rows of the pilot were made in containers.
+- `.github/workflows/ci.yml`: `actions/checkout` and `actions/setup-python` are pinned to
+  their newest releases, v7.0.1 and v7.1.0, by commit id. Both run on Node.js 24; the
+  releases pinned before, v4 and v5, ran on Node.js 20, which is deprecated. Nothing else of
+  the jobs changed.
+- The state of Benchmark v2.0 in `README.md`, `METHODOLOGY.md` (sections 2.1, 2.13 and 8) and
+  `v2/README.md`: the pilot of 2026-12-09 (three models, five suites, 347 result rows; the
+  gate said NOT OK for every suite, and the owner decided that its ceiling verdict does not
+  block the main run of the present suites); the main run, begun on 2026-12-09 and paused
+  since 2026-12-10, when the second video card of the GPU machine was lost; rows labelled
+  `vendor_card`; agentic rows made in containers. In these three files, the sentences that
+  said no model had been run on Benchmark v2.0 are gone, and so are those that called the
+  five narrow task families not widened. `v2/README.md` says that a new scoring rule is
+  being built and is not in this version.
+- `README.md`: a new section, "A smoke run without a GPU" (the agentic suite against a
+  stand-in model server, in a clone).
+- No clock time in `METHODOLOGY.md` and `v2/README.md` any more. The block of section 4.5
+  names its grading run by the day (`summary_table.py` prints the day only); section 4.3 and
+  the record of the disclosure of 2026-12-06 name no hour. In `METHODOLOGY.md` the pointers
+  to `gen_okf.py` and the knowledge pages say that they are not in the repository.
+- `grader.py`: one comment line says what is true of this repository.
+- `selftest_aggregate.py` and `v2/selftest_aggregate_v2.py`: the checks that held the old
+  sentences hold the new ones.
+
 ## 2026-12-10 - the check on the server
 
 - GitHub Actions is switched on (`.github/workflows/ci.yml`): on every push to `main` and

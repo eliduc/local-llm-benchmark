@@ -11,8 +11,9 @@ names of the eight relevant ones at the end of the prompt and checked one input.
 generic grader does not know the exact-value tasks and applies neither the rule for unfinished
 generations nor the bug-fix rule described under "Verification".
 
-No model has been run on this suite yet. Everything below about difficulty and about token
-counts is design and estimate, not measurement.
+A pilot ran this suite on three models on 2026-12-09, and the main run of Benchmark v2.0
+began that day with it (`../README.md` has the state of both). What is said below about
+difficulty and about token counts is design and estimate, not a calibration.
 
 ## Files
 
@@ -130,12 +131,12 @@ because the generator rebuilds every reference answer from it:
 live set held; only the entries that name the seed differ (`"seed"`, `"set"`, `"world_seed"`, and
 with `"world_seed"` the fingerprint). Only the retired live `tests.json` files and the rows are
 published; the old `seed_live.txt`, which the five suites share, and the reference answers (the
-old `ref/` folders) stay on the workstation until the five narrow task families (`c01`, `c12`,
-`c25` and `c26` of coding, `ag06` of agentic) are widened to at least 12 sets of rules and the
-generators take a list of retired seeds; after both, a rotation publishes everything of the old
-season, the reference answers and the seed included (`bench/v2/README.md`, "Rotating the
-season"). To replace a leaked live set, put a new integer into `seed_live.txt` and run
-`gen.py --live`.
+old `ref/` folders) stay on the workstation until the generators take a list of retired seeds.
+The five narrow task families (`c01`, `c12`, `c25` and `c26` of coding, `ag06` of agentic) were
+widened to at least 12 sets of rules on 2026-12-09; the list of retired seeds is not built yet.
+Once it is, a rotation publishes everything of the old season, the reference answers and the
+seed included (`bench/v2/README.md`, "Rotating the season"). To replace a leaked live set, put
+a new integer into `seed_live.txt` and run `gen.py --live`.
 
 The v2 runners copy the `"seed"` entry of the tests file they read into every row they write
 (`meta.tests_seed`: `"live-<12 hex digits>"`, or the number of the public set). The two sets use
@@ -793,3 +794,20 @@ the generator for every seed. If the generator ever cannot keep one of its guara
   `bench/scoring.py`. If one of them changes, `python -B selftest.py` says so.
 * `bench_v2.ps1` reads `tests.json` of a suite; running a model on the public set needs that
   runner to be pointed at `tests_public.json`.
+
+## Known issues
+
+The audit of the pilot rows of 2026-12-09 confirmed these defects of the present `checker.py`,
+in the reader of the trace tasks (`extract_int`). They are open in this version. A stricter
+reading is to come with the new scoring rule (`../README.md`); this version does not change the
+checker.
+
+- **A reply without the `ANSWER:` line is read from the number its last line ends on, whatever
+  that line says.** Say the expected value is 38261. A reply that says `The call returns 38398.`
+  and ends with `If the holiday were a workday it would be 38261.` passes, and so does one that
+  ends with a line of working (`Check: 38000 + 261 = 38261`). So a wrong answer can pass, and a
+  right answer that ends on a line of working with another number fails.
+- **A remark behind the value on the `ANSWER:` line may name another number.**
+  `ANSWER: 38261 (sorry, I meant 38398)` and `ANSWER: 38261 (38398 if the holiday counts)` are
+  read as 38261, while `ANSWER: 38261 (or 38398 if the holiday counts)` fails. A reply that takes
+  its value back, or gives two, can pass.

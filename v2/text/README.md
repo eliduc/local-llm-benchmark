@@ -44,9 +44,10 @@ An instance file: `{"suite": "text", "benchmark": "v2.0", "seed": ..., "set": "p
 - Rotating the season is the owner's step; the procedure is in `bench/v2/README.md`, "Rotating the
   season". Only the retired live `tests.json` files and the rows are published. The old
   `seed_live.txt` and the reference answers are NOT published (the generator rebuilds every
-  reference answer from the seed) until the five narrow task families are widened to at least 12
-  sets of rules and the generators take a list of retired seeds; after both, a rotation publishes
-  everything, the seed included. Score a model on one instance set.
+  reference answer from the seed) until the generators take a list of retired seeds. The five
+  narrow task families were widened to at least 12 sets of rules on 2026-12-09; the list of
+  retired seeds is not built yet. Once it is, a rotation publishes everything, the seed included.
+  Score a model on one instance set.
 - `python gen.py --seed N` writes only where it is told (`--out DIR`) or reports (`--check`): the
   suite directory holds the public set and the live set and nothing else. `--out DIR` always writes
   `DIR/tests.json` and `DIR/ref/`, for any seed, so `DIR` may not be the suite directory itself - there
@@ -512,3 +513,23 @@ replies that must fail. Again no real reply exists to measure on; what the stric
 - A remark that denies rounding is set aside in the forms the checker lists (`_NOT_ROUNDED`: `no rounding`, `not
   rounded`, `without rounding`, `no approximation`, `rounding was not needed`). A denial in other words still fails
   on its "rounded": `2350 (nothing was rounded)`.
+
+## Known issues
+
+The audit of the pilot rows of 2026-12-09 confirmed these defects of the present `checker.py`.
+They are open in this version. A stricter reading is to come with the new scoring rule
+(`../README.md`); this version does not change the checker.
+
+- **A count in words followed by a noun fails.** `two ferry trips a day` is "not a single
+  number", while `two` and `2 ferry trips a day` pass. A right answer in the source's own words
+  can fail.
+- **A number word next to the value is not read.** `2 (three on Sundays)` and `2 and a half` are
+  read as 2, while `2 (3 on Sundays)` fails. An answer that gives a second value in words can
+  pass.
+- **The unit behind a figure is not read.** `7,410 square kilometres` counts as 7410 where the
+  question asks for square metres. A wrong answer can pass.
+- **`r03`, the work brief, checks "no other code" against the codes of the task only.** A step
+  that names a code the task does not hold passes, and a step whose own code is written with a
+  blank inside it fails. A wrong brief can pass, and a right one can fail.
+- **An explanation on the answer line that names another person or place of the task fails the
+  line** ("Known limits of the reading", above). A right answer can fail.

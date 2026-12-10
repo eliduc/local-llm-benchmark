@@ -148,7 +148,9 @@ text, long-context code, agentic) apply the same cell rule:
 
 How each v2 checker obtains the cell rule, what it prints, and how it treats an unfinished
 generation is written down with the task sets (section 8), not here. No v2 results file is
-in the benchmark directory of the grading workstation: no Benchmark v2.0 score exists yet.
+in the benchmark directory of the grading workstation: the rows of the pilot and of the main
+run of Benchmark v2.0 (section 8) are kept in folders of their own, and no Benchmark v2.0
+score is published yet.
 
 ### 2.2 Coding is 32 tasks. WTF is separate. An annulled task counts nowhere
 
@@ -304,7 +306,7 @@ How they are treated:
   `fallback_thinking` is true in the rows of the sampling study). Such a row, when its
   generation is unfinished, has delivered nothing - in all three graders. A finished row
   with that mark is graded like any other finished text. No row of the corpus carries the
-  mark: the v2 runners write it, and no model has been run with them (2.13).
+  mark: the v2 runners write it, and no row of the corpus was made with them (2.13).
 - **In the tables**, a *lost* cell whose scored attempt is unfinished carries a marker that
   names the kind (section 2.12). The marker is derived from the stored row and from nothing
   else. A finished wrong answer is never marked, even when it stopped a few tokens short of
@@ -786,8 +788,9 @@ Section 4.5 has the tiers of the current grading run.
 scripts installed there. Every row of the corpus was written by the pre-audit scripts: they
 sent what is described above, stored one generation per cell, and recorded the temperature
 sent, the token budget and the engine version. A new runner set (the v2 runners) was written
-on the grading workstation and has been tested there against mocked servers and dry runs
-only. It is staged in `_staging_runners_v2` (with `DEPLOY.md` and `SHA256SUMS.txt`), and a
+on the grading workstation and tested there against mocked servers and dry runs. Since
+2026-12-09 the GPU machine runs Benchmark v2.0 with it (section 8); no row of the corpus was
+made with it. It is staged in `_staging_runners_v2` (with `DEPLOY.md` and `SHA256SUMS.txt`), and a
 copy of every file of the set is in the benchmark directory of the grading workstation
 (`selftest_runner_deploy.py` compares the staged files and the copies with the list;
 `selftest_aggregate.py` also compares the copies with the list). No model runs on the
@@ -804,11 +807,13 @@ for, and by which files it differs when it is not; `_staging_runners_v2\DEPLOY.m
 section 0, gives the same account in words. The set on that machine can therefore be an
 earlier state than the staged one, and the receipt is where to look.
 
-No model has been run with any state of the set, so nothing the v2 runners add is in any row
-generated so far; only the rows of the 2026-12-05 study, written by the study's own driver,
-already carry such fields. From the first run made with the set, a new row records the
+No row of the corpus was made with any state of the set, so nothing the v2 runners add is in
+a row of the published tables; only the rows of the 2026-12-05 study, written by the study's
+own driver, already carry such fields. The rows the set has made are rows of Benchmark v2.0
+(its pilot and its main run, since 2026-12-09; section 8). Each such row records the
 sampler values that were sent, the parameters the model package declares, the engine and its
-version, the engine's stop reason and the GPU placement.
+version, the engine's stop reason and the GPU placement. The receipt does not count the runs
+of Benchmark v2.0: its number of model runs was not updated for the pilot or the main run.
 
 **What a row is stamped with.** A row written by the v2 runners names the runner set that
 generated it: `meta.runner_set` is `v2`, and `meta.runner_lib` is the revision of the
@@ -892,7 +897,9 @@ the authors' cards on 2026-12-08, and the fourth, Inkling-2-Mini, in
 or penalty). An entry touches no row that exists. The rows those four models have in the
 published tables were generated like every row of those tables, with temperature 0.2 sent;
 one of them, Inkling-2-Mini, also has rows in the sampling study of 2026-12-05, which say
-`protocol` or `vendor`; and no row labelled `vendor_card` exists in any results file.
+`protocol` or `vendor`; and no row of the published tables or of the study is labelled
+`vendor_card`. Rows with that label are rows of Benchmark v2.0: its main run, which began on
+2026-12-09, ran Inkling-2-Mini and Darwin-27B-RSI with the values of their entries.
 
 **One sampler setting per model in a results file.** The label is decided anew for every
 run, from the model package and from `vendor_cards.json`, so two runs of one model can
@@ -1286,8 +1293,8 @@ Counted over the rows the protocol scores, same corpus:
 
 `score_tags.py` and `per_cell.py` counted a cell as passed if any stored row passed and
 called the graders without the row. Measured on the same corpus with the graders as they
-stood on 2026-12-06 at 01:25, and again at 02:35 and 02:57 after both graders had been
-edited, each time with the same result:
+stood on 2026-12-06, and twice more on the same day after both graders had been edited,
+each time with the same result:
 
 - Reasoning: 1,763 passed cells under the old rule, 1,672 under the protocol. The 91 cells
   (64 models) all have a base attempt that ran to its token cap: 60 passed only through a
@@ -1322,7 +1329,7 @@ on a shared machine: an order of magnitude, not a measurement of the grader.
 This subsection is written by a program. `python -B summary_table.py --update-doc` replaces
 the block below with what the data gives, `python -B summary_table.py --check-doc` compares
 the two and exits with code 1 on any difference, and `selftest_aggregate.py` runs that check.
-The block names the grading run it describes: the time stamp and grader fingerprint of
+The block names the grading run it describes: the day and grader fingerprint of
 `master_cells.json`, and the fingerprints of the text and reasoning graders. After a new
 grading run (`master_table.py`), or a change to the text or reasoning grader or to a module
 they import, the check fails until the block is regenerated. A change to the coding grader
@@ -1344,7 +1351,7 @@ under it; WTF is counted over the tasks that are not annulled (2.2).
 
 <!-- summary_table.py: begin (derived - regenerate with: python -B summary_table.py --update-doc) -->
 Derived by `summary_table.py` from the data the published tables are built from: the coding cells of
-`master_cells.json` written 2026-12-09T00:20:53 under scoring protocol `v4.1` (coding grader fingerprint `5f052486202a`), and the text
+`master_cells.json` written 2026-12-09 under scoring protocol `v4.1` (coding grader fingerprint `5f052486202a`), and the text
 and reasoning rows graded by the graders of fingerprint `2690c7daf587` and `cd171ed8ebc5`. Place ranges are tie groups (2.4).
 
 | Suite | Models with a row | Ranked (ran the whole suite; unranked rows excluded) | Passed cells | Best score groups (score: ranked models) |
@@ -1391,7 +1398,12 @@ and the PDF are built by `publish.ps1` (step 5 below), which runs `build_combine
 trial builds with `--out-dir`.
 
 **Publishing.** `publish.ps1` is the only way the tables are published; the page is no
-longer built and copied by hand. It stops at the first step that fails:
+longer built and copied by hand. `gen_okf.py`, the builder of the knowledge pages, is not
+in the repository, and neither are the pages it writes: the public page
+`knowledge_public\knowledge.html` and the local bundle `knowledge\`, which is built from
+private notes (README.md, "Named in the documents, not in this repository"). What this
+section says of them holds in the folder the tables are published from, not in a clone.
+`publish.ps1` stops at the first step that fails:
 
 1. It prints the selftest set and checks it against the disk. The set is written down in one
    place, in `publish.ps1`: 12 Python scripts in the benchmark directory (`scoring.py` and
@@ -1637,7 +1649,7 @@ grader:
     python -B study_table.py [--check-doc]                               # the sampling study of section 2.13
     python -B summary_table.py [--check-doc | --update-doc]              # the summary of section 4.5
     python -B summary_table.py [--check-history | --update-history]      # the version history of section 3.1
-    python gen_okf.py --check-scores [page.html]                         # the scores the knowledge bundle would take from the page
+    python gen_okf.py --check-scores [page.html]                         # the scores the knowledge bundle would take from the page (not in the repository)
 
 - `score_tags.py` takes coding from `master_cells.json` and prints "n/a" (exit code 2) rather
   than a score when that file is stale or records a grader crash.
@@ -1670,10 +1682,11 @@ grader:
   results file as it stands, without the refusals of the aggregation listed above: a row the
   aggregation would refuse is graded there, and one whose recorded budget is not a budget is
   graded as a row without a budget, never as one cut at the cap (2.6).
-- `gen_okf.py` copies the suite scores from the built page into the knowledge pages. It reads
-  them row by row, accepts fractional scores, and compares every complete suite with the
-  page's own data block; on any disagreement it stops and writes nothing. A model registered
-  as unranked says so in its document, and an annulled task is marked in the suite document.
+- `gen_okf.py` (not in the repository; "Publishing" above) copies the suite scores from the
+  built page into the knowledge pages. It reads them row by row, accepts fractional scores,
+  and compares every complete suite with the page's own data block; on any disagreement it
+  stops and writes nothing. A model registered as unranked says so in its document, and an
+  annulled task is marked in the suite document.
   It has two products (step 5 above): the public knowledge page,
   `knowledge_public\knowledge.html`, which is the one file of it that is published, and the
   local bundle in `knowledge\`, which is private. The public page is always written, and
@@ -1868,14 +1881,18 @@ one. The same holds for the number of generations per cell and for the token bud
 
 ## 8. Benchmark v2.0: where its rules are written down
 
-Status on 2026-12-09: the first runs of Benchmark v2.0 have begun, see `README.md`. The
-sentences of this document that say no model has been run describe the state before them.
+Status on 2026-12-10. A pilot ran on 2026-12-09: three models, the five suites, 347
+result rows. Its gate (`bench\v2\pilot_check.py`) said NOT OK for every suite, in four of them
+for the ceiling. The owner decided that the ceiling verdict does not block the main run of the
+present suites. That run began on 2026-12-09 with text, reasoning and long-context code, and it
+is paused since 2026-12-10: the second video card of the GPU machine was lost. No score of
+Benchmark v2.0 is published.
 
 Benchmark v2.0 is the name of the next-generation task sets: five suites under `bench\v2`
 (coding, reasoning, text, long-context code, agentic), each with its generator, its checker,
-its selftest and a README, run by `bench_v2.ps1` (2.13). No model has been run on them; while
-the benchmark directory holds no `results_v2_*.jsonl` file with a row in it the page says so
-in its banner (2.12). Their scores are never mixed with the tables this document describes: other tasks,
+its selftest and a README, run by `bench_v2.ps1` (2.13). The page says in its banner that
+Benchmark v2.0 has not been run while the benchmark directory holds no `results_v2_*.jsonl`
+file with a row in it (2.12). Their scores are never mixed with the tables this document describes: other tasks,
 no sampler fields sent (2.13 names the one exception, a vendor card), several generations
 per cell.
 
@@ -1919,14 +1936,15 @@ them false (fourth external review, 3.1).
   `/tmp` of 256 MB, or `--isolation none` together with a written acceptance that is stored
   in every row. For the GPU machine the owner decided on 2026-12-07 that the suite runs
   there in a container only, and not at all while no container engine runs there. Nothing
-  in the harness enforces that decision (it does not know which machine it is on), and the
-  container mode has not started a real container yet: it has been exercised against a
-  stand-in for the docker program only (`bench\v2\agentic\README.md`, `SECURITY.md`
-  section 1.2).
+  in the harness enforces that decision (it does not know which machine it is on). By
+  2026-12-08 the container mode had been exercised against a stand-in for the docker
+  program only (`bench\v2\agentic\README.md`, `SECURITY.md` section 1.2). The agentic rows
+  of the pilot of 2026-12-09 were made in containers on the GPU machine: all 53 record
+  `docker` as their isolation.
 
-No model has been run on any of the five suites, so every budget, size and limit above is
-uncalibrated; `bench\v2\RUN_PLAN.md` describes the pilot and the gate that are meant to
-judge them.
+The pilot of 2026-12-09 measured them on three models only, and its gate said NOT OK for
+every suite, so every budget, size and limit above is still uncalibrated;
+`bench\v2\RUN_PLAN.md` describes the pilot and the gate that judge them.
 
 Their scoring rules are not restated here. They are written down with the task sets: in the
 README of each suite directory and at the head of each suite's checker, with `bench\v2\README.md`

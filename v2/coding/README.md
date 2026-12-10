@@ -144,10 +144,11 @@ rebuilds every reference answer from it: `gen.py --seed <that number> --outdir D
 tests the live set held - and so the same `instance_set` -; only the `"seed"` and `"set"` entries
 differ. Only the retired live `tests.json` files and the rows are published; the old
 `seed_live.txt` and the reference answers (the old `ref/`, and with it `wrong/` and `accept/`)
-stay on the workstation until the five narrow task families (`c01`, `c12`, `c25` and `c26` of
-this suite, `ag06` of agentic) are widened to at least 12 sets of rules and the generators take a
-list of retired seeds; after both, a rotation publishes everything of the old season, the
-reference answers and the seed included (`bench/v2/README.md`, "Rotating the season"). To replace
+stay on the workstation until the generators take a list of retired seeds. The five narrow task
+families (`c01`, `c12`, `c25` and `c26` of this suite, `ag06` of agentic) were widened to at
+least 12 sets of rules on 2026-12-09; the list of retired seeds is not built yet. Once it is, a
+rotation publishes everything of the old season, the reference answers and the seed included
+(`bench/v2/README.md`, "Rotating the season"). To replace
 a leaked live set, put a new integer into `seed_live.txt` and run `gen.py --live`: the new set
 carries another fingerprint in its seed entry, so rows of the old one are refused against it.
 
@@ -1126,3 +1127,26 @@ modules of 2026-12-08 (what was run for the widened modules is in the two paragr
   shrinks. If c13 shows "TimeLimit" for answers that are O(m log m), raise `SCALE_LIMIT_S`.
 * **A CPU-time limit does not stop a sleeping or blocked answer**; the grader's 60 s wall-clock
   timeout does.
+
+## Known issues
+
+The audit of the pilot rows of 2026-12-09 confirmed these defects of the present checks. They are
+open in this version. A stricter reading is to come with the new scoring rule (`../README.md`);
+this version changes neither `checker.py` nor a task.
+
+- **A finished row that holds only reasoning is graded on its drafts.** When the engine's answer
+  field comes back empty and the runner stores the reasoning in its place, `bench/grader.py`
+  (`answer_text`, rule 2d) grades a finished row like a delivered answer: it runs the last code
+  block of the reasoning. A draft the model never delivered can then pass, although "How answers
+  are verified" says that a reply with no delivered answer fails. No pass of the pilot rests on
+  it.
+- **`c18_merge_ban`: the scale input does not test two large groups.** The prompt asks that the
+  work of all operations together be near-linear. An answer that is quadratic when two large
+  groups meet again and again still passes, and `accept_public/c18_merge_ban__lazy_member_sets.py`
+  is such an answer, kept as one that must pass. A too-slow answer can pass.
+- **`c12_config_parse`: an empty list with blanks between its brackets.** Some hidden cases expect
+  it to be read as an empty list, and the list rule of the prompt does not say so. A parser that
+  follows the prompt to the letter can fail.
+- **The wall-clock backstop is close to the CPU limit.** The grader stops a run after 60 s of
+  wall-clock time, and a whole verification may use 25 s of CPU time. On a busy host a right
+  answer that needs much of that CPU time can fail by the clock.
