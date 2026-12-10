@@ -74,8 +74,8 @@ not tell a personal address or where its machine stands. If a push refuses your 
 for its address or its time zone (it was made without the hooks), set the address and run
 `TZ=UTC git commit --amend --reset-author --no-edit`. If your account or computer name is an
 ordinary word of a file you change, the hooks refuse that file ("The names of the machine"
-below): send the change to the maintainer as a patch. A workflow for GitHub Actions that
-makes the same checks is prepared; it is switched on when the repository is opened.
+below): send the change to the maintainer as a patch. The same checks run on GitHub Actions
+for every push to the default branch and every pull request ("The check on the server" below).
 
 ## Layout
 
@@ -438,15 +438,17 @@ installs there all the same.
   `.gitignore` whenever the hook says that the file is changed.
 
 The hooks are local: `git push --no-verify` skips the last of them, and a machine where
-they were never installed has none. There is no check on the server yet. A workflow file
-for GitHub Actions is written and is not in the repository: it is a `#HELD` line of
-`.gitignore`, and the owner switches it on when the repository is opened (decided on
-2026-12-09). It refuses a commit without a GitHub no-reply address, also one that GitHub
-itself makes (the merge button, an edit in the web page). On every push to the default
-branch and on every pull request it runs, on a
-Linux runner, the guard's self-test, the guard on every file and on every new commit, and
-`run_public_checks.py`; the four checks that need Windows run on a Windows runner when the
-workflow is started by hand.
+they were never installed has none.
+
+**The check on the server** is the workflow `.github/workflows/ci.yml` of GitHub Actions,
+switched on on 2026-12-10, before outside developers get access. It refuses a commit
+without a GitHub no-reply address, also one that GitHub itself makes (the merge button,
+an edit in the web page). On every push to the default branch and on every pull request it
+runs, on a Linux runner, the guard's self-test, the guard on every file and on every new
+commit, and `run_public_checks.py --quick` (the short checks; the whole list costs more
+minutes of the quota while the repository is private); the four checks that need Windows
+run on a Windows runner when the workflow is started by hand. The guard there has neither
+the private word list nor the live seed: it finds shapes, not the listed names.
 
 **`.gitattributes`** holds one line, `* -text`: files are stored and checked out byte for
 byte, whatever the line-ending settings of the machine. `selftest_runner_deploy.py`

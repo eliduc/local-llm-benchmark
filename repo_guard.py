@@ -278,7 +278,6 @@ HELD = [
     r"(^|/)deployed_[^/]*\.json$",
     r"(^|/)sha256sums_deployed_[^/]*\.txt$",
     r"(^|/)run_plan\.md$",
-    r"(^|/)\.github/workflows/",
 ]
 HELD_WHY = ("a file that .gitignore holds back (#HELD): it enters only after the owner's decision, and then "
             "its line is removed from HELD in repo_guard.py in the same commit")
@@ -327,6 +326,8 @@ NEVER += [
     (r"\.(?:db|db3|sqlite|sqlite3)-(?:wal|shm|journal)$", "a side file of a data base"),
     (r"(^|/)knowledge/", "the generated knowledge bundle (built from private notes)"),
     (r"(^|/)_handoff/", "handoff notes between working sessions"),
+    (r"(^|/)publish_target[^/]*\.txt$", "the local copy target of a publication (it names a machine of the "
+     "maintainer); publish.ps1 reads it, it never enters"),
     (r"(^|/)\.env($|\.)|\.pem$|\.key$|(^|/)id_(rsa|ed25519|dsa|ecdsa)|token[^/]*\.txt$|secret",
      "a file that looks like a credential"),
     (r"(^|/)(?:\.netrc|_netrc|\.git-credentials|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.dockercfg|\.s3cfg|\.boto"
@@ -2392,7 +2393,9 @@ def self_test():
                  "_staging_runners_v2/SHA256SUMS_deployed_gpu.txt", "master_matrix.csv", "master_cells.json",
                  "SECURITY.md", "gen_okf.py", "known_models.txt", "retrunc_minicpm.ps1", "selftest_runners.ps1",
                  "_staging_runners_v2/retrunc_minicpm.ps1", "_staging_runners_v2/selftest_runners.ps1",
-                 "kept/tests_wtf.json", ".github/workflows/ci.yml",
+                 "kept/tests_wtf.json",
+                 # the local copy target of a publication, by name (not only through .gitignore)
+                 "publish_target.txt", "publish_target.local.txt", "tools/publish_target_old.txt",
                  # A.2 generated pages
                  "benchmark_combined.html", "site/index.html", "report.htm",
                  # A.3 a live set under another name or deeper in the tree

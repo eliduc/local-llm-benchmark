@@ -2,6 +2,19 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-10 - the check on the server
+
+- GitHub Actions is switched on (`.github/workflows/ci.yml`): on every push to `main` and
+  every pull request a Linux runner runs the guard's self-test, the guard on every file and
+  on every new commit, and `run_public_checks.py --quick`. The four checks that need Windows
+  run when the workflow is started by hand. The two actions it uses are pinned to commit ids.
+- The three hooks: in a linked worktree (`git worktree add`) the seed file of the main
+  working folder now switches on the strict search, as the comment in the hooks already
+  said. Before, such a worktree without the private word list was checked without the
+  seed and the private words, and without a word about it.
+- The guard refuses `publish_target*.txt` by its name, not only through `.gitignore`.
+- `run_public_checks.py` gives in its help text the timings that `README.md` gives.
+
 ## 2026-12-10 - first version of this repository
 
 What the repository holds:

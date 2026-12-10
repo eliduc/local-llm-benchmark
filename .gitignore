@@ -31,9 +31,9 @@
 !/tools_repo/hooks/pre-commit
 !/tools_repo/hooks/pre-merge-commit
 !/tools_repo/hooks/pre-push
-#HELD a workflow file makes GitHub run it on every push, on the owner's quota of Actions minutes.
-#HELD The file is written and waits for the owner to switch it on.
-#HELD !/.github/workflows/ci.yml
+# the check on the server: the workflow of GitHub Actions (switched on 2026-12-10, before outside
+# developers get access). It runs on the owner's quota of Actions minutes while the repository is private.
+!/.github/workflows/ci.yml
 
 # ---------------------------------------------------------------- documents
 !/METHODOLOGY.md

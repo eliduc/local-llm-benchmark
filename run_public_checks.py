@@ -4,9 +4,9 @@
 It runs, one after the other, the checks that pass in a clean clone - a folder that holds the files of the
 repository and nothing else - and prints one line per check and a total.
 
-    python -B run_public_checks.py                  every check (17; 26 minutes when it was measured)
-    python -B run_public_checks.py --quick          without the checks marked "long" below (10 checks; a
-                                                    minute and a half)
+    python -B run_public_checks.py                  every check (17; half an hour to more than an hour)
+    python -B run_public_checks.py --quick          without the checks marked "long" below (10 checks; two
+                                                    to six minutes)
     python -B run_public_checks.py --needs-windows  only the checks that are bound to Windows (see below)
     python -B run_public_checks.py --list           print the commands and run nothing
     python -B run_public_checks.py --only TEXT      only the checks whose command holds TEXT
@@ -47,7 +47,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ON_WINDOWS = os.name == "nt"
-TIMEOUT = 3600            # seconds for one check; the longest took eight minutes when the list was measured
+TIMEOUT = 3600            # seconds for one check; the longest took 1,258 s when it was last measured (README.md)
 TAIL = 15                 # lines of output shown for a failed check
 
 # why a check is bound to Windows

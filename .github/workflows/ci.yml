@@ -1,0 +1,168 @@
+# Checks of the repository on GitHub Actions. Switched on 2026-12-10 (the owner's decision: before
+# outside developers get access). While the repository is private, every run is billed to the
+# owner's quota of Actions minutes; see WHAT A RUN COSTS below.
+# The two actions are pinned to the commit ids of their releases v4 and v5, so that a moved tag
+# cannot change what runs here.
+#
+# WHAT IT DOES
+#   Job "checks", on a Linux runner, on every push to the default branch and every pull request
+#   (a push to another branch starts nothing: a branch with an open pull request would start
+#   the job twice, once for the push and once for the pull request, and the quota is small.
+#   To check every push, delete the line "branches: [main]" below):
+#     1. the guard's self-test (every rule and every closed bypass, on made-up cases; it needs
+#        git, and it makes a scratch repository in the temporary folder and deletes it again);
+#     2. the guard on every file of the commit (also: no file that the .gitignore at the top
+#        ignores);
+#     3. the commits that are new: every file that one of them adds or changes (its content and
+#        its name), the ignore test - each commit by its own .gitignore -, author, committer,
+#        dates and message, and the name of the branch: the same check as the hook pre-push.
+#        This is the check on the server that a commit made with --no-verify cannot skip;
+#     4. python -B run_public_checks.py: the selftests that pass in a clone. On Linux it runs 13
+#        of its 17 checks and prints SKIP, with the reason, for the four that need Windows.
+#   Job "windows-checks", on a Windows runner, ONLY when the workflow is started by hand with
+#   the box "windows" ticked (Actions - checks - Run workflow):
+#     python -B run_public_checks.py --needs-windows: the four checks that need Windows.
+#
+# IS A WINDOWS RUNNER NEEDED?
+#   For the PowerShell selftests: not today. None of them is among the checks that pass in a
+#   clone (they need files that are held back). When those files are released, add the step
+#       powershell -NoProfile -ExecutionPolicy Bypass -File selftest_aux_runners.ps1
+#   to the job "windows-checks"; "powershell" there is Windows PowerShell 5.1, which the image
+#   windows-latest has. A Linux runner cannot run it.
+#   For four Python checks: yes. The benchmark is graded on Windows, and the sandbox of its
+#   grader limits memory and processes with a Windows Job Object. Measured on Linux on
+#   2026-12-09 (Ubuntu under WSL 2, Python 3.12, a fresh clone):
+#     - 13 checks pass, among them the guard and its self-test; the proof of the three hooks
+#       in scratch repositories passes too (182 planted cases; the guard, its self-test and
+#       this proof were run again on Linux with the files of this version, the other checks
+#       were not);
+#     - selftest_coding.py passes 93 of its 94 checks (one counts the variables a graded
+#       program sees; on Linux the interpreter adds LC_CTYPE);
+#     - v2/coding/selftest.py must NOT run on Linux: it runs wrong answers that take memory
+#       without end, and it used up all memory of the test machine;
+#     - v2/longctx_code/selftest.py and v2/agentic/selftest.py run programs the same way and
+#       were not tried on Linux after that.
+#   run_public_checks.py does not start these four on a system other than Windows.
+#   What is NOT known: the Linux test machine (WSL on the busy workstation) stopped four times
+#   that afternoon - three times when v2/coding/selftest.py was started, with an
+#   out-of-memory kill in the kernel log for two of them, and once, without such a record,
+#   while v2/reasoning/selftest.py ran in a later trial. That check had passed in 38 s when
+#   run alone, and it starts no graded program; the cause of the last stop was not found.
+#   This file asks for Python 3.14, the interpreter the benchmark is graded with. Python 3.14
+#   on Linux was not available for a trial. So the first run of the job "checks" is a trial:
+#   look at it before relying on it.
+#
+# WHAT A RUN COSTS while the repository is private. A job is billed in whole minutes; a Linux
+# minute counts as one minute of the quota, a Windows minute as two. The times below were
+# measured on 2026-12-09 on the grading workstation while it was busy with other jobs, not on
+# a GitHub runner (2 processor cores for a private repository): read them as an estimate and
+# correct them after the first run.
+#   job "checks" (Linux)            the 13 checks took 506 s under WSL; with the set-up of the
+#                                   runner: an estimated 9 to 15 minutes of quota per push
+#     with PUBLIC_CHECKS_ARGS "--quick"   the 10 short checks took about 60 s: 2 to 3 minutes
+#   job "windows-checks"            the four checks took 862 s on the workstation: an estimated
+#                                   15 to 30 minutes of Windows, 30 to 60 minutes of quota,
+#                                   each time it is started by hand
+# PUBLIC_CHECKS_ARGS below is "--quick" to spend less; set it to "" for all the checks that run on
+# Linux, or delete the "push:" trigger and keep the pull request one. (The push trigger is already limited to the default branch.) Once the repository is public the standard runners cost nothing;
+# then the Windows job can run on every push (delete its "if:" line).
+#
+# The guard runs here without the private word list and without the live seed: neither is in
+# the repository. It finds shapes (paths, addresses, keys, offsets, live-set heads), not the
+# listed names and not the seed's value. Those two searches are made on the workstation only.
+#
+# Step 3 refuses a commit whose author or committer address is not a no-reply address of
+# GitHub (<id>+<login>@users.noreply.github.com). That is so for a commit that GitHub itself
+# makes (the merge button of a pull request, an edit in the web page: the committer is
+# "GitHub") and for a pull request of another person who commits with a plain address. Merge
+# on the workstation and push, or take step 3 out when that is not wanted.
+
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "also run the four checks that need Windows (a Windows minute counts as two)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: "1"
+  TZ: UTC
+  # "" runs every check that can run on the runner; "--quick" leaves out the long ones
+  PUBLIC_CHECKS_ARGS: "--quick"
+
+jobs:
+  checks:
+    name: guard and public checks (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.14"
+      - name: the guard's self-test
+        run: python -B repo_guard.py --self-test
+      - name: the guard on every file of this commit
+        run: python -B repo_guard.py
+      - name: the commits of this push
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          zero=0000000000000000000000000000000000000000
+          before="${BEFORE:-$zero}"
+          if [ "$before" = "$zero" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            # a new branch, or a forced push, has no usable commit "before": the commits that the
+            # default branch does not have are new (for the default branch itself: every commit)
+            before="$zero"
+            if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+              before="$(git rev-parse --verify --quiet "origin/$DEFAULT_BRANCH^{commit}" || echo "$zero")"
+            fi
+          fi
+          printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$before" \
+            | python -B repo_guard.py --pre-push
+      - name: the commits of this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # the commits of the branch, not the merge commit that GitHub makes for the trial
+          printf 'refs/heads/%s %s refs/heads/%s %s\n' "$HEAD_REF" "$HEAD_SHA" "$HEAD_REF" "$BASE_SHA" \
+            | python -B repo_guard.py --pre-push
+      - name: the short checks that pass in a clone (--quick)
+        run: python -B run_public_checks.py $PUBLIC_CHECKS_ARGS
+
+  windows-checks:
+    name: the four checks that need Windows
+    if: github.event_name == 'workflow_dispatch' && inputs.windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.14"
+      - name: the checks that need Windows
+        run: python -B run_public_checks.py --needs-windows

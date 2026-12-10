@@ -54,7 +54,8 @@ fi
 TZ=UTC
 export TZ
 flags=""
-if [ -f "$root/v2/seed_live.txt" ] || [ -f "$gitdir/repo_guard_private.txt" ] \
+if [ -f "$root/v2/seed_live.txt" ] || [ -f "$(dirname "$common")/v2/seed_live.txt" ] \
+   || [ -f "$gitdir/repo_guard_private.txt" ] \
    || [ -f "$common/repo_guard_private.txt" ] || [ -f "$common/repo_guard_retired_seeds.txt" ]; then
   # This is the workstation that holds the live seed and the private word list. Both must be there
   # and readable: without one of them a part of the search would be skipped without a word.
