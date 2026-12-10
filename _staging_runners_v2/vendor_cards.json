@@ -1,0 +1,41 @@
+{
+  "_comment": "Vendor cards for the benchmark runners: sampler values that the AUTHOR of a model recommends in the model's own repository, for models whose package (the Ollama model or the GGUF) declares none. WHAT IS ENTERED - the rule as the external auditor made it strict on 2026-12-09 (answer (b) in section 3 of his report on the second cycle of that night; it replaces the looser order written here earlier that day): (a) sampling values the author states as a recommendation in the model card - the README - of the author's OWN repository are entered; (b) generation_config.json of the author's own repository is used ONLY when that README does not mention sampling parameters at all (the case of Inkling-2-Mini); (c) when the README mentions sampling only as ranges, or as the conditions of the author's own evaluations, without a recommended profile, NOTHING is entered - not from the README and not from generation_config.json: the model runs on what its package declares (rows labelled vendor_declared) or on the engine's defaults (engine_default). A README that does not mention sampling, next to a generation_config.json that states no sampling value, gives no entry either. DECIDED WITH THIS RULE on 2026-12-09: no entry for Suri-Qwen3.8-27B-Uncensored (its card gives ranges) and none for gemma-4-31B-it-scotoma-2 (its card only reports the conditions of its evaluations); for scotoma-2 look first at what the Ollama package declares when it is pulled. An entry says which of the two places it was read in: 'source' is 'README' or 'generation_config.json', and an entry without 'source' was read on the card. Read by repro_meta.ps1 (Get-BenchVendorCard) in a run of the unpinned arm only - the primary arm of Benchmark v2.0 and -Sampling unpinned of the base runners. A model with an entry here, whose package declares no sampler parameter that is in force, is not run on the engine's defaults: the values of the entry are SENT in every request, the rows are labelled vendor_card, each of those values has the source 'card' in the row, and meta.sampler_card_url / meta.sampler_card_date name this entry's url and date. A model whose package does declare a sampler parameter keeps the package's values (vendor_declared); the entry is then not used and the row says that it exists. Names are compared whole and case-insensitively (a trailing :latest is ignored), never as substrings; for a llama.cpp run the name is the label given with -Model. 'sampler' may hold any of temperature, top_p, top_k, min_p, repeat_penalty, presence_penalty, frequency_penalty, as numbers. Add an entry ONLY for values you have read there yourself: 'url' is the address of the card - for source generation_config.json, the address of that file - and 'date' the day you read it (YYYY-MM-DD). Never put values here that the rule does not admit - a model without an entry runs on what its package declares or, where the package declares nothing, on the engine's defaults, and its rows say vendor_declared or engine_default, which is the truth. A card that gives a range or several alternative settings gives no value that can be entered: choosing one of them would be the benchmark's choice, not the author's - and by (c) generation_config.json is not used for such a model either (the auditor's reason: in a fine-tune that file is often inherited unchanged from the base model). Of a generation_config.json that (b) admits, only the values the file itself states are entered; what it leaves out is not filled in from a library's defaults. Values from the page of somebody who repackaged the model, from the card of a similar model or from memory are not the author's either. If this file cannot be parsed, or an entry has no url or date, an unknown name, a value that is not a number or outside what the parameter can be, or a model is named in two entries, every unpinned run refuses to start (BAD_VENDOR_CARDS). AN ENTRY AND THE ROWS A MODEL ALREADY HAS: an entry decides the label of the rows a run writes, and the rows a model already has in a results file keep the label they were generated under. After an entry is added for a model that has engine_default rows, after its values are changed, or after it is removed, the next run of that model on that results file is refused (MIXED_LABELS) until the model's rows are moved into a file of their own - the samples of a cell must be drawn under one sampler setting; changing only 'url', 'date', 'source' or 'note' stops nothing (DEPLOY.md, section 7, 'An entry is added, changed or removed'). The first entry below is an EXAMPLE: it shows the format and can match no model, because no model name begins with 'example.invalid/'. Every other entry was read in the author's own repository on the day its 'date' gives; its 'note' says where the values stand.",
+  "cards": [
+    {
+      "models": ["example.invalid/acme/no-such-model-GGUF:Q4_K_M"],
+      "sampler": { "temperature": 0.7, "top_p": 0.8, "top_k": 20 },
+      "url": "https://example.invalid/acme/no-such-model#recommended-sampling-parameters",
+      "date": "2026-12-07",
+      "note": "EXAMPLE ENTRY - not a real model and not a real card."
+    },
+    {
+      "models": ["hf.co/FINAL-Bench/Darwin-27B-RSI-GGUF:Q4_K_M"],
+      "sampler": { "temperature": 0.6, "top_p": 0.95 },
+      "url": "https://huggingface.co/FINAL-Bench/Darwin-27B-RSI",
+      "date": "2026-12-08",
+      "note": "The authors' card (FINAL-Bench and VIDRAFT), section 'Usage', under the vLLM example: 'Recommended: temperature 0.6, top_p 0.95'; the Transformers example of the same section calls generate with temperature=0.6, top_p=0.95, do_sample=True. The card names no top_k and no penalty. Read on the page and in its README.md."
+    },
+    {
+      "models": ["qwen-agentworld-35b:q4_K_M"],
+      "sampler": { "temperature": 0.6, "top_p": 0.95, "top_k": 20 },
+      "url": "https://huggingface.co/Qwen/Qwen-AgentWorld-35B-A3B",
+      "date": "2026-12-08",
+      "note": "The author's card (Qwen), section 'Best Practices', item 1, 'Sampling Parameters': 'We recommend temperature=0.6, top_p=0.95, top_k=20 for world model inference.' Read on the page and in its README.md. The model name is the LOCAL Ollama tag the benchmark packages from a GGUF: if that package is given a sampler parameter of its own, this entry is not used."
+    },
+    {
+      "models": ["Muse-Glimmer-30B", "muse-glimmer:30b-q4_K_M"],
+      "sampler": { "temperature": 1.0, "top_p": 0.95, "top_k": 64 },
+      "url": "https://huggingface.co/meta-models/Muse-Glimmer-30B",
+      "date": "2026-12-08",
+      "note": "The author's card (Meta Superintelligence Lab, repository meta-models), section 'Best Practices', 'Sampling Parameters: Use the following configuration: temperature = 1.0, top_p = 0.95, top_k = 64'. Read on the page and in its README.md. The first name is the label of the llama.cpp row (-Model Muse-Glimmer-30B -Gguf <file>): the entry is found only when -Model is spelled so. The second name is the official Ollama tag."
+    },
+    {
+      "models": ["inkling-2-mini:latest"],
+      "sampler": { "temperature": 1.0 },
+      "source": "generation_config.json",
+      "url": "https://huggingface.co/thinkingmachines/Inkling-2-Mini/blob/main/generation_config.json",
+      "date": "2026-12-09",
+      "note": "Rule (b): the author's card names no sampling value, and generation_config.json of the author's own repository does. Repository thinkingmachines/Inkling-2-Mini (its card names the model provider, Thinking Machines Lab, Inc.); the file at revision fcd43a4241eb71e9f56f5f4d4bb125438cc613d9, 98 bytes, holds four keys: do_sample true, temperature 1.0, eos_token_id 200006, pad_token_id 199999. It names no top_p, no top_k and no penalty, so none is entered and none is sent: those keep the engine's defaults, and the row says so. do_sample is quoted for the record; it is not a value the runners send. Read twice on that day, at main and at that revision, with the same bytes. The README.md of the repository was read on the same day and names no sampling value - the words temperature, top_p, top_k and sampling do not occur in it - and neither does the vendor's page www.thinkingmachines.ai/model-card/inkling-2-mini/. The name is the official Ollama tag; a trailing :latest is ignored, so the same model run as inkling-2-mini finds this entry."
+    }
+  ]
+}

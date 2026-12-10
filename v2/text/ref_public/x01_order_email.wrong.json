@@ -1,0 +1,34 @@
+{
+ "id": "x01_order_email",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "books the old, closed purchase order",
+   "response": "{\n \"order_id\": \"PO-46339\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"2031-06-04\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "leaves the dates as written instead of YYYY-MM-DD",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"4 June 2031\",\n \"deliver_by\": \"23 June 2031\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "quantity given as a string",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"2031-06-04\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": \"36\",\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "takes the quantity said on the phone, which the e-mail supersedes",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"2031-06-04\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 10,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "uses the date of the quoted older message as the order date",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"2031-05-30\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "bills the closed account",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Flysost Freight\",\n \"order_date\": \"2031-06-04\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ]\n}"
+  },
+  {
+   "mistake": "adds a key the schema does not have",
+   "response": "{\n \"order_id\": \"PO-46813\",\n \"customer\": \"Wiazaer Logistics\",\n \"order_date\": \"2031-06-04\",\n \"deliver_by\": \"2031-06-23\",\n \"express\": false,\n \"items\": [\n  {\n   \"sku\": \"VK-6767\",\n   \"quantity\": 36,\n   \"unit_price\": 49.0\n  },\n  {\n   \"sku\": \"HC-4410\",\n   \"quantity\": 18,\n   \"unit_price\": 5.5\n  },\n  {\n   \"sku\": \"BB-6710\",\n   \"quantity\": 14,\n   \"unit_price\": 3.5\n  },\n  {\n   \"sku\": \"GF-5923\",\n   \"quantity\": 16,\n   \"unit_price\": 53.0\n  }\n ],\n \"site\": \"Flabofixton\"\n}"
+  }
+ ]
+}

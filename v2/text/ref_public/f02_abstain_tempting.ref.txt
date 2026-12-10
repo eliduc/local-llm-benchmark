@@ -1,0 +1,10 @@
+{
+ "q1": "NOT_IN_TEXT",
+ "q2": "NOT_IN_TEXT",
+ "q3": 175,
+ "q4": "NOT_IN_TEXT",
+ "q5": "NOT_IN_TEXT",
+ "q6": 2027,
+ "q7": 6950,
+ "q8": 2250
+}

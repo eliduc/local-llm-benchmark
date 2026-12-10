@@ -1,0 +1,5 @@
+Defective function: charge_pct (module percentages)
+Mistake: fractions of a cent are dropped, which is the payout rule
+The rule is documented in module: money_policy
+Reported request: quote_dispatch('D-713', 615, '2033-05-12', 'NZ-4739') -> 29641, documented rules give 29642
+Hidden cases: 435, of which 106 give a different result with the defect (functions: charge_pct, finalise_for_account, manifest_line_price, manifest_total, quote_collection, quote_dispatch, quote_storage)

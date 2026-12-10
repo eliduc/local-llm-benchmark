@@ -1,0 +1,34 @@
+{
+ "id": "r02_exact_lines",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "keeps the dictated order instead of sorting by crate count",
+   "response": "BEGIN\nVuryrdholm holds 603 crates of Graraev according to the very latest count we made today.\nBlucuvby holds 118 crates of Flivan according to the count we made today.\nTrytuxfield holds 246 crates of Bodaeral according to the latest count.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nGibowick holds 277 crates of Kanikaex as of this morning.\nEND"
+  },
+  {
+   "mistake": "sorts smallest count first",
+   "response": "BEGIN\nBlucuvby holds 118 crates of Flivan according to the very latest count we made today.\nTrytuxfield holds 246 crates of Bodaeral according to the count we made today.\nGibowick holds 277 crates of Kanikaex according to the latest count.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nVuryrdholm holds 603 crates of Graraev as of this morning.\nEND"
+  },
+  {
+   "mistake": "one line is a word too long",
+   "response": "BEGIN\nVuryrdholm holds 603 crates of Graraev according to the very latest count we made today.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nGibowick holds 277 crates of Kanikaex according to the count made today.\nTrytuxfield holds 246 crates of Bodaeral according to the count we made today.\nBlucuvby holds 118 crates of Flivan as of this morning.\nEND"
+  },
+  {
+   "mistake": "uses the same comfortable length for every line",
+   "response": "BEGIN\nVuryrdholm holds 603 crates of Graraev as of today.\nPrylisuvford holds 464 crates of Tekia as of today.\nGibowick holds 277 crates of Kanikaex as of today.\nTrytuxfield holds 246 crates of Bodaeral as of today.\nBlucuvby holds 118 crates of Flivan as of today.\nEND"
+  },
+  {
+   "mistake": "writes a count in words instead of digits",
+   "response": "BEGIN\nVuryrdholm holds several hundred crates of Graraev according to the latest count we made today.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nGibowick holds 277 crates of Kanikaex according to the latest count.\nTrytuxfield holds 246 crates of Bodaeral according to the count we made today.\nBlucuvby holds 118 crates of Flivan as of this morning.\nEND"
+  },
+  {
+   "mistake": "a line also names another product",
+   "response": "BEGIN\nVuryrdholm holds 603 crates of Graraev according to the very latest count we made today.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nGibowick holds 277 crates of Kanikaex unlike Tekia as of today.\nTrytuxfield holds 246 crates of Bodaeral according to the count we made today.\nBlucuvby holds 118 crates of Flivan as of this morning.\nEND"
+  },
+  {
+   "mistake": "reaches a word count by repeating one word",
+   "response": "BEGIN\nVuryrdholm holds 603 crates of Graraev really really really really really really really really really.\nPrylisuvford holds 464 crates of Tekia according to the count we made today.\nGibowick holds 277 crates of Kanikaex according to the latest count.\nTrytuxfield holds 246 crates of Bodaeral according to the count we made today.\nBlucuvby holds 118 crates of Flivan as of this morning.\nEND"
+  }
+ ]
+}

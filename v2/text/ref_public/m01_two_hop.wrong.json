@@ -1,0 +1,22 @@
+{
+ "id": "m01_two_hop",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "stops one hop early",
+   "response": "Working through the facts step by step.\nANSWER: Jipalford"
+  },
+  {
+   "mistake": "follows the chain from a different person",
+   "response": "Working through the facts step by step.\nANSWER: Thudume Gruforel"
+  },
+  {
+   "mistake": "hedges between two candidates",
+   "response": "ANSWER: Stake Glymordard or Jipalford"
+  },
+  {
+   "mistake": "explains but never states an answer line",
+   "response": "The chain leads through Jipalford, but the facts do not let me finish it."
+  }
+ ]
+}

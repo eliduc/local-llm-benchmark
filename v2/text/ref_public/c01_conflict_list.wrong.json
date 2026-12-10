@@ -1,0 +1,26 @@
+{
+ "id": "c01_conflict_list",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "reports a litres / cubic-metres format difference as a disagreement",
+   "response": "[\n {\n  \"id\": \"TK-110\",\n  \"field\": \"status\",\n  \"a\": \"retired\",\n  \"b\": \"standby\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"capacity_l\",\n  \"a\": 7550,\n  \"b\": 8050\n },\n {\n  \"id\": \"TK-599\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Gahuv Bokupystel\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"commissioned\",\n  \"a\": \"2023-01-10\",\n  \"b\": \"2023-01-11\"\n },\n {\n  \"id\": \"TK-932\",\n  \"field\": \"capacity_l\",\n  \"a\": 4250,\n  \"b\": 4750\n },\n {\n  \"id\": \"TK-110\",\n  \"field\": \"capacity_l\",\n  \"a\": 3450,\n  \"b\": 3.45\n }\n]"
+  },
+  {
+   "mistake": "reports a date-spelling difference as a disagreement",
+   "response": "[\n {\n  \"id\": \"TK-110\",\n  \"field\": \"status\",\n  \"a\": \"retired\",\n  \"b\": \"standby\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"capacity_l\",\n  \"a\": 7550,\n  \"b\": 8050\n },\n {\n  \"id\": \"TK-599\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Gahuv Bokupystel\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"commissioned\",\n  \"a\": \"2023-01-10\",\n  \"b\": \"2023-01-11\"\n },\n {\n  \"id\": \"TK-932\",\n  \"field\": \"capacity_l\",\n  \"a\": 4250,\n  \"b\": 4750\n },\n {\n  \"id\": \"TK-110\",\n  \"field\": \"commissioned\",\n  \"a\": \"2024-02-11\",\n  \"b\": \"11 February 2024\"\n }\n]"
+  },
+  {
+   "mistake": "misses one real disagreement",
+   "response": "[\n {\n  \"id\": \"TK-110\",\n  \"field\": \"status\",\n  \"a\": \"retired\",\n  \"b\": \"standby\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"capacity_l\",\n  \"a\": 7550,\n  \"b\": 8050\n },\n {\n  \"id\": \"TK-599\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Gahuv Bokupystel\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"commissioned\",\n  \"a\": \"2023-01-10\",\n  \"b\": \"2023-01-11\"\n }\n]"
+  },
+  {
+   "mistake": "lists every tank's operator because the name order differs",
+   "response": "[\n {\n  \"id\": \"TK-110\",\n  \"field\": \"status\",\n  \"a\": \"retired\",\n  \"b\": \"standby\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"capacity_l\",\n  \"a\": 7550,\n  \"b\": 8050\n },\n {\n  \"id\": \"TK-599\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Gahuv Bokupystel\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"commissioned\",\n  \"a\": \"2023-01-10\",\n  \"b\": \"2023-01-11\"\n },\n {\n  \"id\": \"TK-932\",\n  \"field\": \"capacity_l\",\n  \"a\": 4250,\n  \"b\": 4750\n },\n {\n  \"id\": \"TK-110\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Bokupystel, Jijae\"\n },\n {\n  \"id\": \"TK-331\",\n  \"field\": \"operator\",\n  \"a\": \"Klulast Sogyzistow\",\n  \"b\": \"Sogyzistow, Klulast\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"operator\",\n  \"a\": \"Klulast Sogyzistow\",\n  \"b\": \"Sogyzistow, Klulast\"\n },\n {\n  \"id\": \"TK-539\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Bokupystel, Jijae\"\n },\n {\n  \"id\": \"TK-615\",\n  \"field\": \"operator\",\n  \"a\": \"Klulast Sogyzistow\",\n  \"b\": \"Sogyzistow, Klulast\"\n },\n {\n  \"id\": \"TK-648\",\n  \"field\": \"operator\",\n  \"a\": \"Hydust Paepydou\",\n  \"b\": \"Paepydou, Hydust\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"operator\",\n  \"a\": \"Riryrk Quiariaane\",\n  \"b\": \"Quiariaane, Riryrk\"\n },\n {\n  \"id\": \"TK-932\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Bokupystel, Jijae\"\n },\n {\n  \"id\": \"TK-977\",\n  \"field\": \"operator\",\n  \"a\": \"Riryrk Quiariaane\",\n  \"b\": \"Quiariaane, Riryrk\"\n }\n]"
+  },
+  {
+   "mistake": "swaps which source said what",
+   "response": "[\n {\n  \"id\": \"TK-110\",\n  \"field\": \"status\",\n  \"a\": \"standby\",\n  \"b\": \"retired\"\n },\n {\n  \"id\": \"TK-480\",\n  \"field\": \"capacity_l\",\n  \"a\": 7550,\n  \"b\": 8050\n },\n {\n  \"id\": \"TK-599\",\n  \"field\": \"operator\",\n  \"a\": \"Jijae Bokupystel\",\n  \"b\": \"Gahuv Bokupystel\"\n },\n {\n  \"id\": \"TK-652\",\n  \"field\": \"commissioned\",\n  \"a\": \"2023-01-10\",\n  \"b\": \"2023-01-11\"\n },\n {\n  \"id\": \"TK-932\",\n  \"field\": \"capacity_l\",\n  \"a\": 4250,\n  \"b\": 4750\n }\n]"
+  }
+ ]
+}

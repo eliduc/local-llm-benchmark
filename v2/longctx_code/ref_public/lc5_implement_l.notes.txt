@@ -1,0 +1,22 @@
+New function: quote_resiting_run
+Conventions it has to take from the code base (module): canonical silo codes and their exceptions (silo_codes), regions incl. regional exceptions (silo_register, regional_exceptions, region_lookup), chargeable units (lot_policy), service calendar (calendar_tables, calendar_logic), charge rounding (amount_policy, percentages), account terms (account_classes, class_terms, account_rules), bands and uplift of the intake tariff (quantity_bands, intake_tariff)
+Hidden cases: 485 (39 expect a refusal, 25 of them with the offending leg not in first place)
+Charges are rounded in this code base: to the nearest cent, half a cent up
+Hidden cases failed by each wrong answer in ref/wrong:
+  discount_always_up                       18
+  discount_fraction_dropped                36
+  discount_python_round                    10
+  discount_python_round_of_the_remainder   10
+  fitted_to_examples                       197
+  four_digit_code_accepted                 8
+  minimum_before_discount                  25
+  minimum_not_per_leg                      28
+  payout_rounding                          63
+  same_site_checked_on_first_leg_only      14
+  same_site_compared_as_typed              23
+  top_band_addition_missing                70
+  uplift_always_up                         33
+  uplift_fraction_dropped                  51
+  uplift_python_round                      11
+  uplift_python_round_of_the_total         9
+  uplift_table_of_other_tariff             84

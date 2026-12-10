@@ -1,0 +1,26 @@
+{
+ "id": "m04_temporal_join",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "uses today's team heads instead of the heads in that year",
+   "response": "{\n \"year\": 2025,\n \"devices\": [\n  \"D-448\",\n  \"D-615\"\n ]\n}"
+  },
+  {
+   "mistake": "counts every team the device was ever assigned to",
+   "response": "{\n \"year\": 2025,\n \"devices\": [\n  \"D-132\",\n  \"D-182\",\n  \"D-376\",\n  \"D-448\",\n  \"D-615\",\n  \"D-849\",\n  \"D-866\",\n  \"D-985\"\n ]\n}"
+  },
+  {
+   "mistake": "is one year off at a period boundary",
+   "response": "{\n \"year\": 2026,\n \"devices\": [\n  \"D-985\"\n ]\n}"
+  },
+  {
+   "mistake": "is one year off at a period boundary (earlier)",
+   "response": "{\n \"year\": 2024,\n \"devices\": [\n  \"D-849\",\n  \"D-866\",\n  \"D-985\"\n ]\n}"
+  },
+  {
+   "mistake": "misses one device",
+   "response": "{\n \"year\": 2025,\n \"devices\": [\n  \"D-182\",\n  \"D-849\",\n  \"D-866\"\n ]\n}"
+  }
+ ]
+}

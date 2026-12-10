@@ -1,0 +1,30 @@
+{
+ "id": "f01_abstain_direct",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "fills a gap with the value the text gives for another depot",
+   "response": "{\n \"q1\": \"RS-27\",\n \"q2\": 151,\n \"q3\": 1,\n \"q4\": 2750,\n \"q5\": 2007,\n \"q6\": \"Bonin Raepasoxel\"\n}"
+  },
+  {
+   "mistake": "abstains on a question the text answers",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": \"NOT_IN_TEXT\",\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "answers with the figure of a different depot",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": 220,\n \"q3\": 2,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": 2004,\n \"q6\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "invents one missing value, rest correct",
+   "response": "{\n \"q1\": \"RS-27\",\n \"q2\": 151,\n \"q3\": 1,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": 2007,\n \"q6\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "abstains once too often",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 1,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": 2007,\n \"q6\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "abstains on everything",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": \"NOT_IN_TEXT\",\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": \"NOT_IN_TEXT\"\n}"
+  }
+ ]
+}

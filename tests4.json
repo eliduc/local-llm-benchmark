@@ -1,0 +1,70 @@
+{
+  "_comment": "Round 4 - agentic multi-file bug-fix. verify_type 'project': rebuild files, apply model's '# file:'-headed block(s), run test_code (must print OK_VERIFIED).",
+  "tests": [
+    {
+      "id": "t21_pricing",
+      "title": "Bug-fix: discount applied wrong (pricing/cart)",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "You are fixing a bug in a small Python project. Files:\n\n# file: pricing.py\n```python\ndef line_total(price, qty, discount_pct):\n    # discount_pct: percent off the unit price (0..100)\n    discounted = price - discount_pct / 100\n    return discounted * qty\n```\n\n# file: cart.py\n```python\nfrom pricing import line_total\n\ndef cart_total(items):\n    # items: list of (price, qty, discount_pct)\n    return round(sum(line_total(p, q, d) for p, q, d in items), 2)\n```\n\nThis test currently FAILS:\n```python\nfrom cart import cart_total\nassert cart_total([(100, 2, 10)]) == 180.0\nassert cart_total([(50, 1, 0), (20, 3, 50)]) == 80.0\n```\n\nFind and fix the bug. Return the corrected FULL contents of ONLY the file(s) you change, each as a separate ```python code block whose FIRST line is exactly `# file: <path>`. Make the smallest change that fixes the test.",
+      "verify_type": "project",
+      "files": {
+        "pricing.py": "def line_total(price, qty, discount_pct):\n    # discount_pct: percent off the unit price (0..100)\n    discounted = price - discount_pct / 100\n    return discounted * qty\n",
+        "cart.py": "from pricing import line_total\n\ndef cart_total(items):\n    # items: list of (price, qty, discount_pct)\n    return round(sum(line_total(p, q, d) for p, q, d in items), 2)\n"
+      },
+      "test_code": "from cart import cart_total\nassert cart_total([(100, 2, 10)]) == 180.0\nassert cart_total([(50, 1, 0), (20, 3, 50)]) == 80.0\nassert cart_total([(10, 0, 50)]) == 0.0\nprint('OK_VERIFIED')\n"
+    },
+    {
+      "id": "t22_graph",
+      "title": "Bug-fix: undirected graph missing reverse edge (graph/paths)",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "You are fixing a bug in a small Python project. Files:\n\n# file: graph.py\n```python\nclass Graph:\n    def __init__(self):\n        self.adj = {}\n\n    def add_edge(self, u, v):\n        self.adj.setdefault(u, []).append(v)\n        # NOTE: this graph is meant to be UNDIRECTED\n\n    def neighbors(self, u):\n        return self.adj.get(u, [])\n```\n\n# file: paths.py\n```python\nfrom collections import deque\n\ndef shortest_len(graph, src, dst):\n    if src == dst:\n        return 0\n    visited = {src}\n    q = deque([(src, 0)])\n    while q:\n        node, d = q.popleft()\n        for nb in graph.neighbors(node):\n            if nb == dst:\n                return d + 1\n            if nb not in visited:\n                visited.add(nb)\n                q.append((nb, d + 1))\n    return -1\n```\n\nThis test currently FAILS:\n```python\nfrom graph import Graph\nfrom paths import shortest_len\ng = Graph()\nfor u, v in [(1, 2), (2, 3), (3, 4), (1, 4)]:\n    g.add_edge(u, v)\nassert shortest_len(g, 4, 2) == 2\n```\n\nFind and fix the bug. Return the corrected FULL contents of ONLY the file(s) you change, each as a separate ```python code block whose FIRST line is exactly `# file: <path>`. Make the smallest change that fixes the test.",
+      "verify_type": "project",
+      "files": {
+        "graph.py": "class Graph:\n    def __init__(self):\n        self.adj = {}\n\n    def add_edge(self, u, v):\n        self.adj.setdefault(u, []).append(v)\n        # NOTE: this graph is meant to be UNDIRECTED\n\n    def neighbors(self, u):\n        return self.adj.get(u, [])\n",
+        "paths.py": "from collections import deque\n\ndef shortest_len(graph, src, dst):\n    if src == dst:\n        return 0\n    visited = {src}\n    q = deque([(src, 0)])\n    while q:\n        node, d = q.popleft()\n        for nb in graph.neighbors(node):\n            if nb == dst:\n                return d + 1\n            if nb not in visited:\n                visited.add(nb)\n                q.append((nb, d + 1))\n    return -1\n"
+      },
+      "test_code": "from graph import Graph\nfrom paths import shortest_len\ng = Graph()\nfor u, v in [(1, 2), (2, 3), (3, 4), (1, 4)]:\n    g.add_edge(u, v)\nassert shortest_len(g, 1, 3) == 2\nassert shortest_len(g, 4, 2) == 2\nassert shortest_len(g, 1, 1) == 0\nassert shortest_len(g, 1, 5) == -1\nprint('OK_VERIFIED')\n"
+    },
+    {
+      "id": "t23_leap",
+      "title": "Bug-fix: leap-year century rule (calendar/scheduler)",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "You are fixing a bug in a small Python project. Files:\n\n# file: calendar_utils.py\n```python\ndef is_leap(year):\n    return year % 4 == 0\n```\n\n# file: scheduler.py\n```python\nfrom calendar_utils import is_leap\n\nDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n\ndef days_in_month(year, month):\n    if month == 2 and is_leap(year):\n        return 29\n    return DAYS[month - 1]\n```\n\nThis test currently FAILS:\n```python\nfrom scheduler import days_in_month\nassert days_in_month(1900, 2) == 28\nassert days_in_month(2000, 2) == 29\n```\n\nFind and fix the bug. Return the corrected FULL contents of ONLY the file(s) you change, each as a separate ```python code block whose FIRST line is exactly `# file: <path>`. Make the smallest change that fixes the test.",
+      "verify_type": "project",
+      "files": {
+        "calendar_utils.py": "def is_leap(year):\n    return year % 4 == 0\n",
+        "scheduler.py": "from calendar_utils import is_leap\n\nDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n\ndef days_in_month(year, month):\n    if month == 2 and is_leap(year):\n        return 29\n    return DAYS[month - 1]\n"
+      },
+      "test_code": "from scheduler import days_in_month\nassert days_in_month(2000, 2) == 29\nassert days_in_month(1900, 2) == 28\nassert days_in_month(2024, 2) == 29\nassert days_in_month(2023, 2) == 28\nassert days_in_month(2024, 4) == 30\nprint('OK_VERIFIED')\n"
+    },
+    {
+      "id": "t24_tokenizer",
+      "title": "Bug-fix: tokenizer splits multi-digit numbers (tokenizer/evaluator)",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "You are fixing a bug in a small Python project. Files:\n\n# file: tokenizer.py\n```python\ndef tokenize(expr):\n    tokens = []\n    for ch in expr.replace(' ', ''):\n        if ch.isdigit():\n            tokens.append(int(ch))\n        else:\n            tokens.append(ch)\n    return tokens\n```\n\n# file: evaluator.py\n```python\nfrom tokenizer import tokenize\n\ndef evaluate(expr):\n    # only + and -, left to right\n    toks = tokenize(expr)\n    result = toks[0]\n    i = 1\n    while i < len(toks):\n        op = toks[i]\n        num = toks[i + 1]\n        result = result + num if op == '+' else result - num\n        i += 2\n    return result\n```\n\nThis test currently FAILS:\n```python\nfrom evaluator import evaluate\nassert evaluate('12+3') == 15\nassert evaluate('100-1') == 99\n```\n\nFind and fix the bug. Return the corrected FULL contents of ONLY the file(s) you change, each as a separate ```python code block whose FIRST line is exactly `# file: <path>`. Make the smallest change that fixes the test.",
+      "verify_type": "project",
+      "files": {
+        "tokenizer.py": "def tokenize(expr):\n    tokens = []\n    for ch in expr.replace(' ', ''):\n        if ch.isdigit():\n            tokens.append(int(ch))\n        else:\n            tokens.append(ch)\n    return tokens\n",
+        "evaluator.py": "from tokenizer import tokenize\n\ndef evaluate(expr):\n    # only + and -, left to right\n    toks = tokenize(expr)\n    result = toks[0]\n    i = 1\n    while i < len(toks):\n        op = toks[i]\n        num = toks[i + 1]\n        result = result + num if op == '+' else result - num\n        i += 2\n    return result\n"
+      },
+      "test_code": "from evaluator import evaluate\nassert evaluate('12+3') == 15\nassert evaluate('100-1') == 99\nassert evaluate('20+30-5') == 45\nassert evaluate('7') == 7\nprint('OK_VERIFIED')\n"
+    },
+    {
+      "id": "t25_memoize",
+      "title": "Bug-fix: memoize keys on first arg only (cache/compute)",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "You are fixing a bug in a small Python project. Files:\n\n# file: cache.py\n```python\ndef memoize(func):\n    cache = {}\n    def wrapper(*args):\n        key = args[0]\n        if key in cache:\n            return cache[key]\n        cache[key] = func(*args)\n        return cache[key]\n    return wrapper\n```\n\n# file: compute.py\n```python\nfrom cache import memoize\n\n@memoize\ndef add(a, b):\n    return a + b\n```\n\nThis test currently FAILS:\n```python\nfrom compute import add\nassert add(1, 2) == 3\nassert add(1, 5) == 6\n```\n\nFind and fix the bug. Return the corrected FULL contents of ONLY the file(s) you change, each as a separate ```python code block whose FIRST line is exactly `# file: <path>`. Make the smallest change that fixes the test.",
+      "verify_type": "project",
+      "files": {
+        "cache.py": "def memoize(func):\n    cache = {}\n    def wrapper(*args):\n        key = args[0]\n        if key in cache:\n            return cache[key]\n        cache[key] = func(*args)\n        return cache[key]\n    return wrapper\n",
+        "compute.py": "from cache import memoize\n\n@memoize\ndef add(a, b):\n    return a + b\n"
+      },
+      "test_code": "from compute import add\nassert add(1, 2) == 3\nassert add(1, 5) == 6\nassert add(2, 2) == 4\nassert add(10, -10) == 0\nprint('OK_VERIFIED')\n"
+    }
+  ]
+}

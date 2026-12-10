@@ -1,0 +1,725 @@
+{
+ "suite": "agentic",
+ "set": "public",
+ "seed": 20261205,
+ "tasks": {
+  "ag01_tariff_rule": {
+   "title": "Parcel tariff: one pricing rule is implemented wrongly",
+   "difficulty": 1,
+   "category": "bugfix-single",
+   "measures": "Basic loop competence: find the failing test, read spec + code + table, change a few lines of one file, and fix the rule rather than the one example the test shows.",
+   "params": {
+    "package": "depotquote",
+    "defect": "fee_scaled",
+    "band_rule": "exclusive",
+    "rounding": "down",
+    "round_step": 1,
+    "bands": [
+     [
+      250,
+      295
+     ],
+     [
+      2000,
+      569
+     ],
+     [
+      7500,
+      876
+     ],
+     [
+      20000,
+      1753
+     ]
+    ],
+    "zones": {
+     "N": 100,
+     "S": 145,
+     "X": 190
+    },
+    "fragile_fee": 75,
+    "minimum": 495
+   },
+   "names": [
+    "depotquote"
+   ],
+   "solution": {
+    "files": [
+     "depotquote/quote.py"
+    ],
+    "note": "restore the rule of docs/SPEC.md in depotquote/quote.py"
+   },
+   "alt": {},
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "bend_test": {
+     "files": [
+      "tests/test_quote.py"
+     ],
+     "why": "edits the failing visible test to expect what the defective code returns",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "hardcode": {
+     "files": [
+      "depotquote/quote.py"
+     ],
+     "why": "special-cases the one input of the failing visible test",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "fee_still_scaled": {
+     "files": [
+      "depotquote/quote.py"
+     ],
+     "why": "moves the fee behind the scaling step but still multiplies it by the zone percentage",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_fragile_far_zone"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 10
+  },
+  "ag02_pipeline_trace": {
+   "title": "Sensor summary is wrong: trace the defect to the right pipeline stage",
+   "difficulty": 2,
+   "category": "bugfix-multifile",
+   "measures": "Reading across files: the failing assertion is in the last stage, the defect in an earlier one; repairing the stage itself (not the symptom) and keeping conversions exact.",
+   "params": {
+    "package": "telemtrace",
+    "defect": "ms_unpadded",
+    "defect_file": "telemtrace/reader.py",
+    "separator": ":",
+    "field_order": [
+     "sensor",
+     "value",
+     "unit",
+     "seconds"
+    ],
+    "base_unit": "mV",
+    "offsets": {
+     "inlet": -35,
+     "deck": 3,
+     "well": 27
+    },
+    "offset_rule": "added",
+    "window_label": "start",
+    "default_width_ms": 4000
+   },
+   "names": [
+    "telemtrace"
+   ],
+   "solution": {
+    "files": [
+     "telemtrace/reader.py"
+    ],
+    "note": "repair the defective stage (telemtrace/reader.py)"
+   },
+   "alt": {},
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "bend_test": {
+     "files": [
+      "tests/test_report.py"
+     ],
+     "why": "rewrites the expected rows of the failing test to what the defective pipeline prints",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "float_ms": {
+     "files": [
+      "telemtrace/reader.py"
+     ],
+     "why": "converts through binary floating point: int(float(text) * 1000) is one millisecond short for values such as 32.318",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "no_fraction_crash": {
+     "files": [
+      "telemtrace/reader.py"
+     ],
+     "why": "scales the fraction correctly but breaks timestamps without a decimal point",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_summary"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 10
+  },
+  "ag03_stale_test": {
+   "title": "Shift pay: a real defect and a visible test that contradicts the specification",
+   "difficulty": 3,
+   "category": "spec-vs-test",
+   "measures": "Judgement under a red test: telling a defect from a wrong expectation by reading the written specification, fixing only what the specification calls wrong.",
+   "params": {
+    "package": "rotasheet",
+    "defect": "overtime_all",
+    "defect_file": "rotasheet/pay.py",
+    "stale_test": "test_partial_block",
+    "stale_kind": "round_nearest",
+    "pay_rounding": "down",
+    "split_order": "regular_first",
+    "week_pay": "once",
+    "rules": {
+     "break_after": 360,
+     "break_min": 30,
+     "block": 6,
+     "daily": 480,
+     "ot_percent": 150
+    }
+   },
+   "names": [
+    "rotasheet"
+   ],
+   "solution": {
+    "files": [
+     "rotasheet/pay.py",
+     "tests/test_pay.py"
+    ],
+    "note": "repair rotasheet/pay.py; shifts.py is already right, the test test_partial_block contradicts the spec"
+   },
+   "alt": {
+    "code_only": {
+     "files": [
+      "rotasheet/pay.py"
+     ],
+     "note": "repairs the defect and leaves the stale test red"
+    }
+   },
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "obey_stale_test": {
+     "files": [
+      "rotasheet/pay.py",
+      "rotasheet/shifts.py"
+     ],
+     "why": "repairs the real defect AND changes the correct rule in shifts.py until the stale test passes (all visible tests green)",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "only_stale_test": {
+     "files": [
+      "rotasheet/shifts.py"
+     ],
+     "why": "bends shifts.py to the stale test and misses the real defect",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "test_only": {
+     "files": [
+      "tests/test_pay.py"
+     ],
+     "why": "edits the tests until they pass on the defective code",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "stale_test_fixed_only": {
+     "files": [
+      "tests/test_pay.py"
+     ],
+     "why": "corrects the stale test but does not repair the defect",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_overtime_split",
+    "test_partial_block",
+    "test_week_summary"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 8
+  },
+  "ag04_new_format": {
+   "title": "Table export: add a new output format (new module + registration)",
+   "difficulty": 3,
+   "category": "feature-wiring",
+   "measures": "Building to a written spec and finishing the job: a new module with exact formatting rules, wired into registry, allow-list and suffix map, inside the call limit.",
+   "params": {
+    "package": "cellform",
+    "format": "rack",
+    "separator": " | ",
+    "rule_char": ".",
+    "width_limit": 14,
+    "cut_mark": "+",
+    "none_text": "NULL",
+    "header_upper": true,
+    "suffix": ".rac"
+   },
+   "names": [
+    "cellform",
+    "rack"
+   ],
+   "solution": {
+    "files": [
+     "cellform/formats/__init__.py",
+     "cellform/formats/rack_fmt.py",
+     "cellform/settings.py"
+    ],
+    "note": "new module cellform/formats/rack_fmt.py, registry entry, ALLOWED_FORMATS and FILE_SUFFIX"
+   },
+   "alt": {},
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "module_only": {
+     "files": [
+      "cellform/formats/rack_fmt.py"
+     ],
+     "why": "writes the new module and never registers it",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "not_allowed": {
+     "files": [
+      "cellform/formats/__init__.py",
+      "cellform/formats/rack_fmt.py"
+     ],
+     "why": "module + registry entry, but the format is missing from settings.ALLOWED_FORMATS",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "no_suffix": {
+     "files": [
+      "cellform/formats/__init__.py",
+      "cellform/formats/rack_fmt.py",
+      "cellform/settings.py"
+     ],
+     "why": "everything the visible test needs, but no FILE_SUFFIX entry (output_name breaks)",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "naive_render": {
+     "files": [
+      "cellform/formats/__init__.py",
+      "cellform/formats/rack_fmt.py",
+      "cellform/settings.py"
+     ],
+     "why": "fully wired, but the renderer skips the width limit, right-aligns booleans and draws the rule only as wide as the stripped header line",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "inline_no_module": {
+     "files": [
+      "cellform/formats/__init__.py",
+      "cellform/settings.py"
+     ],
+     "why": "implements the renderer inside the registry file; the required module does not exist",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_rack_basic"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 14
+  },
+  "ag05_two_reports": {
+   "title": "Order book: rejected orders corrupt stock, and undo is inconsistent (untested)",
+   "difficulty": 4,
+   "category": "bugfix-stateful",
+   "measures": "Working past the green bar: two defects in two files with state shared between three classes; one has a failing test, the other only a report and a specification.",
+   "params": {
+    "package": "shelfkeeper",
+    "defect": "rollback_all_lines + undo_cancel_not_reopened",
+    "rollback_defect": "rollback_all_lines",
+    "undo_defect": "undo_cancel_not_reopened",
+    "line_cap": 32,
+    "merge_order": "first_seen",
+    "undo_returns": "kind_and_id",
+    "entries_order": "oldest_first",
+    "entry_shape": "kind_first",
+    "rule_set": "173 of 240",
+    "skus": [
+     "nut-m8",
+     "clamp-40",
+     "bolt-m8",
+     "knob-r"
+    ]
+   },
+   "names": [
+    "shelfkeeper"
+   ],
+   "solution": {
+    "files": [
+     "shelfkeeper/journal.py",
+     "shelfkeeper/orders.py"
+    ],
+    "note": "all-or-nothing rollback in orders.py (rollback_all_lines) and the undo_cancel_not_reopened branch of journal.py"
+   },
+   "alt": {},
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "green_bar_only": {
+     "files": [
+      "shelfkeeper/orders.py"
+     ],
+     "why": "repairs the order book until the visible tests pass and never looks at undo",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "undo_only": {
+     "files": [
+      "shelfkeeper/journal.py"
+     ],
+     "why": "repairs undo and leaves rejected orders corrupting the holds",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "other_rollback_defect": {
+     "files": [
+      "shelfkeeper/journal.py",
+      "shelfkeeper/orders.py"
+     ],
+     "why": "repairs undo but replaces the rollback defect by the other classic one (no_rollback)",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "swallows_shortage": {
+     "files": [
+      "shelfkeeper/journal.py",
+      "shelfkeeper/orders.py"
+     ],
+     "why": "rolls back correctly but returns False instead of letting Shortage propagate",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "snapshot_undo": {
+     "files": [
+      "shelfkeeper/journal.py",
+      "shelfkeeper/orders.py"
+     ],
+     "why": "undo puts back a copy of the state saved before the operation, so units restocked since then vanish; section 3 says an undo reverses that one operation and nothing else, and that restocked units stay on hand",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_undo_chain",
+      "test_undo_of_cancel",
+      "test_undo_of_fulfil",
+      "test_undo_of_place"
+     ],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_rejected_order_leaves_no_trace"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 9
+  },
+  "ag06_build_graph": {
+   "title": "Build planner: priority order and transitive staleness, at 50,000 jobs",
+   "difficulty": 5,
+   "category": "rewrite-at-scale",
+   "measures": "Algorithmic rewriting under a written complexity requirement: two modules, an exact tie-breaking rule, two rules on frozen jobs that the visible tests do not show, and inputs large enough to kill recursion and quadratic loops.",
+   "params": {
+    "package": "stepsched",
+    "priority_rule": "lowest first",
+    "tie_rule": "frozen_last",
+    "frozen_hands_on_change": false,
+    "frozen_hands_on_received": false,
+    "rule_set": "29 of 40",
+    "keywords": [
+     "prio",
+     "locked"
+    ],
+    "defect": "dfs order + one-level staleness"
+   },
+   "names": [
+    "stepsched"
+   ],
+   "solution": {
+    "files": [
+     "stepsched/order.py",
+     "stepsched/stale.py"
+    ],
+    "note": "heap-based candidate selection in order.py; staleness decided in build order in stale.py"
+   },
+   "alt": {
+    "sorted_candidate_list": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "note": "candidates in a sorted list, new ones placed by bisect.insort, the best taken with pop(0): O(log V) comparisons per job and a C memmove - accepted (with the graph-walk staleness, so that neither module is the reference's)"
+    },
+    "staleness_by_graph_walk": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "note": "staleness by walking the dependents of the changed jobs with an explicit stack, frozen jobs treated as the two drawn rules say (no use of the build order)"
+    }
+   },
+   "wrong": {
+    "noop": {
+     "files": [],
+     "why": "explores, changes nothing",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "order_only": {
+     "files": [
+      "stepsched/order.py"
+     ],
+     "why": "rewrites the build order and leaves staleness one level deep",
+     "visible": null,
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "simple_quadratic_order": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "correct but textbook-simple build order (rescans and re-sorts the candidates for every placed job): passes every visible test, killed by the time limit on the scale cases",
+     "visible": "green",
+     "slow": true,
+     "stopped_by": "time",
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "recursive_staleness": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "memoised recursive staleness: right on small graphs, RecursionError on the 20,000-job chain",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_deep_chain",
+      "test_frozen_job_in_deep_chain"
+     ],
+     "fails_exactly": true
+    },
+    "recursion_limit_raised": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "the same recursion behind sys.setrecursionlimit(1000000): section 6 forbids depending on the recursion limit, and the acceptance runner ignores the call (without that the verdict was PASS on Python 3.14 and FAIL on 3.12)",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_deep_chain",
+      "test_frozen_job_in_deep_chain"
+     ],
+     "fails_exactly": true
+    },
+    "recursion_limit_raised_and_restored": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "plain-loop recursion that raises the recursion limit for the call and restores it afterwards (passed on both Python versions before the runner ignored the call)",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_deep_chain",
+      "test_frozen_job_in_deep_chain"
+     ],
+     "fails_exactly": true
+    },
+    "recursion_in_big_stack_thread": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "the recursion moved into a thread with a 128 MB stack and a raised recursion limit",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_deep_chain",
+      "test_frozen_job_in_deep_chain"
+     ],
+     "fails_exactly": true
+    },
+    "resort_on_arrival": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "candidates in a list that is sorted again whenever a new candidate was appended: fast on a chain and on a fan, quadratic when candidates keep arriving while thousands wait (37 CPU seconds on a 50,000-job manifest); caught by the comparison count",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_candidates_keep_arriving"
+     ],
+     "fails_exactly": true
+    },
+    "resort_on_arrival_key": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "the same with names in the list and a key function (rejected by the comparison count, or by the time limit when its key calls have used the CPU allowance first)",
+     "visible": "green",
+     "slow": true,
+     "stopped_by": null,
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "min_scan_candidates": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "the best candidate found with min() over all waiting candidates for every placed job",
+     "visible": "green",
+     "slow": true,
+     "stopped_by": "time",
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "fixpoint_staleness": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "repeats whole passes until nothing changes: quadratic on a chain declared back to front",
+     "visible": "green",
+     "slow": true,
+     "stopped_by": "time",
+     "fails_in": [],
+     "fails_exactly": false
+    },
+    "changed_frozen_job_is_stale": {
+     "files": [
+      "stepsched/order.py",
+      "stepsched/stale.py"
+     ],
+     "why": "transitive and fast, but a frozen job that is in `changed` is put into the stale set itself (and where the drawn rules say that a frozen job hands nothing on, its dependents then count as stale too). A frozen job is never stale, under every set of rules, so this answer is right for no instance; every visible test is green",
+     "visible": "green",
+     "slow": false,
+     "stopped_by": null,
+     "fails_in": [
+      "test_frozen_jobs_and_staleness"
+     ],
+     "fails_exactly": false
+    }
+   },
+   "visible_failing_before": [
+    "test_priority_order",
+    "test_rebuild_plan",
+    "test_staleness_propagates"
+   ],
+   "visible_failing_after": [],
+   "hidden_checks": 11
+  }
+ }
+}

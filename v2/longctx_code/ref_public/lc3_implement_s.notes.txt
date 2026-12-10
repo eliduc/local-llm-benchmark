@@ -1,0 +1,19 @@
+New function: quote_interchange
+Conventions it has to take from the code base (module): canonical terminal codes and their exceptions (terminal_codes), regions incl. regional exceptions (terminal_register, regional_exceptions, region_lookup), chargeable units (compartment_policy), service calendar (service_calendar, day_classifier), charge rounding (amount_policy, percent_math), account terms (account_classes, class_terms, account_rules)
+Hidden cases: 459 (32 expect a refusal)
+Charges are rounded in this code base: to the nearest cent, half a cent up
+Hidden cases failed by each wrong answer in ref/wrong:
+  codes_not_normalised                     98
+  discount_always_up                       21
+  discount_fraction_dropped                49
+  discount_python_round                    6
+  discount_python_round_of_the_remainder   6
+  exceptions_ignored                       54
+  fitted_to_examples                       148
+  four_digit_code_accepted                 13
+  payout_rounding                          43
+  saturday_sunday_weekend                  42
+  uplift_always_up                         21
+  uplift_fraction_dropped                  43
+  uplift_python_round                      12
+  uplift_python_round_of_the_total         12

@@ -1,0 +1,59 @@
+job_sheet_total("JS-6329")
+= 20364
+
+Call tree (correct code):
+job_sheet_total('JS-6329') -> 20364
+  job_sheet_line_price(('clearance', 'y067 ', 14, '2033-05-13', 768416), 'WX-6077') -> 15048
+    quote_clearance('y067 ', 14, '2033-05-13', 'WX-6077', 768416) -> 15048
+      day_kind('2033-05-13') -> 'regular'
+      normalise_yard_code('y067 ') -> 'Y-067'
+      clearance_band(14) -> 'standard'
+      billed_pct(768416, 4) -> 30737
+      region_for_yard('Y-067') -> 'docks'
+        yard_number('Y-067') -> 67
+      finalise_for_account(17100, 'WX-6077') -> 15048
+        account_tier('WX-6077') -> 'anchor'
+        billed_pct(17100, 12) -> 2052
+  job_sheet_line_price(('haulage', ' Y-455', 12, '2033-06-26'), 'WX-6077') -> 2779
+    quote_haulage(' Y-455', 12, '2033-06-26', 'WX-6077') -> 2779
+      normalise_yard_code(' Y-455') -> 'Y-455'
+      haulage_base('Y-455', 12) -> 2340
+        region_for_yard('Y-455') -> 'docks'
+        haulage_band(12) -> 'standard'
+        chargeable_skips(12) -> 3
+      day_kind('2033-06-26') -> 'weekend'
+      billed_pct(2340, 35) -> 819
+      finalise_for_account(3159, 'WX-6077') -> 2779
+        account_tier('WX-6077') -> 'anchor'
+        billed_pct(3159, 12) -> 380
+  job_sheet_line_price(('container_hire', ' Y-207', 32, '2033-07-29', '2033-07-31'), 'WX-6077') -> 3386
+    quote_container_hire(' Y-207', 32, '2033-07-29', '2033-07-31', 'WX-6077') -> 3386
+      normalise_yard_code(' Y-207') -> 'Y-207'
+      region_for_yard('Y-207') -> 'moor'
+        yard_number('Y-207') -> 207
+      chargeable_skips(32) -> 8
+      container_hire_days('2033-07-29', '2033-07-31') -> 3
+      day_kind('2033-07-29') -> 'holiday'
+      billed_pct(1040, 45) -> 468
+      day_kind('2033-07-30') -> 'regular'
+      billed_pct(1040, 0) -> 0
+      day_kind('2033-07-31') -> 'weekend'
+      billed_pct(1040, 25) -> 260
+      finalise_for_account(3848, 'WX-6077') -> 3386
+        account_tier('WX-6077') -> 'anchor'
+        billed_pct(3848, 12) -> 462
+  billed_pct(21213, 4) -> 849
+
+Rules that matter for this input (10): the result changes if one of them is misread
+  account_class.first_match      the first matching prefix in table order wins instead of the longest -> 21521
+  bandA.exclusive                a quantity exactly on a lower bound falls into the band below -> 20809
+  bandC.exclusive                a quantity exactly on a lower bound falls into the band below -> 19012
+  charge_pct.half_up             fractions below half a cent are rounded down instead of up -> 20365
+  charge_pct.floor               fractions of a cent are dropped, which is the payout rule -> 20367
+  day_kind.no_closures           one-off closures are not treated as holidays -> 19968
+  day_kind.isoweekday            isoweekday() numbers Monday as 1, so every weekend test is one day late -> 19673
+  daysB.exclusive_end            the last day of a period is not counted (except for one-day periods) -> 19266
+  region.ranges_first            the range table is consulted before the exceptions, so an exception never overrides a range -> 20947
+  settle.payout_rounding         the discount is computed with the payout helper, i.e. the wrong rounding -> 20366
+  sheet_total.strictly_more      the rebate needs one line more than documented -> 21213
+  units.always_plus_one          an exact multiple of the unit size is charged one unit too many -> 21661

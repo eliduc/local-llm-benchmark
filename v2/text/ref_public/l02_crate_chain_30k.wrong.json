@@ -1,0 +1,26 @@
+{
+ "id": "l02_crate_chain_30k",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "stops at the shelf the crate was first put on",
+   "response": "ANSWER: Glipowa Copurk"
+  },
+  {
+   "mistake": "misses the crate's last move",
+   "response": "ANSWER: Veipind Stubiwick"
+  },
+  {
+   "mistake": "follows the replacement rotor instead",
+   "response": "ANSWER: Bifyv Jaebouxane"
+  },
+  {
+   "mistake": "follows the look-alike part prototype condenser",
+   "response": "ANSWER: Hepa Brozianow"
+  },
+  {
+   "mistake": "answers with the bay instead of its supervisor",
+   "response": "ANSWER: B-37"
+  }
+ ]
+}

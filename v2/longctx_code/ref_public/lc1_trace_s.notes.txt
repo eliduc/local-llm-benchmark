@@ -1,0 +1,21 @@
+quote_pickup(" L-550", 145, "2031-11-25", "TS-4151")
+= 16748
+
+Call tree (correct code):
+quote_pickup(' L-550', 145, '2031-11-25', 'TS-4151') -> 16748
+  normalise_lab_code(' L-550') -> 'L-550'
+  pickup_base('L-550', 145) -> 11550
+    region_for_lab('L-550') -> 'riverside'
+    pickup_band(145) -> 'major'
+    chargeable_racks(145) -> 7
+  day_kind('2031-11-25') -> 'holiday'
+  pct_of_charge(11550, 45) -> 5198
+  finalise_for_account(16748, 'TS-4151') -> 16748
+    account_class('TS-4151') -> 'trial'
+    pct_of_charge(16748, 0) -> 0
+
+Rules that matter for this input (4): the result changes if one of them is misread
+  charge_pct.floor               fractions of a cent are dropped, which is the payout rule -> 16747
+  day_kind.no_closures           one-off closures are not treated as holidays -> 11550
+  region.ranges_first            the range table is consulted before the exceptions, so an exception never overrides a range -> 10861
+  units.floor                    a started unit is dropped instead of counted in full -> 14355

@@ -1,0 +1,63 @@
+```python
+# file: exchange/book.py
+"""The two sides of the book."""
+
+
+class Side:
+    """Resting orders of one side.
+
+    Ranking: best price first - the highest price for buys, the lowest for sells - and, at the
+    same price, the smallest `seq` (the order that has waited longest) first.
+    """
+
+    def __init__(self, is_buy):
+        self.is_buy = is_buy
+        self._orders = []
+
+    def _ranked(self):
+        return sorted(self._orders, key=lambda o: (o.price, o.seq), reverse=self.is_buy)
+
+    def add(self, order):
+        self._orders.append(order)
+
+    def remove(self, order):
+        self._orders.remove(order)
+
+    def best(self):
+        ranked = self._ranked()
+        return ranked[0] if ranked else None
+
+    def find(self, order_id):
+        for order in self._orders:
+            if order.id == order_id:
+                return order
+        return None
+
+    def levels(self):
+        """[(price, total quantity), ...] best price first."""
+        out = []
+        for order in self._ranked():
+            if out and out[-1][0] == order.price:
+                out[-1] = (order.price, out[-1][1] + order.qty)
+            else:
+                out.append((order.price, order.qty))
+        return out
+
+
+class Book:
+    def __init__(self):
+        self.buys = Side(True)
+        self.sells = Side(False)
+        self._seq = 0
+
+    def next_seq(self):
+        """The next number of the time queue."""
+        self._seq += 1
+        return self._seq
+
+    def side(self, name):
+        return self.buys if name == "buy" else self.sells
+
+    def opposite(self, name):
+        return self.sells if name == "buy" else self.buys
+```

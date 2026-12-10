@@ -1,0 +1,1742 @@
+{
+ "c01_quota_breach": [
+  {
+   "file": "wrong_public/c01_quota_breach__boundary.py",
+   "label": "boundary",
+   "mistake": "wrong comparison at the limit (> instead of >=)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__index_base.py",
+   "label": "index_base",
+   "mistake": "position counted from 1 instead of 0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__every_breach.py",
+   "label": "every_breach",
+   "mistake": "reports every event above the limit, not the first per user",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__global_total.py",
+   "label": "global_total",
+   "mistake": "one running total shared by all users",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__order_reversed.py",
+   "label": "order_reversed",
+   "mistake": "result ordered by position, descending instead of position, ascending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__order_by_other_key.py",
+   "label": "order_by_other_key",
+   "mistake": "result ordered by user, ascending instead of position, ascending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__order_by_other_key_reversed.py",
+   "label": "order_by_other_key_reversed",
+   "mistake": "result ordered by user, descending instead of position, ascending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c01_quota_breach__tuple_swapped.py",
+   "label": "tuple_swapped",
+   "mistake": "result tuples as `(position, user)` instead of `(user, position)`",
+   "expect": ""
+  }
+ ],
+ "c02_span_parse": [
+  {
+   "file": "wrong_public/c02_span_parse__any_order.py",
+   "label": "any_order",
+   "mistake": "accepts units in any order and repeated units",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__leading_zeros.py",
+   "label": "leading_zeros",
+   "mistake": "int() accepts numbers with leading zeros",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__lenient_findall.py",
+   "label": "lenient_findall",
+   "mistake": "regex findall ignores separators and trailing garbage",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__signs_and_case.py",
+   "label": "signs_and_case",
+   "mistake": "accepts a sign in front of every component and unit letters in the other case",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__non_ascii_digits.py",
+   "label": "non_ascii_digits",
+   "mistake": "str.isdigit() / int(): digits of other scripts are accepted as numbers",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__unit_order_reversed.py",
+   "label": "unit_order_reversed",
+   "mistake": "wants the units in the opposite order (largest first), the rule of other instances of this task",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__other_sign_rule.py",
+   "label": "other_sign_rule",
+   "mistake": "rejects a leading '+', which this instance allows",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c02_span_parse__other_whitespace_rule.py",
+   "label": "other_whitespace_rule",
+   "mistake": "does not remove surrounding whitespace, which this instance asks for",
+   "expect": ""
+  }
+ ],
+ "c03_sql_paid_totals": [
+  {
+   "file": "wrong_public/c03_sql_paid_totals__inner_join.sql",
+   "label": "inner_join",
+   "mistake": "INNER JOIN drops the rows without a matching booking",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__filter_in_where.sql",
+   "label": "filter_in_where",
+   "mistake": "the status filter in WHERE turns the LEFT JOIN into an inner join",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__no_coalesce.sql",
+   "label": "no_coalesce",
+   "mistake": "SUM over no rows / only NULLs returns NULL instead of 0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__count_amount.sql",
+   "label": "count_amount",
+   "mistake": "COUNT(value_cents) skips the rows with a NULL amount, which this instance counts",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__excluded_rows_kept.sql",
+   "label": "excluded_rows_kept",
+   "mistake": "the rule that selects the reported rows by `region` is not applied",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__no_tiebreak.sql",
+   "label": "no_tiebreak",
+   "mistake": "no secondary sort by name",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__status_case_insensitive.sql",
+   "label": "status_case_insensitive",
+   "mistake": "status compared with LIKE (case-insensitive in SQLite): rows in another letter case are counted",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__columns_swapped.sql",
+   "label": "columns_swapped",
+   "mistake": "the count and the sum in the column order of other instances of this task",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__sort_other_direction.sql",
+   "label": "sort_other_direction",
+   "mistake": "the first sort key in the opposite direction",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__sort_other_column.sql",
+   "label": "sort_other_column",
+   "mistake": "sorted by the sum instead of the count",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__tiebreak_other_direction.sql",
+   "label": "tiebreak_other_direction",
+   "mistake": "equal rows ordered by name descending, this instance orders them ascending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c03_sql_paid_totals__selects_other_rows.sql",
+   "label": "selects_other_rows",
+   "mistake": "reports the rows whose `region` is NULL - the opposite selection",
+   "expect": ""
+  }
+ ],
+ "c04_roster_minutes": [
+  {
+   "file": "wrong_public/c04_roster_minutes__equal_is_zero.py",
+   "label": "equal_is_zero",
+   "mistake": "start == end treated as a zero-length shift",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c04_roster_minutes__break_at_threshold.py",
+   "label": "break_at_threshold",
+   "mistake": "break subtracted from shifts of exactly the threshold length (>=)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c04_roster_minutes__break_per_person.py",
+   "label": "break_per_person",
+   "mistake": "break rule applied to a person's total instead of each shift",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c04_roster_minutes__tie_input_order.py",
+   "label": "tie_input_order",
+   "mistake": "equal totals left in input order instead of name order",
+   "expect": ""
+  }
+ ],
+ "c05_window_throttle": [
+  {
+   "file": "wrong_public/c05_window_throttle__boundary.py",
+   "label": "boundary",
+   "mistake": "wrong window boundary at exactly t - span",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__count_all.py",
+   "label": "count_all",
+   "mistake": "rejected requests also count against the limit",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__fixed_buckets.py",
+   "label": "fixed_buckets",
+   "mistake": "fixed time buckets of the window length instead of a sliding window",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__rescan_history.py",
+   "label": "rescan_history",
+   "mistake": "correct but O(n * history): rescans all accepted requests per request",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__other_index_base.py",
+   "label": "other_index_base",
+   "mistake": "positions counted from 0, this instance counts from 1",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__reports_other_side.py",
+   "label": "reports_other_side",
+   "mistake": "returns the accepted requests, this instance asks for the rejected ones",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__arguments_swapped.py",
+   "label": "arguments_swapped",
+   "mistake": "takes the limit and the window length in the other order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__tuple_fields_swapped.py",
+   "label": "tuple_fields_swapped",
+   "mistake": "reads every tuple as (t, user), this instance gives (user, t)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__other_result_order.py",
+   "label": "other_result_order",
+   "mistake": "positions returned in ascending order, this instance asks for descending order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__other_user_name_rule.py",
+   "label": "other_user_name_rule",
+   "mistake": "user names compared without their letter case, this instance compares them exactly",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c05_window_throttle__window_unit_ignored.py",
+   "label": "window_unit_ignored",
+   "mistake": "uses W as a number of timestamp units (seconds) although it is given in minutes",
+   "expect": ""
+  }
+ ],
+ "c06_expr_table": [
+  {
+   "file": "wrong_public/c06_expr_table__floor_division.py",
+   "label": "floor_division",
+   "mistake": "Python // and % (floor) instead of truncation toward zero",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c06_expr_table__all_left_assoc.py",
+   "label": "all_left_assoc",
+   "mistake": "every level treated as left-associative",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c06_expr_table__usual_precedence.py",
+   "label": "usual_precedence",
+   "mistake": "conventional arithmetic precedence instead of the given table",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c06_expr_table__ignores_tail.py",
+   "label": "ignores_tail",
+   "mistake": "stops at the first complete expression, no error for trailing tokens",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c06_expr_table__float_truncation.py",
+   "label": "float_truncation",
+   "mistake": "int(a / b): truncation through a float, wrong from 2**53 on although values are ints of unlimited size",
+   "expect": ""
+  }
+ ],
+ "c07_crowd_step": [
+  {
+   "file": "wrong_public/c07_crowd_step__in_place.py",
+   "label": "in_place",
+   "mistake": "grid updated in place while scanning (walkers see earlier moves, move twice)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__in_place_once.py",
+   "label": "in_place_once",
+   "mistake": "walkers processed one after another on the live grid",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__turn_direction.py",
+   "label": "turn_direction",
+   "mistake": "turns the other way at a wall",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__priority_reversed.py",
+   "label": "priority_reversed",
+   "mistake": "conflict won by the LAST facing in the order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__priority_first_two_swapped.py",
+   "label": "priority_first_two_swapped",
+   "mistake": "priority order with its first two facings exchanged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__priority_middle_two_swapped.py",
+   "label": "priority_middle_two_swapped",
+   "mistake": "priority order with its two middle facings exchanged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__priority_last_two_swapped.py",
+   "label": "priority_last_two_swapped",
+   "mistake": "priority order with its last two facings exchanged (the order of the public instance against that of a scratch season, 2026-12-09)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__turn_when_blocked.py",
+   "label": "turn_when_blocked",
+   "mistake": "a walker blocked by another walker turns as if at a wall",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c07_crowd_step__conflict_nobody.py",
+   "label": "conflict_nobody",
+   "mistake": "nobody moves when several walkers claim a cell",
+   "expect": ""
+  }
+ ],
+ "c08_version_pick": [
+  {
+   "file": "wrong_public/c08_version_pick__no_padding.py",
+   "label": "no_padding",
+   "mistake": "numeric parts compared without padding: 1.2 != 1.2.0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__no_final_preference.py",
+   "label": "no_final_preference",
+   "mistake": "returns the lowest match even if it is a pre-release and a final matches",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__stage_number_as_text.py",
+   "label": "stage_number_as_text",
+   "mistake": "stage number compared as a string (rc10 < rc9)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__prerelease_above_final.py",
+   "label": "prerelease_above_final",
+   "mistake": "pre-releases sorted after the final version of the same number",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__compatible_bumps_last.py",
+   "label": "compatible_bumps_last",
+   "mistake": "the upper bound of the compatible clause increases the LAST numeric part",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__equal_versions_other_end.py",
+   "label": "equal_versions_other_end",
+   "mistake": "among equal versions returns the last listed, not the first",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__stage_number_leading_zeros.py",
+   "label": "stage_number_leading_zeros",
+   "mistake": "the stage number is matched with [0-9]+: 1.0rc01 is accepted",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__skips_bad_versions.py",
+   "label": "skips_bad_versions",
+   "mistake": "silently ignores malformed versions in the list instead of raising",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__other_direction.py",
+   "label": "other_direction",
+   "mistake": "returns the highest version that qualifies, this instance asks for the lowest",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__compatible_other_scheme.py",
+   "label": "compatible_other_scheme",
+   "mistake": "the compatible clause of other instances: the upper bound increases the one before the last part",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c08_version_pick__one_part_too_many.py",
+   "label": "one_part_too_many",
+   "mistake": "accepts versions with 5 numeric parts, one more than this instance allows",
+   "expect": ""
+  }
+ ],
+ "c09_sql_asof_price": [
+  {
+   "file": "wrong_public/c09_sql_asof_price__latest_price.sql",
+   "label": "latest_price",
+   "mistake": "uses the room's most recent rate, not the one in effect on the date of the booking",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__max_price.sql",
+   "label": "max_price",
+   "mistake": "takes the highest earlier rate instead of the latest one",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__inner_join.sql",
+   "label": "inner_join",
+   "mistake": "inner join drops the unpriced bookings, and the periods that have only those",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__null_revenue.sql",
+   "label": "null_revenue",
+   "mistake": "revenue is NULL instead of 0 for a period with only unpriced bookings",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__other_date_boundary.sql",
+   "label": "other_date_boundary",
+   "mistake": "`starts_on` < `booked_on`: a booking on the day of a change gets the old rate, this instance applies the new one that day",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__other_null_rule.sql",
+   "label": "other_null_rule",
+   "mistake": "treats a NULL rate as 'no rate from then on'; this instance ignores such rows",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__other_unpriced_measure.sql",
+   "label": "other_unpriced_measure",
+   "mistake": "column of the unpriced bookings: their summed `nights` instead of their number",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__columns_swapped.sql",
+   "label": "columns_swapped",
+   "mistake": "revenue and the unpriced column in the order of other instances of this task",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__sort_other_direction.sql",
+   "label": "sort_other_direction",
+   "mistake": "periods sorted the other way round",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c09_sql_asof_price__other_period.sql",
+   "label": "other_period",
+   "mistake": "one row per year instead of per month",
+   "expect": ""
+  }
+ ],
+ "c10_robot_program": [
+  {
+   "file": "wrong_public/c10_robot_program__last_digit_count.py",
+   "label": "last_digit_count",
+   "mistake": "repeat count read as a single digit (a count of 12 runs twice)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__jump_needs_clear_path.py",
+   "label": "jump_needs_clear_path",
+   "mistake": "a jump is refused when a cell in between is an obstacle",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__jump_visits_middle.py",
+   "label": "jump_visits_middle",
+   "mistake": "the cells flown over are counted as visited",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__counts_moves.py",
+   "label": "counts_moves",
+   "mistake": "counts moves instead of distinct cells",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__jump_bump_ignored.py",
+   "label": "jump_bump_ignored",
+   "mistake": "a refused jump is not counted as a bump",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__other_index_base.py",
+   "label": "other_index_base",
+   "mistake": "prints 0-based row and column, this instance counts from 1",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__other_edge_rule.py",
+   "label": "other_edge_rule",
+   "mistake": "treats the edge of the grid as a wall, this instance wraps around",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__other_jump_length.py",
+   "label": "other_jump_length",
+   "mistake": "jumps 2 cells, this instance jumps 3",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__other_output_order.py",
+   "label": "other_output_order",
+   "mistake": "the five values in the order of another instance of this task",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c10_robot_program__other_count_position.py",
+   "label": "other_count_position",
+   "mistake": "expects the repeat count before its item, this instance writes it after",
+   "expect": ""
+  }
+ ],
+ "c11_crew_schedule": [
+  {
+   "file": "wrong_public/c11_crew_schedule__one_completion_at_a_time.py",
+   "label": "one_completion_at_a_time",
+   "mistake": "picks after each single completion; ignores tasks finishing at the same instant",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__priority_inverted.py",
+   "label": "priority_inverted",
+   "mistake": "prefers the wrong end of the priority scale",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__duration_inverted.py",
+   "label": "duration_inverted",
+   "mistake": "prefers the wrong end of the duration scale",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__criteria_swapped.py",
+   "label": "criteria_swapped",
+   "mistake": "compares the second criterion of the pick rule before the first",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__second_criterion_dropped.py",
+   "label": "second_criterion_dropped",
+   "mistake": "tasks level on the first criterion are told apart by name only",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__name_order_inverted.py",
+   "label": "name_order_inverted",
+   "mistake": "the name tie-break takes the other end of the alphabet",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__static_order.py",
+   "label": "static_order",
+   "mistake": "fixed list order computed up front instead of an event simulation",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__no_cycle_error.py",
+   "label": "no_cycle_error",
+   "mistake": "returns a partial result instead of raising on unrunnable tasks",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__other_time_reported.py",
+   "label": "other_time_reported",
+   "mistake": "returns finish times where the task asks for start times",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c11_crew_schedule__other_field_order.py",
+   "label": "other_field_order",
+   "mistake": "reads the task tuple as (duration, priority, deps) although the task says (priority, duration, deps)",
+   "expect": ""
+  }
+ ],
+ "c12_config_parse": [
+  {
+   "file": "wrong_public/c12_config_parse__split_comment.py",
+   "label": "split_comment",
+   "mistake": "comment removed with split(): breaks strings containing the comment character",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__repeated_key_other_rule_1.py",
+   "label": "repeated_key_other_rule_1",
+   "mistake": "a key that is assigned again keeps its first value although this format makes it an error",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__repeated_key_other_rule_2.py",
+   "label": "repeated_key_other_rule_2",
+   "mistake": "a key that is assigned again takes the new value although this format makes it an error",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__literal_eval_values.py",
+   "label": "literal_eval_values",
+   "mistake": "values handed to ast.literal_eval: accepts floats, both kinds of quotes, trailing commas, other escapes",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__flat_sections.py",
+   "label": "flat_sections",
+   "mistake": "a header of several names stored as one flat key instead of nested tables",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__ignores_trailing_text.py",
+   "label": "ignores_trailing_text",
+   "mistake": "text after a complete value is ignored instead of rejected",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__lenient_escapes.py",
+   "label": "lenient_escapes",
+   "mistake": "unknown backslash escapes are kept instead of rejected",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__sequential_replace_unescape.py",
+   "label": "sequential_replace_unescape",
+   "mistake": "escapes validated, then decoded by chained str.replace calls: an escaped backslash followed by n becomes a newline",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__unescape_backslash_first.py",
+   "label": "unescape_backslash_first",
+   "mistake": "chained str.replace with the backslash pair first: the backslash it leaves joins the next letter into a new escape",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__header_inner_spaces.py",
+   "label": "header_inner_spaces",
+   "mistake": "spaces inside the brackets of a section header are accepted: [ a . b ]",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__bool_as_int.py",
+   "label": "bool_as_int",
+   "mistake": "the boolean words become the integers 1 and 0 instead of True and False",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__plus_sign_other_rule.py",
+   "label": "plus_sign_other_rule",
+   "mistake": "a + sign in front of an integer is rejected although this format allows it",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__boolean_case_other_rule.py",
+   "label": "boolean_case_other_rule",
+   "mistake": "the boolean words are recognised in lower case only although this format takes any letter case",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__both_quotes_delimit_strings.py",
+   "label": "both_quotes_delimit_strings",
+   "mistake": "text between the other kind of quotes is taken as a string too",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__trailing_comma_other_rule.py",
+   "label": "trailing_comma_other_rule",
+   "mistake": "one trailing comma in a list is accepted although this format makes it an error",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c12_config_parse__parent_tables_other_rule.py",
+   "label": "parent_tables_other_rule",
+   "mistake": "a header whose parent tables are missing is rejected although this format creates them on the way",
+   "expect": ""
+  }
+ ],
+ "c13_paint_runs": [
+  {
+   "file": "wrong_public/c13_paint_runs__cell_array.py",
+   "label": "cell_array",
+   "mistake": "one list entry per cell: cannot represent a strip of 10**12 cells",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__range_convention_slip.py",
+   "label": "range_convention_slip",
+   "mistake": "treats `last` as exclusive (off by one)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__no_merge_across_strokes.py",
+   "label": "no_merge_across_strokes",
+   "mistake": "equal-colored neighbours painted by different strokes stay separate runs",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__bare_runs_other_rule.py",
+   "label": "bare_runs_other_rule",
+   "mistake": "bare stretches reported as runs of color 0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__other_stroke_shows.py",
+   "label": "other_stroke_shows",
+   "mistake": "the first stroke on a cell shows, although a later stroke replaces the color",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__runs_in_other_order.py",
+   "label": "runs_in_other_order",
+   "mistake": "the runs are returned in the opposite order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__repaint_every_segment.py",
+   "label": "repaint_every_segment",
+   "mistake": "coordinate compression but O(m * m): repaints each covered segment per stroke",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__slice_repaint.py",
+   "label": "slice_repaint",
+   "mistake": "the same O(m * m) repainting with a C-speed list slice assignment per stroke",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__array_slice_repaint.py",
+   "label": "array_slice_repaint",
+   "mistake": "the same O(m * m) repainting into an array of 64-bit integers",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c13_paint_runs__bytearray_slice_paint.py",
+   "label": "bytearray_slice_paint",
+   "mistake": "O(m * m) repainting into a bytearray: one byte per piece cannot hold a color above 255",
+   "expect": "unexpected ValueError"
+  }
+ ],
+ "c14_leaders_expiring": [
+  {
+   "file": "wrong_public/c14_leaders_expiring__expiry_boundary.py",
+   "label": "expiry_boundary",
+   "mistake": "wrong side of the boundary at exactly t + W",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__tie_other_end.py",
+   "label": "tie_other_end",
+   "mistake": "ties resolved towards the smallest key",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__tie_first_seen.py",
+   "label": "tie_first_seen",
+   "mistake": "ties resolved by insertion order (max by total only)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__expired_key_still_listed.py",
+   "label": "expired_key_still_listed",
+   "mistake": "keys whose points all expired stay on the board with total 0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__other_answer_form.py",
+   "label": "other_answer_form",
+   "mistake": "the key alone where the task asks for (key, total)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__empty_board_other_value.py",
+   "label": "empty_board_other_value",
+   "mistake": "None for a board without points where the task says 'nobody'",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__scan_all_keys.py",
+   "label": "scan_all_keys",
+   "mistake": "correct but scans every key per query: O(n * keys)",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__cached_leader_rescan.py",
+   "label": "cached_leader_rescan",
+   "mistake": "correct, keeps the leader and rescans all keys whenever the leader's own points expire: a scan per query in the worst case",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c14_leaders_expiring__max_over_distinct_totals.py",
+   "label": "max_over_distinct_totals",
+   "mistake": "correct, totals bucketed by value with max() over all distinct totals for every query: O(n * keys)",
+   "expect": "TimeLimit"
+  }
+ ],
+ "c15_sql_overdraft": [
+  {
+   "file": "wrong_public/c15_sql_overdraft__per_row_balance.sql",
+   "label": "per_row_balance",
+   "mistake": "running sum row by row: reacts to balances inside a day",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__recovery_any_day.sql",
+   "label": "recovery_any_day",
+   "mistake": "recovery day not restricted to days after the first overdraft",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__recovery_boundary.sql",
+   "label": "recovery_boundary",
+   "mistake": "recovery tested with `balance >= -20` instead of `> -20`: a balance of exactly the limit is put on the wrong side",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__overdraft_boundary.sql",
+   "label": "overdraft_boundary",
+   "mistake": "overdraft tested with `balance < -20` instead of `<= -20`: a balance of exactly the limit is put on the wrong side",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__inner_join_recovery.sql",
+   "label": "inner_join_recovery",
+   "mistake": "inner join drops accounts that never recover (should be NULL)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__no_partition.sql",
+   "label": "no_partition",
+   "mistake": "one running balance across all accounts",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__sort_order.sql",
+   "label": "sort_order",
+   "mistake": "accounts with the same first overdrawn day sorted descending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__counts_rows_not_days.sql",
+   "label": "counts_rows_not_days",
+   "mistake": "column 4 counts the table rows of the overdrawn days, not the days",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c15_sql_overdraft__limit_ignored.sql",
+   "label": "limit_ignored",
+   "mistake": "overdraft tested against 0 instead of the limit -20",
+   "expect": ""
+  }
+ ],
+ "c16_sql_bom_rollup": [
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__union_dedup.sql",
+   "label": "union_dedup",
+   "mistake": "UNION instead of UNION ALL: equal rows from different paths collapse",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__direct_children_only.sql",
+   "label": "direct_children_only",
+   "mistake": "no recursion: only the first level is costed",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__adds_quantities.sql",
+   "label": "adds_quantities",
+   "mistake": "quantities along a path are added instead of multiplied",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__costs_every_node.sql",
+   "label": "costs_every_node",
+   "mistake": "adds the cost of intermediate assemblies, not only of leaves",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__null_total.sql",
+   "label": "null_total",
+   "mistake": "no rule for a NULL cost at all: SUM over the stored costs only (NULL when there is none)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__all_parents.sql",
+   "label": "all_parents",
+   "mistake": "reports sub-assemblies as well as top-level assemblies",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__tie_order.sql",
+   "label": "tie_order",
+   "mistake": "equal totals sorted by part descending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__cost_order.sql",
+   "label": "cost_order",
+   "mistake": "sorted by total cost ascending",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__paths_as_distinct_leaves.sql",
+   "label": "paths_as_distinct_leaves",
+   "mistake": "column 2 counts the different leaves instead of the paths",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__columns_swapped.sql",
+   "label": "columns_swapped",
+   "mistake": "columns 2 and 3 in the other order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c16_sql_bom_rollup__null_cost_as_zero.sql",
+   "label": "null_cost_as_zero",
+   "mistake": "a leaf without a cost contributes 0 instead of the default price 10",
+   "expect": ""
+  }
+ ],
+ "c17_freeze_clock": [
+  {
+   "file": "wrong_public/c17_freeze_clock__no_merge.py",
+   "label": "no_merge",
+   "mistake": "overlapping intervals not merged: idle time counted twice",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__completion_at_freeze_start.py",
+   "label": "completion_at_freeze_start",
+   "mistake": "work that is complete exactly when an interval begins is pushed past that interval",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__start_inside_freeze.py",
+   "label": "start_inside_freeze",
+   "mistake": "a start time inside an interval is treated as outside it",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__interval_encoding.py",
+   "label": "interval_encoding",
+   "mistake": "treats `e` as the last frozen time unit: every interval one unit too long",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__query_fields_swapped.py",
+   "label": "query_fields_swapped",
+   "mistake": "reads a query line as `t d` instead of `d t`",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__setup_ignored.py",
+   "label": "setup_ignored",
+   "mistake": "the set-up of 2 time units of work is left out",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c17_freeze_clock__walks_every_freeze.py",
+   "label": "walks_every_freeze",
+   "mistake": "correct but O(N) per query",
+   "expect": "timeout"
+  }
+ ],
+ "c18_merge_ban": [
+  {
+   "file": "wrong_public/c18_merge_ban__ban_not_inherited.py",
+   "label": "ban_not_inherited",
+   "mistake": "a ban is checked for the two named people only, not for their groups",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__stale_foe_sets.py",
+   "label": "stale_foe_sets",
+   "mistake": "foe sets united on merge but other groups keep pointing at the old representative",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__link_same_group_true.py",
+   "label": "link_same_group_true",
+   "mistake": "link of two people already in one group reported as True",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__void_ban_true.py",
+   "label": "void_ban_true",
+   "mistake": "a ban inside one group reported as recorded",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__repeated_ban_false.py",
+   "label": "repeated_ban_false",
+   "mistake": "a ban between two groups that are banned from each other already is reported as False",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__last_element_missing.py",
+   "label": "last_element_missing",
+   "mistake": "returns the results only, without the count that has to follow them",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__people_numbered_from_zero.py",
+   "label": "people_numbered_from_zero",
+   "mistake": "tables sized for people 0 .. n-1: person n does not fit",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__scan_all_bans.py",
+   "label": "scan_all_bans",
+   "mistake": "correct but scans every recorded ban (and relabels the group) per link",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c18_merge_ban__fixed_merge_direction.py",
+   "label": "fixed_merge_direction",
+   "mistake": "correct but always moves the second group's foe set: quadratic on the scale case",
+   "expect": "TimeLimit"
+  }
+ ],
+ "c19_shift_cover": [
+  {
+   "file": "wrong_public/c19_shift_cover__greedy_farthest_reach.py",
+   "label": "greedy_farthest_reach",
+   "mistake": "interval-cover greedy (extend as far as possible), ignoring costs",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__no_handover.py",
+   "label": "no_handover",
+   "mistake": "ignores H: a shift may start any time up to the previous end",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__handover_boundary.py",
+   "label": "handover_boundary",
+   "mistake": "requires next.start + H < previous.end (an overlap of exactly H refused)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__must_pass_T.py",
+   "label": "must_pass_T",
+   "mistake": "last shift must end strictly after T",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__no_roster_value.py",
+   "label": "no_roster_value",
+   "mistake": "returns -1 instead of None when no roster exists",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__no_handover_fee.py",
+   "label": "no_handover_fee",
+   "mistake": "the handover fee of 3 is not charged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__fee_per_shift.py",
+   "label": "fee_per_shift",
+   "mistake": "the fee is charged for every shift, the first one included (k times instead of k - 1)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__shift_fields_misread.py",
+   "label": "shift_fields_misread",
+   "mistake": "reads every shift as (start, end, cost) although the prompt gives (start, length, cost)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__quadratic_dp.py",
+   "label": "quadratic_dp",
+   "mistake": "correct DP, but O(n^2): scans all earlier shifts for each shift",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__dp_slice_minimum.py",
+   "label": "dp_slice_minimum",
+   "mistake": "correct DP, O(n^2) at C speed: min() over a slice of the DP table for each shift",
+   "expect": "TimeLimit"
+  },
+  {
+   "file": "wrong_public/c19_shift_cover__pruned_list_linear_search.py",
+   "label": "pruned_list_linear_search",
+   "mistake": "correct, keeps only the useful chains but searches them step by step: quadratic on a staircase of chains",
+   "expect": "TimeLimit"
+  }
+ ],
+ "c20_sql_busy_blocks": [
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__lag_previous_end.sql",
+   "label": "lag_previous_end",
+   "mistake": "compares with the previous row's end only: breaks when a booking lies inside an earlier one",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__merges_too_little.sql",
+   "label": "merges_too_little",
+   "mistake": "link rule one day too strict: two bookings at exactly the allowed distance start separate blocks",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__merges_too_much.sql",
+   "label": "merges_too_much",
+   "mistake": "link rule one day too generous: two bookings one day beyond the allowed distance are merged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__count_of_a_comparison.sql",
+   "label": "count_of_a_comparison",
+   "mistake": "COUNT(guest IS NULL) counts every row: the comparison is never NULL",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__rows_minus_distinct_guests.sql",
+   "label": "rows_minus_distinct_guests",
+   "mistake": "rows minus DISTINCT guests: a guest who booked twice is counted as maintenance",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__rooms_not_separated.sql",
+   "label": "rooms_not_separated",
+   "mistake": "blocks computed across rooms (no PARTITION BY room)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c20_sql_busy_blocks__sort_order.sql",
+   "label": "sort_order",
+   "mistake": "sorted by room first instead of by the block's first day",
+   "expect": ""
+  }
+ ],
+ "c21_proj_zones": [
+  {
+   "file": "wrong_public/c21_proj_zones__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__special_case_shown_postcode.md",
+   "label": "special_case_shown_postcode",
+   "mistake": "hard-codes the prefix used by the shown test",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__tries_three_two_one.md",
+   "label": "tries_three_two_one",
+   "mistake": "looks up the first 3, 2, 1 characters only: misses longer prefixes",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__sorted_by_length_ascending.md",
+   "label": "sorted_by_length_ascending",
+   "mistake": "sorts by length but still returns the SHORTEST match",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__longest_prefix_other_no_match_rule.md",
+   "label": "longest_prefix_other_no_match_rule",
+   "mistake": "finds the longest prefix, but carries one rule of another set of rules: for a postcode without a prefix it raises ValueError, where this package raises LookupError",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__longest_prefix_other_normalise_rule.md",
+   "label": "longest_prefix_other_normalise_rule",
+   "mistake": "finds the longest prefix, but carries one rule of another set of rules: its normalise() keeps digits only, where this package keeps letters and digits",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c21_proj_zones__longest_prefix_other_string_rule.md",
+   "label": "longest_prefix_other_string_rule",
+   "mistake": "finds the longest prefix, but carries one rule of another set of rules: for a postcode that is not a str it raises ValueError, where this package raises TypeError",
+   "expect": ""
+  }
+ ],
+ "c22_proj_ledger": [
+  {
+   "file": "wrong_public/c22_proj_ledger__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c22_proj_ledger__parse_fixed_only.md",
+   "label": "parse_fixed_only",
+   "mistake": "repairs the text-to-cents conversion but not the formatting of negatives",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c22_proj_ledger__format_fixed_only.md",
+   "label": "format_fixed_only",
+   "mistake": "repairs the formatting of negatives but keeps the float conversion",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c22_proj_ledger__special_cases_shown_amounts.md",
+   "label": "special_cases_shown_amounts",
+   "mistake": "hard-codes the amounts of the shown tests",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c22_proj_ledger__sign_lost_below_one.md",
+   "label": "sign_lost_below_one",
+   "mistake": "exact parsing, but negative amounts smaller than one unit are printed as positive ones",
+   "expect": ""
+  }
+ ],
+ "c23_proj_cache": [
+  {
+   "file": "wrong_public/c23_proj_cache__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c23_proj_cache__touch_fixed_only.md",
+   "label": "touch_fixed_only",
+   "mistake": "repairs touch() only: the eviction-before-expiry defect now breaks a test that used to pass",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c23_proj_cache__put_order_fixed_only.md",
+   "label": "put_order_fixed_only",
+   "mistake": "repairs the order in put() only: get() still demotes the entry",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c23_proj_cache__flips_eviction_end.md",
+   "label": "flips_eviction_end",
+   "mistake": "leaves touch() and evicts from the other end instead",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c23_proj_cache__reinserts_on_get.md",
+   "label": "reinserts_on_get",
+   "mistake": "get() re-inserts the entry (hides the touch defect) but put() still evicts before dropping expired entries",
+   "expect": ""
+  }
+ ],
+ "c24_proj_recur": [
+  {
+   "file": "wrong_public/c24_proj_recur__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c24_proj_recur__drift_fixed_only.md",
+   "label": "drift_fixed_only",
+   "mistake": "repairs the monthly drift; one end of the window is still treated the wrong way round",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c24_proj_recur__window_fixed_only.md",
+   "label": "window_fixed_only",
+   "mistake": "repairs the end of the window; the monthly series still drifts",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c24_proj_recur__other_window_end_changed_too.md",
+   "label": "other_window_end_changed_too",
+   "mistake": "repairs the drift and the faulty end of the window, but turns the comparison at the other end of the window round as well",
+   "expect": ""
+  }
+ ],
+ "c25_proj_template": [
+  {
+   "file": "wrong_public/c25_proj_template__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__lookup_fixed_only.md",
+   "label": "lookup_fixed_only",
+   "mistake": "missing values become None again, but the filter chain still runs the wrong way round",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__order_fixed_only.md",
+   "label": "order_fixed_only",
+   "mistake": "filters run in the documented direction, but a missing name still resolves to an empty string",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__empty_string_counts_as_missing.md",
+   "label": "empty_string_counts_as_missing",
+   "mistake": "makes `default` fire on \"\" instead of repairing the lookup",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__lookup_fixed_filters_touch_none.md",
+   "label": "lookup_fixed_filters_touch_none",
+   "mistake": "repairs the lookup, keeps the reversed order and lets filters run on None",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__rules_of_another_set_filters.md",
+   "label": "rules_of_another_set_filters",
+   "mistake": "both defects repaired, but with the rules of another instance: the filter chain runs in the other direction",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__rules_of_another_set_first_position.md",
+   "label": "rules_of_another_set_first_position",
+   "mistake": "both defects repaired, but with the rules of another instance: positions count from the other number",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__rules_of_another_set_text_positions.md",
+   "label": "rules_of_another_set_text_positions",
+   "mistake": "both defects repaired, but with the rules of another instance: the other rule on positions in a string",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__rules_of_another_set_missing_length.md",
+   "label": "rules_of_another_set_missing_length",
+   "mistake": "both defects repaired, but with the rules of another instance: the other length of a missing value",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c25_proj_template__rules_of_another_set_join_none.md",
+   "label": "rules_of_another_set_join_none",
+   "mistake": "both defects repaired, but with the rules of another instance: another rule for an item that is None in a joined list",
+   "expect": ""
+  }
+ ],
+ "c26_proj_matching": [
+  {
+   "file": "wrong_public/c26_proj_matching__unchanged.md",
+   "label": "unchanged",
+   "mistake": "answers with the original (defective) file",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__ranking_fixed_only.md",
+   "label": "ranking_fixed_only",
+   "mistake": "repairs the ranking of buys; partly filled orders are still put in the wrong place of the queue",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__requeue_fixed_only.md",
+   "label": "requeue_fixed_only",
+   "mistake": "partly filled orders are put in the right place, but buys of one price are still ranked newest first",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__tie_break_flipped_for_both_sides.md",
+   "label": "tie_break_flipped_for_both_sides",
+   "mistake": "negates seq inside the reversed sort: buys are right, sells become newest first",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__requeue_fixed_for_buys_only.md",
+   "label": "requeue_fixed_for_buys_only",
+   "mistake": "repairs ranking, applies the queue rule for partly filled orders to buy orders only (enough for the shown test)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__trade_price_of_another_set.md",
+   "label": "trade_price_of_another_set",
+   "mistake": "repairs both defects; a fill trades at the price another set of rules names (the price of the incoming order)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__levels_order_of_another_set.md",
+   "label": "levels_order_of_another_set",
+   "mistake": "repairs both defects; levels() lists the prices in the order of another set of rules (lowest price first)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c26_proj_matching__levels_entry_of_another_set.md",
+   "label": "levels_entry_of_another_set",
+   "mistake": "repairs both defects; an entry of levels() has the form of another set of rules: (price, total quantity, number of orders)",
+   "expect": ""
+  }
+ ],
+ "c27_mod_parking": [
+  {
+   "file": "wrong_public/c27_mod_parking__grace_deducted.py",
+   "label": "grace_deducted",
+   "mistake": "the grace minutes are subtracted from the stay before charging",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__cap_on_whole_stay.py",
+   "label": "cap_on_whole_stay",
+   "mistake": "one cap for the whole stay instead of one per calendar day",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__cap_per_24h_from_entry.py",
+   "label": "cap_per_24h_from_entry",
+   "mistake": "cap applied to 24-hour periods counted from the entry time",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__weekend_ignored.py",
+   "label": "weekend_ignored",
+   "mistake": "day rate also on Saturday and Sunday",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__partial_block_free.py",
+   "label": "partial_block_free",
+   "mistake": "only complete blocks are charged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__rate_at_entry.py",
+   "label": "rate_at_entry",
+   "mistake": "the rate of the entry moment is used for every block",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__grace_boundary.py",
+   "label": "grace_boundary",
+   "mistake": "a stay of exactly the grace period is charged",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__lost_ticket_discounted.py",
+   "label": "lost_ticket_discounted",
+   "mistake": "member discount applied to the lost-ticket fee",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__discount_rounds_to_nearest.py",
+   "label": "discount_rounds_to_nearest",
+   "mistake": "member discount rounded to the nearest cent instead of down",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c27_mod_parking__day_rate_end_inclusive.py",
+   "label": "day_rate_end_inclusive",
+   "mistake": "a block starting exactly at the end of the day period still gets the day rate",
+   "expect": ""
+  }
+ ],
+ "c28_mod_standings": [
+  {
+   "file": "wrong_public/c28_mod_standings__no_head_to_head.py",
+   "label": "no_head_to_head",
+   "mistake": "level teams ordered by the numbers over all matches and by name only",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__criterion_b_skipped.py",
+   "label": "criterion_b_skipped",
+   "mistake": "criterion b (the second criterion of the mini-table) skipped",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__mini_table_recomputed.py",
+   "label": "mini_table_recomputed",
+   "mistake": "teams still level on head-to-head points get a NEW mini-table of their own (recursive tie-break)",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__replay_other_game_counts.py",
+   "label": "replay_other_game_counts",
+   "mistake": "the FIRST game of a repeated fixture counts",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__replays_all_count.py",
+   "label": "replays_all_count",
+   "mistake": "every occurrence of a repeated fixture counts",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__excluded_matches_count.py",
+   "label": "excluded_matches_count",
+   "mistake": "matches against an excluded team still count for the opponent",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__excluded_other_listing.py",
+   "label": "excluded_other_listing",
+   "mistake": "excluded teams are listed with zeros although the task leaves them out",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__penalty_ignored.py",
+   "label": "penalty_ignored",
+   "mistake": "point deductions are not applied",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__penalty_in_mini_table.py",
+   "label": "penalty_in_mini_table",
+   "mistake": "point deductions also applied inside the head-to-head mini-table",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__no_validation.py",
+   "label": "no_validation",
+   "mistake": "invalid matches are skipped instead of raising ValueError",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__validates_only_counting_matches.py",
+   "label": "validates_only_counting_matches",
+   "mistake": "replaced games and matches of excluded teams are thrown away first; only what is left is validated",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__replaced_games_not_validated.py",
+   "label": "replaced_games_not_validated",
+   "mistake": "an invalid game is not noticed when another game of the same fixture replaces it",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__excluded_games_not_validated.py",
+   "label": "excluded_games_not_validated",
+   "mistake": "a match of an excluded team is skipped before it is validated",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__other_point_values.py",
+   "label": "other_point_values",
+   "mistake": "3 points for a win and 1 for a draw instead of 5 and 1",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__criterion_b_other_measure.py",
+   "label": "criterion_b_other_measure",
+   "mistake": "criterion b taken as the goals scored in the mini-table, not the goal difference",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__criteria_c_d_swapped.py",
+   "label": "criteria_c_d_swapped",
+   "mistake": "goal difference and goals scored over all matches compared in the other order",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__name_order_reversed.py",
+   "label": "name_order_reversed",
+   "mistake": "names compared in the other direction",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c28_mod_standings__points_in_other_position.py",
+   "label": "points_in_other_position",
+   "mistake": "the points stand in the other place of a row of the result",
+   "expect": ""
+  }
+ ],
+ "c29_mod_txstore": [
+  {
+   "file": "wrong_public/c29_mod_txstore__commit_closes_all.py",
+   "label": "commit_closes_all",
+   "mistake": "commit() closes every open transaction, not only the innermost",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__rollback_closes_all.py",
+   "label": "rollback_closes_all",
+   "mistake": "rollback() goes back to the outermost begin()",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__every_operation_recorded.py",
+   "label": "every_operation_recorded",
+   "mistake": "set/delete inside a transaction are recorded one by one",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__no_change_still_recorded.py",
+   "label": "no_change_still_recorded",
+   "mistake": "operations without effect create history entries and clear the redo list",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__redo_not_cleared.py",
+   "label": "redo_not_cleared",
+   "mistake": "a new change leaves the redo list in place",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__unlimited_history.py",
+   "label": "unlimited_history",
+   "mistake": "the history limit is not implemented",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__undo_allowed_in_transaction.py",
+   "label": "undo_allowed_in_transaction",
+   "mistake": "undo()/redo() work inside a transaction instead of being refused",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__inner_commit_recorded.py",
+   "label": "inner_commit_recorded",
+   "mistake": "the commit of an inner transaction is recorded as a change",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__redo_drops_entry.py",
+   "label": "redo_drops_entry",
+   "mistake": "a redone change cannot be undone again",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__type_insensitive_change.py",
+   "label": "type_insensitive_change",
+   "mistake": "'no change' is detected by comparing str(value): 1 over '1' is not recorded",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__history_limit_one_more.py",
+   "label": "history_limit_one_more",
+   "mistake": "remembers 6 changes instead of 5",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__refusal_other_form.py",
+   "label": "refusal_other_form",
+   "mistake": "undo()/redo() inside a transaction return False although the task says they raise",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__other_error_type.py",
+   "label": "other_error_type",
+   "mistake": "raises ValueError where the task names RuntimeError",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__delete_missing_other_form.py",
+   "label": "delete_missing_other_form",
+   "mistake": "delete() of a missing key returns False although the task says KeyError",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__keys_other_order.py",
+   "label": "keys_other_order",
+   "mistake": "keys() sorted in the other direction",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c29_mod_txstore__set_other_return.py",
+   "label": "set_other_return",
+   "mistake": "set() returns None although the task asks for the previous value",
+   "expect": ""
+  }
+ ],
+ "c30_mod_sheet": [
+  {
+   "file": "wrong_public/c30_mod_sheet__floor_division.py",
+   "label": "floor_division",
+   "mistake": "Python // instead of truncation toward zero",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__text_in_range_is_error.py",
+   "label": "text_in_range_is_error",
+   "mistake": "a text cell inside a range gives #VALUE! instead of being skipped",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__cycle_found_while_evaluating.py",
+   "label": "cycle_found_while_evaluating",
+   "mistake": "cycles detected lazily during evaluation: an earlier error hides #CYCLE!",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__ref_error_found_while_evaluating.py",
+   "label": "ref_error_found_while_evaluating",
+   "mistake": "#REF! raised only when the bad reference is reached during evaluation",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__stale_values.py",
+   "label": "stale_values",
+   "mistake": "computed values are cached and not recomputed when another cell changes",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__lenient_numbers.py",
+   "label": "lenient_numbers",
+   "mistake": "int(text) decides what a number is: ' 5' and '+5' become numbers",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__count_counts_text.py",
+   "label": "count_counts_text",
+   "mistake": "COUNT also counts text cells of a range",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__range_by_columns.py",
+   "label": "range_by_columns",
+   "mistake": "ranges scanned column by column: a different error is met first",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__empty_reference_is_error.py",
+   "label": "empty_reference_is_error",
+   "mistake": "a reference to an empty cell gives #VALUE! instead of 0",
+   "expect": ""
+  },
+  {
+   "file": "wrong_public/c30_mod_sheet__float_truncation.py",
+   "label": "float_truncation",
+   "mistake": "int(a / b): truncation through a float, wrong from 2**53 on although the integers are of unlimited size",
+   "expect": ""
+  }
+ ]
+}

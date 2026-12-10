@@ -1,0 +1,9 @@
+BEGIN
+07:00 AL-646 power dip east feeder
+08:45 AL-193 smoke sensor tripped
+11:00 AL-324 pressure drop line B
+13:15 AL-791 north conveyor stalled
+13:45 AL-437 sprinkler valve leak
+18:20 AL-834 compressor cut out
+19:30 AL-316 forklift battery overheated
+END

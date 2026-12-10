@@ -1,0 +1,22 @@
+{
+ "id": "m02_four_hop",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "stops one hop early",
+   "response": "Working through the facts step by step.\nANSWER: Veibind Skeipeow"
+  },
+  {
+   "mistake": "follows the chain from the namesake Vianu Troupus",
+   "response": "Working through the facts step by step.\nANSWER: Raefyrd Comareey"
+  },
+  {
+   "mistake": "hedges between two candidates",
+   "response": "ANSWER: Klonand Totiane or Veibind Skeipeow"
+  },
+  {
+   "mistake": "explains but never states an answer line",
+   "response": "The chain leads through Veibind Skeipeow, but the facts do not let me finish it."
+  }
+ ]
+}

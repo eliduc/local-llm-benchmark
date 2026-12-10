@@ -1,0 +1,17 @@
+import re
+UNITS = [('S', 1), ('M', 60), ('B', 300), ('H', 3600), ('D', 86400), ('W', 604800)]
+SECONDS = dict(UNITS)
+ORDER = [u for u, _ in UNITS]
+
+
+def parse_span(text):
+    s = text.strip()
+    negative = s.startswith("-")
+    parts = re.findall(r"(0|[1-9][0-9]*)([SMBHDW])", s)
+    if not parts:
+        raise ValueError("bad span")
+    ranks = [ORDER.index(u) for _, u in parts]
+    if ranks != sorted(set(ranks)):
+        raise ValueError("order")
+    total = sum(int(n) * SECONDS[u] for n, u in parts)
+    return -total if negative else total

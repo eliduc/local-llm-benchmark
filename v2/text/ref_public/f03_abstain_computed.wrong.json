@@ -1,0 +1,46 @@
+{
+ "id": "f03_abstain_computed",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "abstains on a division the text supports",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "adds instead of subtracting",
+   "response": "{\n \"q1\": 17,\n \"q2\": 1268,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "adds only two of the three months",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1001,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "names the best of the two known March figures although the third is missing",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"Dediasholm\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "names the runner-up",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Dediasholm\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "reports a two-month sum as the quarter total although March is missing",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": 1140,\n \"q7\": 1660,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "abstains although the March figure can be worked out exactly",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": \"NOT_IN_TEXT\",\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "adds the two known headcounts although the third is missing",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1660,\n \"q8\": 60\n}"
+  },
+  {
+   "mistake": "uses the February figure for the derived March value",
+   "response": "{\n \"q1\": 17,\n \"q2\": 150,\n \"q3\": 1812,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"Drovisford\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": 1600,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "abstains on everything",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": \"NOT_IN_TEXT\",\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": \"NOT_IN_TEXT\",\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  }
+ ]
+}

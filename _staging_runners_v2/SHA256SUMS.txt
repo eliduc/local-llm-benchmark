@@ -1,0 +1,25 @@
+# sha256 of the 21 files of the runner set as they are in this folder since 2026-12-09 (one of them was changed that day after the fourth copy to the GPU machine: vendor_cards.json, whose head comment now states the strict rule for what is entered - its entries are the same as in the file that was copied). bench/selftest_runner_deploy.py compares the copies in the benchmark directory with this list. This list makes no statement about tests: which selftests were run against these files, and when, is written in DEPLOY.md, section 0.
+# The list that was copied to the GPU machine last is the one its receipt DEPLOYED_gpu_host.json records (entry list_copied); it is kept next to this file as SHA256SUMS_deployed_gpu_host_<day>.txt, like the lists of the copies before it.
+# 2026-12-09, after the copy that receipt records: repro_meta.ps1 - COMMENTS ONLY were reworded (what a vendor-card value is: the strict rule of METHODOLOGY.md 2.13 instead of 'published on the model card'); no line of code changed, the file version is still 9. The GPU machine holds the file as it was until the set is copied there again.
+# 2026-12-09 and 2026-12-10: bench_v2.ps1, repro_meta.ps1 and bench_lcpp_wtf.ps1 - COMMENTS ONLY were reworded; no line of code changed, and the file version of repro_meta.ps1 is the same. The GPU machine holds the three files as they were until the set is copied there again.
+217cff1f5a1f8415bd5fa3780f8df50ec674310effa1bb8358ebb87ad15852ed  bench_lcpp_suite.ps1
+0c019328ad41d53c8d64b07152ce8b1d24559aab42d2844c1c9b3f1569c54a29  bench_lcpp_wtf.ps1
+7daae35d378192cad5ca045eda77d0e45e97cd70bbeba101cb4be3934222a181  bench_lock.ps1
+f4efab52fc8470d7d680b6a5de6d5ba901a36d3801f927d9eac65188c293f7f7  bench_new_model.ps1
+0df4601f498e2170a4b0f14d81b8c4f539f79148d8673c531cd8cc1f32cbd96d  bench_new_reason.ps1
+1ce75fb67fd3fb4857ee9bd808e5ffac6b61cb07f4f7e2e93398ba3a5c0b3df9  bench_new_text.ps1
+0ae15f4e03315248fd17aafa0e55ab01c2d44c935451b0663cf9b5a20e94768e  bench_speed.ps1
+b776d20f20790bab3cabd593da37425518ed619dea38c1a59af8a23bc061160a  bench_v2.ps1
+c20c1193acd3a4c6f9a9d07830d4ef1d58524d5d6ef5519c9429b52e37dbbb27  bench_wtf.ps1
+5ad25839da03d98f55b7a3da4e9e4c1c973baafa35563b5440d0de59a680dc41  device_overrides.json
+2799d2248d90f06d2e105ed58fbb770b734ee9b50182b92ff3ba51cd1e02213e  driver_drain.ps1
+ccaea93b8145013baf1673d05427a9febc39624ef17730f12caf5cf788c6b179  repro_meta.ps1
+c7c85643672e5a7be2f0e65420b11f3c24cb316cc6febd6d948bb0988a09c542  retrunc_coding.ps1
+fa683e229283a34fba4f9259e4c677ad692ab9155c26abd4d518711503406bc6  retrunc_lcpp.ps1
+dc79434bf8cf55c7afe7f2a2c64ba2ce77708bc9956da609bfd066885cc91622  retrunc_lcpp_coding.ps1
+71437bbf7087f180d860e1f36fc80a16cbd93abc995c367a7bad81da8473deb4  retrunc_minicpm.ps1
+2e4b451910b9f9e18cc49469b9e16d3482764861ab4388cd4eeb4ec2de32acab  runbench_retrunc.ps1
+3ebae7746ea41c536e1842fd2cbfe88fabcb7766a5de78d6a73295f1b80cb136  selftest_aux_runners.ps1
+eba36ceeb8508f5d7afd7f9d2d059d82db1158c6d7b1b907289962196aa6b8df  selftest_runners.ps1
+88f3815dc97bf45bf1eca6ed9a0b05dab13d36bcde3cbd71c55abb295b41b03d  tools/make_reason.py
+d145d8b4a473950f68e57d6ac8f5398950f66bb58a381ade7c2c3a63d962a7d7  vendor_cards.json

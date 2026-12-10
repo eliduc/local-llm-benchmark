@@ -1,0 +1,42 @@
+{
+ "id": "f02_abstain_tempting",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "answers for the annex with the depot's opening year",
+   "response": "{\n \"q1\": 1993,\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "gives the headcount of the other year",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": 55,\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "abstains on a headcount the text states",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": \"NOT_IN_TEXT\",\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "gives another depot's floor area",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": 2250,\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "reports the planned capacity as the current stock",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": 8300,\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "gives the depot's opening year for the annex",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 1988,\n \"q7\": 6950,\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "abstains on a stock figure the text states",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": \"NOT_IN_TEXT\",\n \"q8\": 2250\n}"
+  },
+  {
+   "mistake": "abstains on a two-step question the text answers",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": 175,\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": 2027,\n \"q7\": 6950,\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  },
+  {
+   "mistake": "abstains on everything",
+   "response": "{\n \"q1\": \"NOT_IN_TEXT\",\n \"q2\": \"NOT_IN_TEXT\",\n \"q3\": \"NOT_IN_TEXT\",\n \"q4\": \"NOT_IN_TEXT\",\n \"q5\": \"NOT_IN_TEXT\",\n \"q6\": \"NOT_IN_TEXT\",\n \"q7\": \"NOT_IN_TEXT\",\n \"q8\": \"NOT_IN_TEXT\"\n}"
+  }
+ ]
+}

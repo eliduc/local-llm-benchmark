@@ -1,0 +1,22 @@
+{
+ "id": "t03_shipment_rollup",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "counts returned and lost shipments too",
+   "response": "[\n {\n  \"warehouse\": \"Gregiton\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 5520,\n  \"top_carrier\": \"Trubaketh Logistics\"\n },\n {\n  \"warehouse\": \"Pakarastby\",\n  \"best_month\": \"2031-05\",\n  \"best_month_kg\": 7460,\n  \"top_carrier\": \"Borar Labs\"\n },\n {\n  \"warehouse\": \"Zekorhaven\",\n  \"best_month\": \"2031-06\",\n  \"best_month_kg\": 7360,\n  \"top_carrier\": \"Viniam Works\"\n }\n]"
+  },
+  {
+   "mistake": "adds the weight numbers without converting tonnes and grams",
+   "response": "[\n {\n  \"warehouse\": \"Gregiton\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 522.27,\n  \"top_carrier\": \"Sumos Holdings\"\n },\n {\n  \"warehouse\": \"Pakarastby\",\n  \"best_month\": \"2031-05\",\n  \"best_month_kg\": 2040760.71,\n  \"top_carrier\": \"Trubaketh Logistics\"\n },\n {\n  \"warehouse\": \"Zekorhaven\",\n  \"best_month\": \"2031-06\",\n  \"best_month_kg\": 1964570.83,\n  \"top_carrier\": \"Sumos Holdings\"\n }\n]"
+  },
+  {
+   "mistake": "picks the carrier with the most shipments instead of the most weight",
+   "response": "[\n {\n  \"warehouse\": \"Gregiton\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 2790,\n  \"top_carrier\": \"Viniam Works\"\n },\n {\n  \"warehouse\": \"Pakarastby\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 4200,\n  \"top_carrier\": \"Trubaketh Logistics\"\n },\n {\n  \"warehouse\": \"Zekorhaven\",\n  \"best_month\": \"2031-06\",\n  \"best_month_kg\": 7360,\n  \"top_carrier\": \"Viniam Works\"\n }\n]"
+  },
+  {
+   "mistake": "reports the warehouse's total over all months as the best month's weight",
+   "response": "[\n {\n  \"warehouse\": \"Gregiton\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 5280,\n  \"top_carrier\": \"Viniam Works\"\n },\n {\n  \"warehouse\": \"Pakarastby\",\n  \"best_month\": \"2031-04\",\n  \"best_month_kg\": 9320,\n  \"top_carrier\": \"Sumos Holdings\"\n },\n {\n  \"warehouse\": \"Zekorhaven\",\n  \"best_month\": \"2031-06\",\n  \"best_month_kg\": 13070,\n  \"top_carrier\": \"Viniam Works\"\n }\n]"
+  }
+ ]
+}

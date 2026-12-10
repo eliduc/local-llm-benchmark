@@ -1,0 +1,56 @@
+[
+ {
+  "id": "E-1803",
+  "name": "Rahan Drougirk",
+  "department": "Planning",
+  "start_date": "2031-01-09",
+  "fte": 0.9,
+  "desk": "D-242",
+  "manager_id": "E-9849"
+ },
+ {
+  "id": "E-5274",
+  "name": "Kokeix Sliajast",
+  "department": "Planning",
+  "start_date": "2031-06-03",
+  "fte": 0.5,
+  "desk": "D-182",
+  "manager_id": "E-9849"
+ },
+ {
+  "id": "E-5738",
+  "name": "Blebund Wojebir",
+  "department": "Finance",
+  "start_date": "2031-04-25",
+  "fte": 0.9,
+  "desk": "D-237",
+  "manager_id": "E-5274"
+ },
+ {
+  "id": "E-5781",
+  "name": "Beisu Sourovow",
+  "department": "Quality",
+  "start_date": "2031-01-25",
+  "fte": 0.8,
+  "desk": null,
+  "manager_id": "E-5274"
+ },
+ {
+  "id": "E-7608",
+  "name": "Skycas Namundane",
+  "department": "Planning",
+  "start_date": "2031-09-23",
+  "fte": 0.4,
+  "desk": "D-323",
+  "manager_id": "E-9849"
+ },
+ {
+  "id": "E-9849",
+  "name": "Tradal Thyzuvel",
+  "department": "Finance",
+  "start_date": "2031-08-25",
+  "fte": 1.0,
+  "desk": null,
+  "manager_id": null
+ }
+]

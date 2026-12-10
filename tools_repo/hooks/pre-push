@@ -1,0 +1,61 @@
+#!/bin/sh
+# pre-push hook of this repository.
+#
+# Git calls it before anything is sent, with the name of the remote as the first argument and, on
+# standard input, one line for every branch that is pushed:
+#     <local ref> <local commit id> <remote ref> <remote commit id>
+# repo_guard.py --pre-push reads those lines. For every branch it checks the whole tree at its end
+# and every file that a commit new to the remote adds or changes - its content and its name, also
+# when the content is an old one under a new name, and also when a later commit of the same push
+# took the file out again - with every check that the hook pre-commit makes on staged files: the
+# never-list, the content rules and the ignore test. The ignore test asks each new commit for its
+# own .gitignore: a file that a commit brings must have a line there, and a commit with no
+# .gitignore or with one of the wrong build is a finding. It checks the author, the committer, the
+# dates and the message of each new commit as well (and of each annotated tag, also of a tag that
+# another tag names), and the name of the branch or tag.
+# A file that came in through a line of a .gitignore of the right build and went out again with
+# its line is let through, and named in a line that begins with "note:". Read those lines.
+# "git push --dry-run" runs this hook and sends nothing.
+# This hook is the only check for a commit that never met pre-commit: one made with --no-verify
+# or on a machine without the hooks, and one that came in by cherry-pick, by rebase or by a
+# fast-forward merge (for those git does not call pre-commit, or not every time).
+#
+# This file is the committed copy; "python -B tools_repo/install_hooks.py" copies it into the hooks
+# folder of the git directory. "git push --no-verify" skips it: do not use that option here.
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+gitdir="$(git rev-parse --absolute-git-dir)" || exit 1
+# the git directory that all worktrees of the repository share (in the main working folder: $gitdir)
+common="$(git rev-parse --git-common-dir)" || exit 1
+case "$common" in
+  /*|[A-Za-z]:*) ;;
+  *) common="$root/$common" ;;
+esac
+if command -v python >/dev/null 2>&1; then PY=python
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+elif command -v py >/dev/null 2>&1; then PY=py
+else
+  echo "pre-push: no python found - repo_guard.py could not run, the push is refused" >&2
+  exit 1
+fi
+if [ ! -f "$root/repo_guard.py" ]; then
+  echo "pre-push: repo_guard.py is not in $root - the push is refused" >&2
+  exit 1
+fi
+PYTHONIOENCODING=utf-8
+export PYTHONIOENCODING
+TZ=UTC
+export TZ
+flags=""
+if [ -f "$root/v2/seed_live.txt" ] || [ -f "$gitdir/repo_guard_private.txt" ] \
+   || [ -f "$common/repo_guard_private.txt" ] || [ -f "$common/repo_guard_retired_seeds.txt" ]; then
+  # the workstation that holds the live seed and the private word list: both must be there and readable
+  flags="--require-seed --require-private"
+fi
+"$PY" -B "$root/repo_guard.py" --pre-push --remote "$1" $flags
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pre-push: repo_guard.py ended with exit code $rc - the push is refused" >&2
+  exit 1
+fi
+exit 0

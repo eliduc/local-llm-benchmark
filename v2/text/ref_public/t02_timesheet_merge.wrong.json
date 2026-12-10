@@ -1,0 +1,22 @@
+{
+ "id": "t02_timesheet_merge",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "counts a shift twice when both sources have it",
+   "response": "[\n {\n  \"id\": \"E-1390\",\n  \"name\": \"Vuma Sabyxwick\",\n  \"days\": 4,\n  \"minutes\": 2455\n },\n {\n  \"id\": \"E-1395\",\n  \"name\": \"Konyvia Brawiwick\",\n  \"days\": 4,\n  \"minutes\": 1460\n },\n {\n  \"id\": \"E-6725\",\n  \"name\": \"Peniast Hywourane\",\n  \"days\": 3,\n  \"minutes\": 2055\n },\n {\n  \"id\": \"E-7979\",\n  \"name\": \"Rourust Thazoey\",\n  \"days\": 5,\n  \"minutes\": 2915\n },\n {\n  \"id\": \"E-9330\",\n  \"name\": \"Quynys Quuleisey\",\n  \"days\": 3,\n  \"minutes\": 1775\n }\n]"
+  },
+  {
+   "mistake": "counts the cancelled (void) entries",
+   "response": "[\n {\n  \"id\": \"E-1390\",\n  \"name\": \"Vuma Sabyxwick\",\n  \"days\": 4,\n  \"minutes\": 1610\n },\n {\n  \"id\": \"E-1395\",\n  \"name\": \"Konyvia Brawiwick\",\n  \"days\": 5,\n  \"minutes\": 1955\n },\n {\n  \"id\": \"E-6725\",\n  \"name\": \"Peniast Hywourane\",\n  \"days\": 3,\n  \"minutes\": 1535\n },\n {\n  \"id\": \"E-7979\",\n  \"name\": \"Rourust Thazoey\",\n  \"days\": 5,\n  \"minutes\": 2105\n },\n {\n  \"id\": \"E-9330\",\n  \"name\": \"Quynys Quuleisey\",\n  \"days\": 4,\n  \"minutes\": 1810\n }\n]"
+  },
+  {
+   "mistake": "keeps the paper figure when both sources have the shift",
+   "response": "[\n {\n  \"id\": \"E-1390\",\n  \"name\": \"Vuma Sabyxwick\",\n  \"days\": 4,\n  \"minutes\": 1535\n },\n {\n  \"id\": \"E-1395\",\n  \"name\": \"Konyvia Brawiwick\",\n  \"days\": 4,\n  \"minutes\": 1460\n },\n {\n  \"id\": \"E-6725\",\n  \"name\": \"Peniast Hywourane\",\n  \"days\": 3,\n  \"minutes\": 1580\n },\n {\n  \"id\": \"E-7979\",\n  \"name\": \"Rourust Thazoey\",\n  \"days\": 5,\n  \"minutes\": 2135\n },\n {\n  \"id\": \"E-9330\",\n  \"name\": \"Quynys Quuleisey\",\n  \"days\": 3,\n  \"minutes\": 1260\n }\n]"
+  },
+  {
+   "mistake": "reads 7h30 as 7.30 hours",
+   "response": "[\n {\n  \"id\": \"E-1390\",\n  \"name\": \"Vuma Sabyxwick\",\n  \"days\": 4,\n  \"minutes\": 1529\n },\n {\n  \"id\": \"E-1395\",\n  \"name\": \"Konyvia Brawiwick\",\n  \"days\": 4,\n  \"minutes\": 1458\n },\n {\n  \"id\": \"E-6725\",\n  \"name\": \"Peniast Hywourane\",\n  \"days\": 3,\n  \"minutes\": 1535\n },\n {\n  \"id\": \"E-7979\",\n  \"name\": \"Rourust Thazoey\",\n  \"days\": 5,\n  \"minutes\": 2097\n },\n {\n  \"id\": \"E-9330\",\n  \"name\": \"Quynys Quuleisey\",\n  \"days\": 3,\n  \"minutes\": 1270\n }\n]"
+  }
+ ]
+}

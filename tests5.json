@@ -1,0 +1,50 @@
+{
+  "_comment": "Round 5 - hardest suite, run with no token/time limit (num_predict=-1).",
+  "tests": [
+    {
+      "id": "t26_sudoku",
+      "title": "Sudoku solver (backtracking + constraints)",
+      "category": "hardest",
+      "lang": "python",
+      "prompt": "Implement `solve_sudoku(board: list[list[int]]) -> list[list[int]]`. `board` is a 9x9 grid of ints where 0 marks an empty cell. Return the fully solved 9x9 grid (each row, column, and 3x3 box containing 1..9 exactly once), consistent with the given clues. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "def _valid(g):\n    rng=list(range(1,10))\n    if len(g)!=9 or any(len(r)!=9 for r in g): return False\n    for i in range(9):\n        if sorted(g[i])!=rng: return False\n        if sorted(g[j][i] for j in range(9))!=rng: return False\n    for bi in range(3):\n        for bj in range(3):\n            box=[g[bi*3+x][bj*3+y] for x in range(3) for y in range(3)]\n            if sorted(box)!=rng: return False\n    return True\nimport copy\npuzzle=[[5,3,0,0,7,0,0,0,0],[6,0,0,1,9,5,0,0,0],[0,9,8,0,0,0,0,6,0],[8,0,0,0,6,0,0,0,3],[4,0,0,8,0,3,0,0,1],[7,0,0,0,2,0,0,0,6],[0,6,0,0,0,0,2,8,0],[0,0,0,4,1,9,0,0,5],[0,0,0,0,8,0,0,7,9]]\nsol=solve_sudoku(copy.deepcopy(puzzle))\nassert _valid(sol), 'invalid solution'\nfor i in range(9):\n    for j in range(9):\n        if puzzle[i][j]!=0:\n            assert sol[i][j]==puzzle[i][j], 'changed a given'"
+    },
+    {
+      "id": "t27_skyline",
+      "title": "The skyline problem (sweep line / heap)",
+      "category": "hardest",
+      "lang": "python",
+      "prompt": "Implement `get_skyline(buildings: list[list[int]]) -> list[list[int]]`. Each building is [left, right, height]. Return the skyline as a list of [x, height] key points from left to right, where each key point is the left endpoint of a horizontal segment, merged so there are no redundant points; the last point has height 0. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert get_skyline([[2,9,10],[3,7,15],[5,12,12],[15,20,10],[19,24,8]])==[[2,10],[3,15],[7,12],[12,0],[15,10],[20,8],[24,0]]\nassert get_skyline([[0,2,3],[2,5,3]])==[[0,3],[5,0]]\nassert get_skyline([])==[]\nassert get_skyline([[1,2,1]])==[[1,1],[2,0]]"
+    },
+    {
+      "id": "t28_text_justify",
+      "title": "Full text justification (exact spacing)",
+      "category": "hardest",
+      "lang": "python",
+      "prompt": "Implement `full_justify(words: list[str], maxWidth: int) -> list[str]`. Pack words greedily; each line is exactly maxWidth chars. Distribute extra spaces between words as evenly as possible, with the LEFT gaps getting more when it doesn't divide evenly. A line with a single word is left-justified (padded on the right). The LAST line is left-justified with single spaces between words and padded on the right. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert full_justify(['This','is','an','example','of','text','justification.'],16)==['This    is    an','example  of text','justification.  ']\nassert full_justify(['What','must','be','acknowledgment','shall','be'],16)==['What   must   be','acknowledgment  ','shall be        ']\nassert full_justify(['hello'],5)==['hello']\nassert full_justify(['hi'],5)==['hi   ']"
+    },
+    {
+      "id": "t29_max_flow",
+      "title": "Maximum flow (Edmonds-Karp)",
+      "category": "hardest",
+      "lang": "python",
+      "prompt": "Implement `max_flow(n: int, edges: list, s: int, t: int) -> int` computing the maximum flow from `s` to `t` in a directed graph with `n` nodes. `edges` is a list of [u, v, cap] directed edges with capacity cap >= 0 (there may be multiple edges between the same pair). Return the maximum flow value. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert max_flow(2,[[0,1,5]],0,1)==5\nassert max_flow(4,[[0,1,3],[0,2,2],[1,2,1],[1,3,2],[2,3,3]],0,3)==5\nassert max_flow(6,[[0,1,16],[0,2,13],[1,2,10],[2,1,4],[1,3,12],[3,2,9],[2,4,14],[4,3,7],[3,5,20],[4,5,4]],0,5)==23\nassert max_flow(3,[[0,1,4]],0,2)==0\n# \"there may be multiple edges between the same pair\" - the prompt says so, so it is tested:\n# parallel edges add up. The third network is the 23-flow network above with every edge split\n# into two parallel halves (same maximum flow) plus a zero-capacity twin (cap >= 0 is allowed).\nassert max_flow(2,[[0,1,3],[0,1,4]],0,1)==7\nassert max_flow(4,[[0,1,5],[0,1,5],[0,2,2],[1,2,4],[1,2,4],[2,1,3],[1,3,3],[1,3,3],[2,3,6],[2,3,2]],0,3)==12\nassert max_flow(6,[[0,1,10],[0,1,6],[0,2,13],[1,2,4],[1,2,6],[2,1,4],[1,3,12],[1,3,0],[3,2,5],[3,2,4],[2,4,7],[2,4,7],[4,3,7],[3,5,11],[3,5,9],[4,5,2],[4,5,2]],0,5)==23"
+    },
+    {
+      "id": "t30_word_break2",
+      "title": "Word break II (all segmentations)",
+      "category": "hardest",
+      "lang": "python",
+      "prompt": "Implement `word_break(s: str, words: list[str]) -> list[str]` returning ALL sentences that can be formed by segmenting `s` into a space-separated sequence of dictionary words (each word reusable). Return the sentences in any order. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert sorted(word_break('catsanddog',['cat','cats','and','sand','dog']))==sorted(['cats and dog','cat sand dog'])\nassert sorted(word_break('pineapplepenapple',['apple','pen','applepen','pine','pineapple']))==sorted(['pine apple pen apple','pineapple pen apple','pine applepen apple'])\nassert word_break('catsandog',['cats','dog','sand','and','cat'])==[]\nassert sorted(word_break('a',['a']))==['a']"
+    }
+  ]
+}

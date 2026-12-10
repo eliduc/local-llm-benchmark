@@ -1,0 +1,26 @@
+{
+ "id": "l03_amended_total_60k",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "adds the original figure and ignores the amendment",
+   "response": "ANSWER: 8720"
+  },
+  {
+   "mistake": "counts both the original and the amended figure",
+   "response": "ANSWER: 10380"
+  },
+  {
+   "mistake": "misses the fifth picking",
+   "response": "ANSWER: 7710"
+  },
+  {
+   "mistake": "adds a picking of the look-alike block B-94",
+   "response": "ANSWER: 11200"
+  },
+  {
+   "mistake": "uses the look-alike block's amendment",
+   "response": "ANSWER: 7640"
+  }
+ ]
+}

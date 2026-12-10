@@ -1,0 +1,122 @@
+{
+ "tests": [
+  {
+   "id": "t01",
+   "title": "Арифметика с этапами",
+   "difficulty": 1,
+   "verify_type": "numeric",
+   "expected": 96,
+   "prompt": "A tank starts with 11 liters. Water flows IN at 20 liters/min for 6 minutes, then flows OUT at 7 liters/min for 5 minutes. How many liters are in the tank at the end? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t02",
+   "title": "Система уравнений",
+   "difficulty": 2,
+   "verify_type": "numeric",
+   "expected": 7,
+   "answer_var": "x",
+   "prompt": "Solve the system for x:  2x + 5y = 39 ;  4x + 3y = 43 . Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t03",
+   "title": "Включение-исключение (3 множества)",
+   "difficulty": 3,
+   "verify_type": "numeric",
+   "expected": 659,
+   "prompt": "How many integers from 1 to 1213 inclusive are divisible by at least one of 3, 5, or 7? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t04",
+   "title": "Последние 3 цифры степени",
+   "difficulty": 4,
+   "verify_type": "numeric",
+   "expected": 961,
+   "prompt": "What are the last three digits of 27^176 ? (Give the value of 27^176 mod 1000, as a number 0-999.) Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t05",
+   "title": "Условная вероятность (Байес)",
+   "difficulty": 5,
+   "verify_type": "fraction",
+   "expected": [
+    9,
+    19
+   ],
+   "lowest_terms": true,
+   "prompt": "Box 1 has 3 red and 3 blue balls. Box 2 has 5 red and 4 blue balls. You pick one box uniformly at random, then draw one ball. Given that the drawn ball is red, what is the probability it came from Box 1? Give a reduced fraction a/b. Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t06",
+   "title": "Китайская теорема об остатках",
+   "difficulty": 6,
+   "verify_type": "numeric",
+   "expected": 411,
+   "prompt": "Find the smallest POSITIVE integer n such that n leaves remainder 4 when divided by 11, remainder 1 when divided by 5, and remainder 8 when divided by 13. Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t07",
+   "title": "Подсчёт с ограничениями",
+   "difficulty": 7,
+   "verify_type": "numeric",
+   "expected": 354,
+   "prompt": "How many 4-digit numbers (from 1000 to 9999) have four distinct digits AND are divisible by 13? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t08",
+   "title": "Логическая сетка 4x3",
+   "difficulty": 8,
+   "verify_type": "label",
+   "labels": [
+    "nurse",
+    "pilot",
+    "chef",
+    "actor"
+   ],
+   "expected_label": "chef",
+   "subject": "Ada",
+   "other_subjects": [
+    "Ben",
+    "Coe",
+    "Dia"
+   ],
+   "prompt": "Four people (Ada, Ben, Coe, Dia) each have a different job (nurse, pilot, chef, actor) and a different drink (cola, juice, water, tea).\nClues:\n- Dia is not the nurse.\n- Ben is not the chef.\n- The nurse drinks cola.\n- The chef drinks juice.\n- Ada does not drink cola.\n- Ben is not the nurse.\n- Dia is not the chef.\n- Ben is not the pilot.\n- Ben does not drink tea.\nWhat is Ada's job? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t09",
+   "title": "Рыцари и лжецы (5, вложенные)",
+   "difficulty": 9,
+   "verify_type": "label",
+   "labels": [
+    "knight",
+    "knave"
+   ],
+   "expected_label": "knight",
+   "subject": "Fi",
+   "other_subjects": [
+    "Ari",
+    "Cy",
+    "El",
+    "Bo"
+   ],
+   "prompt": "On an island each person is a knight (always tells the truth) or a knave (always lies). Five islanders state:\n- Ari says: 'Cy is a knave.'\n- Cy says: 'Fi and Bo are the same type.'\n- Fi says: 'Ari is a knight.'\n- El says: 'Ari is a knight.'\n- Bo says: 'Ari is a knave.'\nWhat is Fi? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  },
+  {
+   "id": "t10",
+   "title": "Зебра-головоломка 4x4",
+   "difficulty": 10,
+   "verify_type": "word",
+   "expected": [
+    "brit",
+    "british",
+    "briton"
+   ],
+   "subject": "dog",
+   "other_subjects": [
+    "cat",
+    "bird",
+    "fish"
+   ],
+   "prompt": "Four houses in a row (numbered 1-4 left to right). Each has a distinct color (red, green, blue, white), nationality (Dane, Brit, Swede, Finn), pet (cat, dog, bird, fish), and drink (tea, milk, coffee, water).\nClues:\n- The bird is kept in the blue house.\n- The red and the white are next to each other.\n- The Brit lives in the red house.\n- The Brit drinks water.\n- The white house is in house 2.\n- The blue house is in house 4.\n- The Swede is immediately left of the Brit.\n- The Swede and the Finn are next to each other.\n- The tea is drunk in the white house.\n- The coffee is drunk in the blue house.\n- The cat is in house 1.\n- The fish is kept in the white house.\nWhich nationality keeps the dog? Reason step by step, then end with a separate final line exactly: 'Final answer: <X>'."
+  }
+ ]
+}

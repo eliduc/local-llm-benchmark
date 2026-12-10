@@ -1,0 +1,5 @@
+Defective function: chargeable_bundles (module quantity_rules)
+Mistake: an exact multiple of the unit size is charged one unit too many
+The rule is documented in module: bundle_policy
+Reported request: quote_dropoff('B-193', 80, '2029-10-19', 'BC-6845') -> 9788, documented rules give 7830
+Hidden cases: 441, of which 84 give a different result with the defect (functions: chargeable_bundles, dropoff_base, hire_sheet_line_price, hire_sheet_total, quote_dropoff, quote_onhire)

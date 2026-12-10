@@ -1,0 +1,36 @@
+# Third-party packages of the benchmark, for the machine that grades and builds the reports
+# (CPython 3.14 on Windows).
+#
+#   python -m pip install -r requirements.txt
+#
+# The code uses the Python standard library only (json, re, subprocess, sqlite3, tempfile,
+# fractions, heapq, xml, ...), with one required and one optional exception.
+#
+# REQUIRED to build the page and the PDF reports: reportlab. Two scripts that run import it:
+# build_combined.py (it writes the page and the combined PDF report in one run and imports
+# reportlab at its top, so the page is not built without it either) and build_report.py (the
+# older PDF of the coding suite). Three retired scripts - build_pdf_text.py,
+# build_pdf_reason.py, make_pdf.py - still name it below the line where they stop; they never
+# reach that import. Grading and the tables (master_table.py) need no third-party package, and
+# neither does any check of run_public_checks.py.
+
+reportlab==4.4.10
+
+# NOT installed by the command above: PyMuPDF (the module name is "fitz"), or pypdf in its place.
+# Two places import them:
+#   - pdf_text() of selftest_aggregate.py imports PyMuPDF to read back the text of the PDF
+#     reports that this selftest has built from its fixtures. Without the package those text
+#     checks print "SKIP  PyMuPDF (fitz) is not installed" and the selftest goes on.
+#   - publish_gate.py, the gate that publish.ps1 runs on every file before it is copied, reads
+#     the text of the PDF report with PyMuPDF or, when that is not installed, with pypdf. When
+#     neither can be imported the gate stops and nothing is published.
+# So a publication needs one of the two; grading, building and the checks of
+# run_public_checks.py need neither. The grading workstation has PyMuPDF 1.27.1. To install it:
+#
+#   python -m pip install PyMuPDF
+#
+# The GPU machine, which only generates answers, needs none of the packages named here: its
+# runners are PowerShell scripts, and the Python programs it runs use the standard library.
+#
+# Interpreter of record: CPython 3.14 (Windows). Grading was validated on 3.14; earlier 3.10+
+# should work but is not pinned or tested here.

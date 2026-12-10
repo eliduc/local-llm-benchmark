@@ -1,0 +1,22 @@
+{
+ "id": "t01_region_totals",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "sorts the regions alphabetically instead of by revenue",
+   "response": "[\n {\n  \"region\": \"Glifiby\",\n  \"units\": 56,\n  \"revenue\": 735.5\n },\n {\n  \"region\": \"Hotolstead\",\n  \"units\": 123,\n  \"revenue\": 4869.0\n },\n {\n  \"region\": \"Souzesixwick\",\n  \"units\": 58,\n  \"revenue\": 887.0\n }\n]"
+  },
+  {
+   "mistake": "sorts by revenue from lowest to highest",
+   "response": "[\n {\n  \"region\": \"Glifiby\",\n  \"units\": 56,\n  \"revenue\": 735.5\n },\n {\n  \"region\": \"Souzesixwick\",\n  \"units\": 58,\n  \"revenue\": 887.0\n },\n {\n  \"region\": \"Hotolstead\",\n  \"units\": 123,\n  \"revenue\": 4869.0\n }\n]"
+  },
+  {
+   "mistake": "adds up unit prices without multiplying by units",
+   "response": "[\n {\n  \"region\": \"Hotolstead\",\n  \"units\": 123,\n  \"revenue\": 235.5\n },\n {\n  \"region\": \"Souzesixwick\",\n  \"units\": 58,\n  \"revenue\": 76.75\n },\n {\n  \"region\": \"Glifiby\",\n  \"units\": 56,\n  \"revenue\": 34.75\n }\n]"
+  },
+  {
+   "mistake": "loses the last row of the table",
+   "response": "[\n {\n  \"region\": \"Hotolstead\",\n  \"units\": 99,\n  \"revenue\": 3993.0\n },\n {\n  \"region\": \"Souzesixwick\",\n  \"units\": 58,\n  \"revenue\": 887.0\n },\n {\n  \"region\": \"Glifiby\",\n  \"units\": 56,\n  \"revenue\": 735.5\n }\n]"
+  }
+ ]
+}

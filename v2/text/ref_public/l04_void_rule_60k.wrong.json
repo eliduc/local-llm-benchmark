@@ -1,0 +1,26 @@
+{
+ "id": "l04_void_rule_60k",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "ignores the standing instruction and counts every reading",
+   "response": "{\n \"sum\": 3584,\n \"max_entry\": 171\n}"
+  },
+  {
+   "mistake": "right sum, but names the voided highest reading",
+   "response": "{\n \"sum\": 2481,\n \"max_entry\": 171\n}"
+  },
+  {
+   "mistake": "applies the outage of the look-alike gauge V-78",
+   "response": "{\n \"sum\": 3169,\n \"max_entry\": 171\n}"
+  },
+  {
+   "mistake": "misses the last reading",
+   "response": "{\n \"sum\": 2238,\n \"max_entry\": 397\n}"
+  },
+  {
+   "mistake": "gives the reading value instead of the entry number",
+   "response": "{\n \"sum\": 2481,\n \"max_entry\": 662\n}"
+  }
+ ]
+}

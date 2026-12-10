@@ -1,0 +1,32 @@
+[
+ {
+  "id": "TK-110",
+  "field": "status",
+  "a": "retired",
+  "b": "standby"
+ },
+ {
+  "id": "TK-480",
+  "field": "capacity_l",
+  "a": 7550,
+  "b": 8050
+ },
+ {
+  "id": "TK-599",
+  "field": "operator",
+  "a": "Jijae Bokupystel",
+  "b": "Gahuv Bokupystel"
+ },
+ {
+  "id": "TK-652",
+  "field": "commissioned",
+  "a": "2023-01-10",
+  "b": "2023-01-11"
+ },
+ {
+  "id": "TK-932",
+  "field": "capacity_l",
+  "a": 4250,
+  "b": 4750
+ }
+]

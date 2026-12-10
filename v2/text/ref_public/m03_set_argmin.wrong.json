@@ -1,0 +1,22 @@
+{
+ "id": "m03_set_argmin",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "takes the staff of the audited company instead of its auditor",
+   "response": "ANSWER: Quecaedomere"
+  },
+  {
+   "mistake": "takes the newest employee instead of the longest-serving one",
+   "response": "ANSWER: Pejesstead"
+  },
+  {
+   "mistake": "gives the employee's own birthplace instead of the trainer's",
+   "response": "ANSWER: Quecaedomere"
+  },
+  {
+   "mistake": "answers with a person instead of the town",
+   "response": "ANSWER: Dredyrd Gaekend"
+  }
+ ]
+}

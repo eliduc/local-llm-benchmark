@@ -1,0 +1,15 @@
+{
+  "_comment": "Per-model device override for the benchmark runners. Read by repro_meta.ps1 (Get-BenchDeviceOverride) whenever -Devices is auto; an explicit -Devices on the command line still wins. A model named here is not estimated: it gets 'devices' as its CUDA_VISIBLE_DEVICES and every row says why in meta.devices_override. Names are compared whole and case-insensitively (a trailing :latest is ignored), never as substrings. Add an entry only for something that was MEASURED on this stand, and say what was measured in 'why'. If this file cannot be parsed, auto means both cards for every model.",
+  "overrides": [
+    {
+      "models": ["qwen4:latest"],
+      "devices": "0,1",
+      "why": "measured 2026-12-05: loads in 20.7 GiB and fits the 32 GB card on paper, but the runner died with CUDA out-of-memory on long generations there (3 deaths in 15 minutes); the same cells ran clean on both cards"
+    },
+    {
+      "models": ["qwen4-35b-a3b:Q4_K_M(llama.cpp)"],
+      "devices": "0,1",
+      "why": "same weights and architecture as qwen4:latest, which runs out of memory on one card during long generations; not measured separately on one card - kept on both cards, where its corpus rows ran"
+    }
+  ]
+}

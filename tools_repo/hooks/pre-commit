@@ -1,0 +1,70 @@
+#!/bin/sh
+# pre-commit hook of this repository.
+#
+# A hook is not part of a repository and is not copied by a clone. This file is the committed copy;
+# "python -B tools_repo/install_hooks.py" copies it into the hooks folder of the git directory.
+#
+# It refuses the commit unless
+#   1. the commit would carry a GitHub no-reply address for author and committer, and dates with
+#      the offset +0000 (repo_guard.py --commit-identity);
+#   2. repo_guard.py finds nothing in the files that are staged (repo_guard.py --staged): no name
+#      of the never-list, no file that the .gitignore at the top ignores, no finding in a line.
+#
+# "git commit --no-verify" skips this hook, and for a cherry-pick, a rebase or a fast-forward
+# merge git does not call it, or not every time. The hook pre-push makes the same checks on every
+# commit that is sent.
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+gitdir="$(git rev-parse --absolute-git-dir)" || exit 1
+# The git directory that all worktrees of the repository share. In the main working folder it is
+# $gitdir; in a linked worktree (git worktree add) it is the git directory of the main folder.
+common="$(git rev-parse --git-common-dir)" || exit 1
+case "$common" in
+  /*|[A-Za-z]:*) ;;
+  *) common="$root/$common" ;;
+esac
+if command -v python >/dev/null 2>&1; then PY=python
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+elif command -v py >/dev/null 2>&1; then PY=py
+else
+  echo "pre-commit: no python found - repo_guard.py could not run, the commit is refused" >&2
+  exit 1
+fi
+if [ ! -f "$root/repo_guard.py" ]; then
+  echo "pre-commit: repo_guard.py is not in $root - the commit is refused" >&2
+  exit 1
+fi
+PYTHONIOENCODING=utf-8
+export PYTHONIOENCODING
+
+# 1. Identity and time zone, as git will write them into the commit.
+#    This check runs BEFORE the time zone is set below, on purpose. When git calls this hook it has
+#    already fixed the author's date and offset, and it takes the committer's from the environment
+#    of the git command itself. A hook cannot change either. So the zone must be set by the caller:
+#        Git Bash:    TZ=UTC git commit ...
+#        PowerShell:  $env:TZ = "UTC"; git commit ...
+"$PY" -B "$root/repo_guard.py" --commit-identity
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pre-commit: repo_guard.py --commit-identity ended with exit code $rc - the commit is refused" >&2
+  exit 1
+fi
+
+# 2. The staged files. From here on this hook itself runs in UTC.
+TZ=UTC
+export TZ
+flags=""
+if [ -f "$root/v2/seed_live.txt" ] || [ -f "$gitdir/repo_guard_private.txt" ] \
+   || [ -f "$common/repo_guard_private.txt" ] || [ -f "$common/repo_guard_retired_seeds.txt" ]; then
+  # This is the workstation that holds the live seed and the private word list. Both must be there
+  # and readable: without one of them a part of the search would be skipped without a word.
+  # (In a linked worktree the guard reads the seed file of the main working folder.)
+  flags="--require-seed --require-private"
+fi
+"$PY" -B "$root/repo_guard.py" --staged $flags
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pre-commit: repo_guard.py ended with exit code $rc - the commit is refused" >&2
+  exit 1
+fi
+exit 0

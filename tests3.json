@@ -1,0 +1,51 @@
+{
+  "_comment": "Round 3 - hardest suite. Same grading contract as tests.json/tests2.json.",
+  "tests": [
+    {
+      "id": "t16_min_window",
+      "title": "Minimum window substring (sliding window, multiplicity)",
+      "category": "string-hard",
+      "lang": "python",
+      "prompt": "Implement `min_window(s: str, t: str) -> str` returning the SHORTEST substring of `s` that contains every character of `t` including multiplicity. If no such window exists, or if `t` is empty, return the empty string. If several shortest windows exist, return the one that starts earliest. Aim for O(len(s)). Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert min_window('ADOBECODEBANC','ABC')=='BANC'\nassert min_window('a','a')=='a'\nassert min_window('a','aa')==''\nassert min_window('aa','aa')=='aa'\nassert min_window('bba','ab')=='ba'\nassert min_window('cabwefgewcwaefgcf','cae')=='cwae'\nassert min_window('aaaaaaaaaab','aab')=='aab'\nassert min_window('abc','')==''"
+    },
+    {
+      "id": "t17_dijkstra",
+      "title": "Dijkstra shortest paths from a source",
+      "category": "graph-hard",
+      "lang": "python",
+      "prompt": "Implement `shortest_path(n: int, edges: list, src: int) -> list[int]` for a directed weighted graph with `n` nodes (0..n-1). `edges` is a list of [u, v, w] with non-negative weight w (a directed edge u->v). Return a list `dist` of length n where dist[i] is the minimum total weight from `src` to node i, or -1 if i is unreachable. dist[src] is 0. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert shortest_path(5,[[0,1,2],[0,2,4],[1,2,1],[1,3,7],[2,4,3],[3,4,1]],0)==[0,2,3,9,6]\nassert shortest_path(3,[[0,1,1]],0)==[0,1,-1]\nassert shortest_path(1,[],0)==[0]\nassert shortest_path(4,[[0,1,5],[0,2,1],[2,1,1],[1,3,2]],0)==[0,2,1,4]"
+    },
+    {
+      "id": "t18_longest_inc_path",
+      "title": "Longest increasing path in a matrix (DFS + memo)",
+      "category": "dp-hard",
+      "lang": "python",
+      "prompt": "Implement `longest_increasing_path(matrix: list[list[int]]) -> int` returning the length of the longest strictly increasing path. From a cell you may move up/down/left/right to a strictly greater value. An empty matrix returns 0. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert longest_increasing_path([[9,9,4],[6,6,8],[2,1,1]])==4\nassert longest_increasing_path([[3,4,5],[3,2,6],[2,2,1]])==4\nassert longest_increasing_path([[1]])==1\nassert longest_increasing_path([])==0\nassert longest_increasing_path([[1,2]])==2"
+    },
+    {
+      "id": "t19_decode_ways",
+      "title": "Decode ways (DP with zero edge cases)",
+      "category": "dp-hard",
+      "lang": "python",
+      "prompt": "A message of digits is encoded with '1'->'A' ... '26'->'Z'. Implement `decode_ways(s: str) -> int` returning the number of ways to decode `s`. Leading zeros and codes like '0', '30', '40' are invalid. An empty string returns 0. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "assert decode_ways('12')==2\nassert decode_ways('226')==3\nassert decode_ways('0')==0\nassert decode_ways('06')==0\nassert decode_ways('10')==1\nassert decode_ways('100')==0\nassert decode_ways('27')==1\nassert decode_ways('11106')==2\nassert decode_ways('2101')==1\nassert decode_ways('')==0"
+    },
+    {
+      "id": "t20_sql_hierarchy",
+      "title": "Recursive CTE: employee hierarchy depth",
+      "category": "sql-hard",
+      "lang": "sql",
+      "prompt": "Table `Employee(id INTEGER, manager_id INTEGER)`; the root employee has manager_id = NULL. Write ONE SQLite query returning columns `id` and `level` = the employee's depth in the hierarchy (root = level 1, its direct reports = 2, etc.), one row per employee, ordered by id ascending. Return only one ```sql code block.",
+      "verify_type": "sqlite",
+      "setup": "CREATE TABLE Employee(id INTEGER, manager_id INTEGER); INSERT INTO Employee VALUES (1,NULL),(2,1),(3,1),(4,2),(5,4);",
+      "expected": [[1, 1], [2, 2], [3, 2], [4, 3], [5, 4]]
+    }
+  ]
+}

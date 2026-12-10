@@ -1,0 +1,38 @@
+{
+ "id": "r03_work_brief",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "lists the steps in the order they were mentioned",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. Sign log sheet LG-17\n2. Calibrate gauge GA-67\n3. Prime pump PU-79\n4. File form FM-74\n5. Close valve VA-63\nEND"
+  },
+  {
+   "mistake": "assigns the job to the person who is away",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Ziahaev Grofousow\nDUE: 2031-06-09\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\n5. Prime pump PU-79\nEND"
+  },
+  {
+   "mistake": "gives the audit date instead of the date the work is due",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-11\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\n5. Prime pump PU-79\nEND"
+  },
+  {
+   "mistake": "includes the task that is explicitly not part of the job",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\n5. Prime pump PU-79\n6. Lock panel PN-85\nEND"
+  },
+  {
+   "mistake": "title longer than allowed",
+   "response": "BEGIN\nTITLE: Everything that has to happen before the audit\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\n5. Prime pump PU-79\nEND"
+  },
+  {
+   "mistake": "leaves out the last step",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\nEND"
+  },
+  {
+   "mistake": "a step names a second code, the one that is not part of the job",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. Close valve VA-63\n2. File form FM-74\n3. Sign log sheet LG-17\n4. Calibrate gauge GA-67\n5. Prime pump PU-79, then leave PN-85 to the electricians\nEND"
+  },
+  {
+   "mistake": "gives the steps as bare codes",
+   "response": "BEGIN\nTITLE: Audit preparation\nOWNER: Senal Quakend\nDUE: 2031-06-09\nSTEPS:\n1. VA-63\n2. FM-74\n3. LG-17\n4. GA-67\n5. PU-79\nEND"
+  }
+ ]
+}

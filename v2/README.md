@@ -1,0 +1,733 @@
+# Benchmark v2.0 - the task sets, their scores, their seeds
+
+This folder holds the next-generation task sets of the benchmark and everything that turns
+their result rows into a table. No model has been run on them yet: there is no
+`results_v2_*.jsonl` file. The plan of the first run is [RUN_PLAN.md](RUN_PLAN.md).
+
+Status on 2026-12-09: the first runs have begun, see `README.md` at the top of the
+repository. The sentences of this file that say no model has been run describe the state
+before them. `RUN_PLAN.md` is a working document and is not in the repository.
+
+Three names that are easy to confuse:
+
+- **Benchmark v2.0** is the name of these TASK SETS (`"benchmark": "v2.0"` in every tests file).
+- **The version of the scoring rules** is `PROTOCOL_VERSION` in `bench/scoring.py`. Programs
+  here print it from that file and never spell it out themselves.
+- **`meta.protocol_version` of a row** names the set of runner scripts that generated the row.
+
+## The five suites
+
+Each suite is a folder with `gen.py` (seeded generator), `checker.py`
+(`grade_one(test, response, row=None) -> (ok, reason)`), `selftest.py`, `README.md`, and two
+instance sets: `tests.json` (the live set) and `tests_public.json` (the public demonstration
+set). The figures below are those of the public set. A set of any other seed has the same
+tasks, budgets and kinds of checks; its contexts are the same as long as its prompts are no
+longer, because the coding and the text generator compute the context from the prompts
+(`selftest_aggregate_v2.py` compares this table with the public files, the tasks, budgets and
+kinds of checks with the live files as well, and prints a note if a context of the live set
+differs).
+
+| suite | tasks | output budget, tokens | context, tokens | what a task's answer is checked by (`verify_type`, number of tasks) |
+|---|---|---|---|---|
+| `coding` | 30 | 32 000 | 36 864 | `python` 16 - the answer's code is imported and hidden cases are run against it; `sqlite` 5 - the query is executed on every hidden fixture; `stdio` 3 - the program is run once per hidden case; `project` 6 - the returned files replace their originals and hidden test code is run |
+| `reasoning` | 28 | 48 000 | 53 248 | `integer` 20, `fraction` 4, `label` 4 - the value on the committed `Final answer:` line is compared with the value an exact solver computed |
+| `text` | 22 | 16 000 | 24 576 (18 tasks), 53 248 (2), 81 920 (2) | `json` 12 - a JSON value compared field by field with the expected one; `line` 6 - a short answer on the answer line; `conflicts` 1 - the list of cells on which two sources disagree; `timeline` 1, `exact_lines` 1, `brief` 1 - rewriting tasks: the lines, their order, word counts and required content the prompt asks for |
+| `longctx_code` | 6 | 16 000 | 81 920 | `python` 4 - the answer's code is appended to the code base and hidden cases are run; `exact_int` 2 - one integer on the `ANSWER:` line compared with the traced value |
+| `agentic` | 6 | 32 000 | 65 536 | `agentic_hidden_tests` 6 - a hidden test battery is executed on the files the run left behind (at most 20 tool calls per run; the budget is for the whole run) |
+
+**No structural test without execution.** In the published tables one coding task
+(`t10_html_clock`) is graded by looking at the answer's text without running it. Benchmark v2.0
+has no such test: `bench/grader.py` still knows the verify type `structural`, and no v2.0 tests
+file uses it. Every answer that is code - all 30 coding tasks, 4 long-context tasks, all 6
+agentic tasks - is graded by EXECUTING it against hidden cases. Every other answer is a value
+or a text and is compared with an expected value that the generator computed (reasoning, the
+two trace tasks, 19 text tasks) or, in the three rewriting tasks of the text suite, held
+against the constraints its prompt states. `selftest_aggregate_v2.py` fails if a tests file of
+either set carries a verify type that is not in this table.
+
+**An unfinished generation fails - in all five suites, without exception.** A generation that
+did not finish by itself is a FAIL whatever its text or files hold, and the reason names which
+it was: the token budget was spent (`cap`), the engine stopped it with `length`, or the engine
+aborted it (`aborted`: text, no token count, no stop reason). The agentic suite has a fourth
+kind, `wall_clock`: the time limit of the run cut a generation. Each checker decides this from
+the row and the test alone, so it gives the same verdict with and without the benchmark's
+modules. A row that names no token budget is held to the budget of its test, in all five
+(`stop_kind` takes the test). The four single-turn checkers read the engine's stop reason from
+the same fields - `done_reason`, `finish_reason`, `stop_type`, `stop_reason`, on the row or in
+its `meta` - and take `length`, `max_tokens` and `limit` for a length stop; the agentic harness
+records how its own run ended (`meta.ended_by`). (The published-table graders are more lenient;
+that is a difference between the two generations of task sets.)
+
+**A damaged row is not graded - in all five suites.** A row does not show whether its
+generation ran into the suite's budget when its token count (`eval_count`) is there and is not
+a whole number (`"48,000"`, `"abc"`, `900.5`, a list) or is below zero (`-1`, `-5`, `"-5"`,
+`-1.0`: a count no engine gave; zero stays a count), or when its recorded budget
+(`meta.num_predict`, `n_predict`, `max_tokens`) is there and is not a POSITIVE whole number:
+`"64k"`, or `-1`, `0`, `"-1"`, `-1.0` - an engine's "no limit", which is not the budget the
+suite set. Every checker has the same function for it, `damaged(row)`: `grade_one` fails such a
+row by name (`damaged row: ...`), and the checker's `score()` and command line list its cell
+as an error instead of scoring it; `aggregate.py` does the same (rule 1 below). A recorded
+budget that is not positive is never compared with the token count as a cap, and nothing falls
+back to the budget of the test for it. (Until 2026-12-08 the five checkers did not read `-1`
+alike: three took it for the budget, so every such row counted as cut, and two fell back to the
+budget of the test - fourth external review, 3.4. `selftest_aggregate_v2.py` now puts one
+battery of rows to all five functions and compares the answers. Until 2026-12-09 a token
+count below zero was a whole number like another: the row was graded as a finished answer
+and its model ranked on it - external review of that day, finding 3.1. And in the agentic
+suite the harness's view of a row, which stands between the stored row and `damaged()` in
+that suite's `score()` and in `aggregate.py`, wrote an estimated count of 1 over `-5`, `0.5`
+and `false` for a run that had done work, so the cell of such a row was scored; the view now
+returns a damaged row as it is stored.) The runners write positive whole numbers, so such a
+row is a file somebody edited or a row of another program.
+
+**What a whole number is - one reading in the five checkers and in `aggregate.py`.** An
+integer; a float without a fraction (`48000.0`); or text that holds the digits 0-9 with an
+optional sign and blanks around them (`"48000"`, `" 48000 "`). The text `"48000.0"` is not
+one, and neither is text with any other character in it. A whole number is a count of tokens
+or a budget only below 10^12 in magnitude (`COUNT_LIMIT` in the five checkers and in
+`aggregate.py`): a number of 10^12 or more in either direction - `10**12`, `2**63`, an integer
+of 400 digits, `1e300`, `Infinity` and `NaN` as Python reads them from a JSON file, text of
+more than 12 digits - is no count of tokens and is named "not a whole number", as the token
+count and under each of the three budget keys. So such a row is a damaged row like the others
+above, and its cell is an error in the suite's checker, in `aggregate.py` and in
+`pilot_check.py`. `damaged(row)` gives an answer for every value a JSON document can hold and
+raises on none. (Until the pass of 2026-12-09 only the coding and the long-context checker
+had the bound: the other three took `10**12` for a budget and stopped with an `OverflowError`
+on a recorded budget of 400 digits, and all five stopped with a `ValueError` on digits between
+two control characters.) `selftest_aggregate_v2.py` puts the battery - integers of every size,
+floats, text, booleans, lists, objects and nothing, as the token count and under each budget
+key - to the five functions and to `aggregate.py` and fails if two answers differ or one of
+them raises.
+
+Details of every suite - the task families, how hidden cases were verified, what was attacked
+and repaired - are in the suite's own `README.md`.
+
+## How a run is made
+
+`bench\bench_v2.ps1` runs one model through one suite:
+
+    bench\bench_v2.ps1 -Suite coding       -Model <tag>      (the same for reasoning, text, longctx_code)
+    bench\bench_v2.ps1 -Suite agentic      -Model <tag> -Isolation docker
+    bench\bench_v2.ps1 -Suite agentic      -Model <tag> -Isolation none -AcceptNoIsolation "<who accepted it and why>"
+
+The agentic suite executes code the model writes on the machine that runs it, so that script
+does not start it until the command line says where the code may run (`ISOLATION_REQUIRED`,
+nothing started); for the four single-turn suites `-Isolation` is refused, because nothing is
+executed there. The script accepts both forms above. For the GPU machine its owner decided on
+2026-12-07 that only the first is used: the agentic suite runs there inside Docker or not at
+all. With `-Isolation docker` the harness looks for the docker client, its daemon and the image
+`python:3.12-slim` before anything is loaded, downloads nothing itself, and without them the
+run is refused (`HARNESS_REFUSED`); [RUN_PLAN.md](RUN_PLAN.md), section 6, says what has to be
+on that machine first.
+
+**The sampling arm and its three labels.** The primary arm is the one in which the benchmark
+pins no sampler setting of its own: a model runs on what its package declares, or on the
+values its author recommends in the model's own repository, or - where there is neither - on
+the engine's defaults. Each row says which case that was (`sampling`; agentic rows:
+`meta.sampling`):
+
+- `vendor_declared` - the model package declares sampler parameters; no sampler field is sent;
+- `engine_default` - the package declares none, so the engine's own defaults ran; no sampler
+  field is sent;
+- `vendor_card` - the package declares none, and `bench\vendor_cards.json` holds the values the
+  author published in the model's own repository - recommended on the model card, or stated
+  in `generation_config.json` where the card does not mention sampling parameters at all:
+  those values are SENT with every request. A card that gives ranges, or only the conditions
+  of the author's own evaluations, gives no entry. The file holds one example entry that
+  matches no model, and entries for real models as their cards are read ("What does not
+  exist yet", last point).
+
+The three labels are ONE arm for everything that reads rows here: the runners' resume pass, the
+agentic harness (resume, and `checker.py --arm vendor`), `aggregate.py`, `pilot_check.py`. The
+agentic harness accepts the label `vendor_card` exactly on a run of that arm that does send
+sampler fields, so a model with a card entry can run all five suites. An older harness copy is
+refused by the runner before anything is loaded, and how depends on its age: one that has
+`--isolation` and does not know the label (1.4, 1.5) stops a model with a card entry
+(`VENDOR_CARD_UNSUPPORTED`); one older still (1.3, no `--isolation`) stops every model at the
+runner's first question (`HARNESS_REFUSED`), and the question about the card is never asked.
+(Which copy the GPU machine holds is not written here: it changes with every copy, and the
+receipt of the last one, `bench\_staging_runners_v2\DEPLOYED_gpu_host.json`, records it.)
+WITHIN one model a results file holds
+one setting, because the samples of a cell are pooled into one pass fraction: the runners
+refuse a run that would write another label, or other card values, next to the rows a model
+already has (`MIXED_LABELS`), and `aggregate.py` refuses a file that holds two (rule 0a
+below). The comparison arm, `-Sampling protocol` (temperature 0.2 sent), goes to a results
+file of its own.
+
+The number of samples per cell is `-Samples`, else the `samples_per_cell` of the suite's tests
+file, else three; budgets and contexts are the tests file's; rows go to
+`results_v2_<suite>.jsonl`. One results file holds one sampling arm. Every row carries the
+seed entry of the tests file it was generated from (`meta.tests_seed`; "Seeds" below). The
+header of that script is the description of record, and `-DryRun` prints what a command would
+do without touching anything.
+
+## How scores are computed and presented: `aggregate.py`
+
+    python aggregate.py --agentic-isolation docker      # or --agentic-trust: recorded verdicts, nothing executed
+    python aggregate.py --suites coding,reasoning,text   # a table over fewer suites, said in the table
+    python aggregate.py --compare "model A" "model B"
+
+It reads the five results files, grades every row with the checker of its suite and prints the
+table (markdown), writing `v2_table.json` and `v2_table.md` next to the results (`--out-dir`).
+A table built with `--suites` over fewer than the five suites carries a `NOTE` line naming the
+suites it leaves out (`suites_left_out` in the JSON): its `I`, places and leagues are not those
+of the full table. The rules, as the code has them (the head of `aggregate.py` says the same in more words):
+
+0. **Which rows.** A row is scored only when it says it belongs to the instance set of the
+   tests file: its `meta.tests_seed` is the seed entry of that file - for a live set
+   `live-<12 hex digits>`, a fingerprint of the set's content (agentic: its `meta.instance` is
+   the fingerprint of the test, and a `meta.tests_seed` it carries is the seed entry too). A
+   row of another set - the public one, or a live set of another season - is not scored, and
+   neither is a row that holds an answer and records no set at all; the model is then unranked
+   and the exit code is 1. A transport failure holds no answer and stays a failed sample; the
+   notes under the table say for which model and suite samples hold no answer, and how many.
+0a. **One arm per file, one sampler setting per model.** A results file that holds rows of two
+   sampling arms is refused unless `--arm` names the one to score or `--split-arms` makes each
+   a row of its own. A file in which one model has rows under two labels of the arm
+   (`vendor_declared`, `engine_default`, `vendor_card`), or `vendor_card` rows generated with
+   different card values, is refused whenever that arm is scored - with no switch, with
+   `--arm` naming it, and with `--split-arms`: the message names the model and the settings,
+   nothing is scored, exit code 2. With `--arm` naming another arm its rows are left out, like
+   all rows of an arm that is not scored, and the note under the table says how many. Rows
+   that say `vendor` or `unpinned` - those two words exactly, the arm's name before the labels
+   existed - may stand next to `vendor_declared` or `engine_default` rows, as the runners
+   allow, and next to nothing else. Any other word that is read as this arm (`unpinned: ...`,
+   what a dry run prints in place of a label) is a setting of its own: a model that has it
+   next to a label is refused.
+1. **Cell.** The rows of one model and task are scored by the cell rule of `bench/scoring.py`:
+   one row per sample index, and the cell score is the fraction `p` of the `k` samples that
+   pass - an estimate of pass@1, never a best-of. A cell has no score, and is an error (the
+   suite is then incomplete for the model, exit code 1), when it mixes rows with and without a
+   sample index; when a sample index is not a whole number; when one of its rows is a damaged
+   row (above); and, in the agentic suite, when a scored run has no verdict in the way that
+   was asked for - with a replay a run without its files or with a truncated snapshot, with
+   `--agentic-trust` a run without a recorded verdict. Such a cell is "not scored", never a
+   failed sample. An annulled task is not graded, is in no count and no denominator, and is
+   listed as annulled.
+2. **Suite.** The suite score is the mean of `p` over the tasks, and exists only for a complete
+   run: every task attempted, every cell scored, the same `k` in every cell. Otherwise the
+   suite is shown as incomplete. Next to the score: `k`, the median output tokens per task and
+   the median seconds per task (the median over the tasks of the per-task median over the
+   samples), and for the agentic suite the median number of tool calls.
+3. **Score.** `I`, the headline index, is the weighted sum of the suite scores with the
+   weights coding 0.25, reasoning 0.25, text 0.20, long-context code 0.15, agentic 0.15
+   (`DEFAULT_WEIGHTS`). They were fixed on 2026-12-08, before any row of Benchmark v2.0
+   existed, at the recommendation of the fourth external review: at one fifth per suite the 12
+   tasks of the two six-task suites carried 40% of `I`, and one of them moved `I` by 1/30
+   where a coding task moved it by 1/150. Now the twelve carry 30%: a task of a six-task suite
+   moves `I` by 1/40, a coding task by 1/120. The weights are a choice, not a finding. The
+   index at equal weights (one fifth each) is printed next to `I` - the column "I at equal
+   weights", `I_equal` in the JSON - as information; it decides nothing. The interval, the
+   leagues and the two stages all use `I`. `--weights` changes the weights of `I`, and the
+   table then says that they are not the headline weights; a table over fewer suites uses the
+   weights of its suites scaled to sum to 1.
+4. **Interval.** The 95% interval of `I` comes from a bootstrap stratified by suite that
+   resamples tasks, each task carrying its own `p` in {0, 1/k, ..., 1}: 10 000 replicates,
+   2.5% and 97.5% percentiles. It narrows as `k` grows and never goes below the spread
+   between tasks.
+5. **League.** The leader is the ranked model with the highest `I`. For every other ranked
+   model the paired difference to the leader is computed over the tasks both have, with a 95%
+   bootstrap interval and the p-value of a two-sided sign-flip permutation test over the
+   tasks. A model is separated from the leader only when BOTH hold: the interval excludes 0,
+   and the p-value is below 0.05. Never on the interval alone: the percentile interval is too
+   narrow when few tasks differ - four tasks that differ in the same direction already put it
+   off 0, where the test gives p = 0.125, and five give p = 0.0625 (fourth external review,
+   3.3); such a model stays in the leader's league, and the table says "not separated" next
+   to its interval. A p-value that is missing separates nobody. League 1 is the leader and
+   every model not separated from it; league 2 is built the same way from the best model
+   outside league 1, and so on. Two separate intervals are never compared. The p-value is
+   exact - every sign pattern is counted - whenever that can be done: up to 30 tasks that
+   differ, and beyond that whenever the differences are whole multiples of one unit, as they
+   are for pass fractions and decimal weights. Only otherwise is it a Monte-Carlo estimate
+   from 20 000 seeded sign patterns, and the table then marks it "Monte-Carlo".
+6. **Two stages.** Every model takes `k = 3`. Every ranked model with `I >= I_leader - 0.05`
+   whose cells hold fewer than 5 samples is listed as "needs k = 5" - all of them, by this
+   rule, never a chosen few. Models with different `k` are compared on pass fractions only;
+   `k` is printed next to each model, and a model whose cells do not all hold the same `k` is
+   flagged (inside one suite that is an unfinished run and the model is unranked; between
+   suites it is ranked and flagged).
+7. **Unranked.** A model has no `I`, no place and no league when a suite of the table is
+   missing or incomplete for it (rows that were not scored under rule 0, and cells that are
+   errors under rule 1, leave it incomplete), when its cells hold fewer than 3 samples, when
+   its rows were generated under other limits than the suite's, or when it is named with
+   `--unranked MODEL=REASON`. It is listed with the reason and with the suite scores it does
+   have. "Other limits" means: a row names another token budget than its test's, or says its
+   limits were overridden; agentic also: another tool-call limit, more tool calls used than
+   the test allows, or a run that records neither a tool-call limit nor the calls it used.
+   These counts are read as whole numbers whether a row carries them as numbers or as text. A
+   recorded token budget that is not a positive whole number (`-1`, `0`, `"64k"`) does not
+   get as far as this rule: the row is a damaged row for every checker (above), its cell is
+   an error under rule 1 and the model is incomplete in that suite. A row that names no token
+   budget is not such a row: every checker holds it to the budget of its test, so a run that
+   spent it is an unfinished generation - a failed sample of a ranked model - in the suite's
+   own checker and here alike.
+   `aggregate.py` does not read `bench/models_meta.json`: an `"unranked": true` entry in the
+   `run_conditions` of that file - the registry of the published tables, keyed by their model
+   names - has no effect on this table. A model is taken out of the v2.0 ranking with
+   `--unranked MODEL=REASON`, and the table prints the reason.
+8. **Deterministic.** The resampling uses the fixed seed 20261207 (`RESAMPLING_SEED`), combined
+   with the names of the model(s) and suites concerned, so a model's interval does not depend
+   on which other models are in the files. The same input gives the same output files.
+9. **Cache.** `--cache FILE` keeps verdicts between runs. One is reused only for the same row,
+   the same code (the source files loaded from the benchmark folder, the tests files, the
+   interpreter's version) and the same way of grading: the verdicts an `--agentic-trust` run
+   stored are not the verdicts of a replay, and are never shown as such.
+
+`selftest_aggregate_v2.py` checks all of this on constructed results with known answers, on the
+five real checkers with the public sets, and on the only multi-sample rows that exist: the
+sampling study of 2026-12-05 (`python aggregate.py --study` - published-table tasks and
+graders, every sampling arm as a model).
+
+## The gate before the pool: `pilot_check.py`
+
+Three models go through the suites first. `python pilot_check.py` reads their results and ends
+with one line per suite, `OK` or `NOT OK` with every reason:
+
+- **ceiling** - the best pilot model scores above 95%; **floor** - a pilot model scores 0%;
+- **budget** - the rule is that the 95th percentile of the output length of honest answers is
+  at most 70% of the token budget, in other words that at most 5% of the honest answers are
+  longer than 70% of the budget. An honest answer is a finished answer, or a generation that
+  ran into the budget without looking like a loop; the second kind counts as longer than 70%,
+  so a budget that cuts honest answers cannot pass by leaving them out. The verdict is read
+  from counts with their uncertainty, not from a percentile of a handful of numbers (of six
+  or of eighteen numbers the 95th percentile is the largest, so one honest answer at the
+  budget used to fail a six-task suite - fourth external review, 3.6). Of the `n` honest
+  answers of all pilot models of the suite `y` are longer than 70% of the budget, `x` of them
+  cut at it, and each count gives an exact binomial bound on the share behind it, at 90%
+  confidence on each side. **Too tight**: the data show a share above 5% - for all pilot
+  models pooled, or for one model alone. **Within the rule**: the pooled data show a share of
+  at most 5%; that takes 45 honest answers when none is long, 77 with one, 105 with two.
+  **Undecided - too few answers**: neither is shown; the suite is `NOT OK`, the reason says
+  how many answers would decide, and the remedy is more samples, not another budget.
+  The report prints the counts and the bounds behind each of the three. Each of these tests
+  is made at 90% by itself; the verdict as a whole is not. "Too tight" is asked of every
+  pilot model and of all pooled, and any of the answers decides: when the share is exactly 5%
+  for every model, the gate says "too tight" in 15% to 26% of pilots of the planned size
+  (three models, 18 to 30 answers each), where a single test stays below 10% - a false alarm
+  on a suite at the edge of the rule, never a hidden problem. "Within" is asked once and
+  keeps its level: a suite whose share is 10% passes in fewer than 0.4% of such pilots.
+  "Undecided" is the usual verdict of a pilot this small, also for a suite well inside the
+  rule: with a share of 2% it says "within" in 26% to 50% of such pilots and "undecided" in
+  50% to 71%. Not judged, and so a reason too: a model without an honest answer, or finished
+  answers that carry no token count;
+- **length** - the engine stopped a generation with `length` before the budget was spent;
+- **stops** - generations that were cut by the wall clock of the agentic harness or aborted by
+  the engine are more than 10% of the suite's generations, or there are 2 or more of them in
+  a suite of 6 tasks or fewer (`longctx_code` and `agentic`); the reason names the models
+  and the tasks. An agentic run that ended at its time limit between two turns
+  (`meta.ended_by` is `wall_clock`) is counted with them, under the name `time_limit`. A
+  plain threshold, agreed with the external auditor on 2026-12-09;
+- **context** - the prompt tokens the engine counted plus the budget exceed the context of the
+  test (rows carry the engine's count in `meta.prompt_tokens`), or an agentic run is flagged
+  as cut by the engine. Not measured, and so a reason too: a task for which no row of any
+  pilot model carries the engine's count; a pilot model without a count of its own for a task
+  on which it has a finished answer, or for a prompt of 10 000 tokens or more (a prompt is
+  not the same number of tokens for every model); an agentic run that finished and records
+  no engine prompt count;
+- **calls** - agentic, read from the tool calls that passing runs used: with 20 passing runs
+  or more, their 95th percentile exceeds 70% of the limit; with fewer than 20, the largest
+  value exceeds 85% of the limit or the median exceeds 50%. (The 95th percentile of so few
+  values is their largest, so that one passing run above 70% used to be a reason; the two
+  thresholds were agreed with the external auditor on 2026-12-09.) With fewer than 20 the
+  report prints every value. Not judged, and so a reason too: no pilot run passed, or a
+  passing run records no tool calls;
+- **incomplete** - a pilot model has no complete run of the suite, has rows generated under
+  other limits, or has generations that hold no answer because the stand failed (a transport
+  failure or the time limit of a request - the same runner command generates those samples
+  again); fewer than three models were piloted; the results file is missing or holds no row
+  of the sampling arm that was asked for.
+
+A rule whose evidence is missing is never passed in silence: the suite is then `NOT OK` and the
+reason says what the rows do not carry (or the tests file: a task for which it names no token
+budget or no context is "not judged"). An empty reply of a call that did return is different:
+it is the model's answer, a failed sample, shown per model and not a reason - no runner command
+generates it again.
+
+It also prints, per suite, which checker gave the verdicts - for the agentic suite whether they
+are the ones the harness recorded (`--agentic-trust`) or a replay, and where the replay ran -
+and, per model, the share of unfinished generations by kind and how many of those cut at the
+budget look like a loop. A loop is looked for in the text a row holds (the same lines over
+and over) and, for an agentic run, in the list of tool calls its row carries (`meta.calls`):
+at least 6 of the last 8 calls of the run repeat calls it had already made since it last
+changed a file, one of them for at least the third time (of a run with 6 or 7 calls: three
+quarters of them; a run with fewer calls is never a loop; and a run that read its files a
+second time is not yet in a circle and counts against the budget). An agentic row does not hold the
+conversation, so a loop inside one long generation is not seen there; such a run counts as an
+honest answer the budget cut. The token budgets (32 000 / 48 000 / 16 000 / 16 000 / 32 000)
+are not calibrated until this check has run on real rows.
+
+A generation that ended for another reason than the token budget or the engine's `length` -
+an engine abort, the wall clock of the agentic harness - is counted per model and is in no
+count of the budget rule. The rule **stops** says how many of them a suite may hold: at most
+10% of its generations, and fewer than 2 in a suite of 6 tasks or fewer. Where a suite holds
+some and keeps to that, the last block of the report says so in a `NOTE` line under the
+suite, with their number. (Until 2026-12-09 no rule judged them, and a suite in which a
+third of the generations ended that way was `OK`.)
+
+The same rule counts an agentic run whose time limit passed between two turns. The harness
+ends a run in two ways when its wall clock runs out: it cuts the generation that is being
+written (`wall_clock_cut`, an unfinished generation of the kind `wall_clock`), or, when the
+limit passes between two turns, it ends the loop before the next request (`meta.ended_by`
+is `wall_clock`). In the second case every generation finished and the run is graded on its
+files, so it has no kind of unfinished generation; a wall clock that is too short for the
+machine produces both. The gate lists such a run as `time_limit`, with its model and task,
+in the reason and in the `NOTE` line, and prints their number per model; the run stays in
+the counts of the budget rule and of the rule on tool calls, because its generations
+finished. (As first written on 2026-12-09 the rule read the kinds of unfinished generation
+only, and a pilot in which every agentic run ended at its time limit between two turns was
+`OK`; an independent check of the same day found that.)
+
+Where the gate sees the other endings the harness records in `meta.ended_by`:
+`final_answer` and `empty_turn` - the model ended the run itself; not a stop, the run is
+graded on its files. `tool_call_limit` - a limit of the task, not of the stand: the rule
+**calls** reads the calls of passing runs against it, and the report prints how many runs
+were at the limit. `token_budget` - the rule **budget**; `length_cut` - the rule
+**length**; `engine_abort` and `wall_clock_cut` - the rule **stops**, as generations
+aborted by the engine or cut by the wall clock. `http_error` - which includes a time limit
+that passed before the first response - and `isolation_error` are stand failures: the
+harness writes such a run to its errors file, so that the sample is missing from the
+results file, or - where it is told to keep failures inline - into the results file as a
+row without an answer. The rule **incomplete** is about both: a missing task, a cell with
+fewer samples than the others, a generation that holds no answer.
+
+## Seeds: what is public and what is not
+
+Every suite is generated from a seed: `gen.py` rebuilds an instance set byte for byte, and
+another seed gives another instance of the same task families. There are two seeds.
+
+| | public demonstration set | live set |
+|---|---|---|
+| seed | 20261205, written in every `gen.py` | one integer in `bench/v2/seed_live.txt`, one file for all five suites |
+| built by | `python gen.py --public` | `python gen.py --live` |
+| files | `tests_public.json`, `ref_public/` (coding also `wrong_public/`, `accept_public/`) | `tests.json`, `ref/` (coding also `wrong/`, `accept/`) |
+| how a tests file names its set | `"set": "public", "seed": 20261205`, `"instance_set": "<12 hex digits>"` | `"set": "live", "seed": "live-<12 hex digits>"`, `"instance_set": "<the same 12 digits>"` - the word `live` and a fingerprint, never the number |
+| what it is for | reading the tasks, checking the generator, the reference answers and the checker, trying a model | the published table |
+
+**The fingerprint.** `instance_set` is 12 hex digits of a hash over the tests of the file (the
+same formula in all five `gen.py`; `selftest_aggregate_v2.py` recomputes it for the ten tests
+files). It names a set by its CONTENT, not by its seed: nothing about the live seed can be read
+from it, and a live set that is generated again from another seed - a new season - gets
+another one. The seed entry of a live set is the word `live` with that fingerprint, and the
+seed entry is what every runner copies into every row as `meta.tests_seed` (the agentic
+harness too; its rows also carry the fingerprint of the one task they were given,
+`meta.instance`). So a row says which set it belongs to: the public one (`20261205`), or one
+particular live set.
+
+**What may leave the workstation, and what may not.**
+
+| | where it may go |
+|---|---|
+| the generators, checkers, selftests, READMEs, the agentic harness (`agentic/harness.py`), the public seed, `tests_public.json`, `ref_public/` (coding also `wrong_public/`, `accept_public/`) | anywhere: this is the open part. Anyone can rebuild `tests_public.json`, inspect it and run a model on it; `aggregate.py --public` scores such rows. (To the GPU machine, of all this, only the harness is copied: the rule of that copy - `DEPLOY.md`, section 1 - keeps the rest on the workstation, where grading is done. That is a rule about one copy, not a secrecy of these files) |
+| the live `tests.json` of each suite | to the GPU machine, because the runs need them - the agentic harness, a program that holds no task, goes there with them - and nowhere else until the season is rotated |
+| `seed_live.txt`; `ref/` of every suite; coding's `wrong/` and `accept/`; anything else that holds expected answers of the live set | never leave the workstation. The GPU machine does not need them: the runners read `tests.json` only (the agentic harness runs the hidden tests that file itself carries), and the five checkers and `aggregate.py` run on the workstation |
+| the result rows of live runs (`results_v2_*.jsonl`) and the transcripts of the agentic suite | come back from the GPU machine to the workstation and are not published until the season is rotated: a row carries a model's answer to a live task - an agentic row the files of the live repository it changed - and the task can be read from it |
+| the table (`v2_table.md` / `.json`: scores, intervals, leagues, cost) | published |
+
+A live `tests.json` that sits on the GPU machine holds the hidden cases and expected values of
+its tasks, as every tests file of this benchmark does; that is why it goes there and nowhere
+else. Nothing in this folder copies or publishes anything; whoever copies files to the GPU
+machine or builds a page applies this table (`bench\_staging_runners_v2\DEPLOY.md` is the
+description of the copy).
+
+**What the seed protects, stated plainly.** The public set is open, with a reference answer
+for every task; what a model cannot have seen is the live set. The two must therefore not
+overlap, whatever seed a season draws. Since 2026-12-08 that is a property of the five
+generators. Before, it was a count read off one pair of sets ("nine coding prompts do not
+depend on the seed", "one agentic opening message reads the same in both sets"), and the
+next live seed made the count false (fourth external review, 3.1).
+
+*The guarantee, by construction.* For every seed other than the public one, no task of a
+generated set has, word for word, the prompt it has in the public set. Each `gen.py` builds
+the public instance of every task in memory, draws a task again until its prompt differs -
+from a further random stream of the same seed, so that a set is still a function of its seed
+alone -, and stops with an error that names the task when no draw differs. Each also refuses
+a live seed file that holds the public seed. Three suites ask more of a task than another
+prompt:
+
+- coding (`coding/gen.py`, `draw_task`): its hidden cases and its rules are not those of the
+  public instance either, and the reference answer of the public instance does not pass its
+  hidden cases. The rules are what the task module declares as the seeded choices that change
+  what a correct answer has to do, names and notation apart; the answer is run by the
+  generator against every instance it draws (since 2026-12-09: until then that the public
+  answer fails was measured, and a rehearsed rotation drew an instance it passed);
+- long-context code (`longctx_code/gen.py`, `draw_task`): no answer of the public instance
+  passes it - the expected value of a trace question is not the public one, and neither
+  reference answer of the public code task passes its hidden cases;
+- agentic (`agentic/gen.py`, `instantiate`): its reference answer is not the public one with
+  the seeded names exchanged, and no set is written on which a public reference answer,
+  names exchanged, passes a hidden battery.
+
+In reasoning and text (`gen.build`) the guarantee is the prompt. A task family whose prompt
+had one wording for every seed could not meet it. A generator builds such a family only when
+a constant names it as an exception, and those constants are empty in all five generators
+(`SAME_PROMPT_EXCEPTIONS` and `SAME_ANSWER_EXCEPTIONS` in coding, `SAME_PROMPT_AS_PUBLIC_ALLOWED`
+in reasoning and text, `SAME_AS_PUBLIC_ALLOWED` in long-context code, `PROMPT_MAY_EQUAL_PUBLIC`
+in agentic): no task family is exempt. A family is listed there only with its reason written
+in the README of its suite; the suite's selftest requires that reason and leaves a listed
+family out of its checks of the guarantee, and of nothing else. `selftest_aggregate_v2.py`
+reads the constants from the five sources and compares the prompts of the ten tests files -
+a listed family apart, which this paragraph then has to name -; each suite's selftest checks
+its own generator on seeds that are constants of that selftest.
+
+*The width, measured.* On 2026-12-08 the sets of the same 24 seeds, 910000 + 7919*k for
+k = 0 to 23, were built in every suite and held against the public set (in coding once more
+on 2026-12-09, after its generator and one task family were changed, and again that day
+with the regular command `python -B selftest.py --width 24`: the same numbers). The
+tables are in
+the READMEs of the suites: coding, "Seeds: a public set and a live set"; reasoning, text and
+long-context code, "What the live seed protects"; agentic, "Seeds: the public set and the
+live set". Different prompt texts per task among the 24 sets: 24 for every task of reasoning,
+text and long-context code; at least 19 for every coding task, and 24 for 27 of the 30; 19
+to 24 opening messages for the six agentic tasks. Sets of the 24 in which the reference
+answer of the public instance passes: none, for every task of coding, text, long-context
+code and agentic. In reasoning it passes on 30 of the 672 task-seeds, 16 of them on the four
+tasks whose answer is one of a few labels: such an answer repeats by chance, and no seed
+prevents that. These are measurements on named seeds. They are not statements about the
+present live seed, and no sentence of this file is one.
+
+*What the seed does not protect.* The task FAMILIES are public: the generators hold every
+rule a seed can draw, and the public set shows one instance of every family with a correct
+answer. A new seed gives another choice among those rules, not a new task, and a model
+trained on many instances learns the families. Some families have few sets of rules - in
+coding from eight (`coding/README.md`, "What the seed does not protect"). A set is kept apart
+from the PUBLIC set and from nothing else: no generator knows the sets of former seasons, and
+in the agentic suite 44 of the 276 pairs of those 24 seeds drew the same answer, names apart,
+for at least one task, so that the answer to one fits the other (`agentic/README.md`, "What a
+seed does not guarantee"). And in reasoning and text it is the prompt the generator keeps
+apart; that the public answer fails there is measured, not enforced.
+
+How the files keep to this: no generator prints the live seed or writes it into a file it
+produces (each says so at its head); rows carry the seed entry, which holds the word and the
+fingerprint, not the number. `selftest_aggregate_v2.py` checks that the number in
+`seed_live.txt` has the 15 digits or more that a generator draws and occurs, as a whole
+number, in no other file under `bench/v2`.
+
+**One disclosure, on record.** The table above is the rule; this is what happened. On
+2026-12-06 (20:05 UTC) a shell command of an agent session that worked on this benchmark
+printed the content of `seed_live.txt` once. The value of the live seed is therefore in one
+session transcript on the workstation, outside the benchmark folder, and it was part of that
+session's request to the model API: the value has left the workstation that once. The file
+itself was not changed. Scans of 2026-12-07 found the value in no other file of the benchmark
+folder. Because of this the season was rotated on 2026-12-07, before any v2.0 row existed:
+the printed seed was retired, `gen.py --live` drew a new one and rebuilt the five live sets
+(every fingerprint changed). The retired seed was used for no run, so there is nothing to
+publish with it. The rotation was made by a script that reports fingerprints only and checks
+that neither the generators' output nor any file of this folder holds the new value; the
+present seed has been printed nowhere.
+
+**What that rotation showed, and a record that was false.** Until 2026-12-08 the paragraph
+above ended with the words that the six selftests had been run again after the rotation. That
+was written before the runs had ended, and two of the six failed on the new sets:
+`selftest_aggregate_v2.py` and `coding/selftest.py`, and with them `bench\selftest_aggregate.py`
+(fourth external review, 3.1). The failing checks held statements that had been read off one
+pair of sets and written down as properties of the generators - which coding prompts do not
+depend on the seed, that one agentic opening message reads the same in both sets, the size
+range of the large long-context prompts. The new seed made each of them false. On 2026-12-08
+the five generators were changed so that what replaces those statements holds for every seed
+("What the seed protects", above), and the sets of all five suites were generated again,
+the live ones from the seed of 2026-12-07 (`seed_live.txt` still carries that day's date). The
+sets of coding, agentic and reasoning changed and carry new fingerprints (in reasoning one
+descriptive field of two tasks; no prompt and no answer); those of text and long-context
+code came out byte for byte as they were. On 2026-12-09 a further pass closed what the
+reviews of that work had left open: one reading of a number that is no count of tokens in the
+five checkers, further spellings of an approximation in the reasoning and text checkers, the
+selftests' handling of a task family named as an exception, and the place of the coding
+generator's work folder. No set was generated again in it. A final check of the same day - a
+rotation rehearsed on a copy of the benchmark folder, and a critic who went through the
+review item by item - left a dozen points, and a last pass closed them: the coding
+generator runs the public reference answers against every instance it draws, and one coding
+task family (`c07`) got a hidden case for every pair of its rules that could be confused;
+further spellings of an approximation in the reasoning and text checkers; one more reading
+of a recorded budget in the agentic harness, which no verdict depended on; and the places
+of `RUN_PLAN.md` that had retold the receipt of the copy to the GPU machine. In that pass
+the two coding sets were generated again, each from the seed it had, and carry new
+fingerprints; only `c07` differs in them. The other eight tests files are those of
+2026-12-08, byte for byte. The external auditor's report on that state, of the same day,
+was followed by one more pass, which changed checkers, the gate and documents and no
+generator and no set: a token count below zero is a damaged row in the five checkers; the
+agentic harness no longer hands a row with a damaged token count to its checker and to
+`aggregate.py` with an estimated count in its place; the gate got its rules on wall-clock
+cuts and engine aborts and on the tool calls of few passing runs ("The gate before the
+pool"); and the coding selftest now checks by exhaustion that the fixed hidden cases of
+`c07` tell all 48 of its rule sets apart. An independent check of that pass left two points
+in this folder, and a short pass of the same morning closed them: the gate's rule on stops
+also counts an agentic run that ended at its time limit between two turns ("The gate before
+the pool"), and the first sentence of "Rotating the season" now says itself what is
+published at a rotation. That short pass changed `pilot_check.py`,
+`selftest_aggregate_v2.py`, this file and `RUN_PLAN.md`, and no checker, no generator and
+no set. Another pass of that morning gave the coding selftest a mode for the width check
+over the 24 fixed seeds (`--width`; `RUN_PLAN.md`, section 8, point 17) and changed no
+generator and no set either. The last pass of that morning wrote the auditor's answers on
+that state into the documents - what a rotation publishes ("Rotating the season"), the rule
+on vendor cards ("How a run is made") and two open points that stay open - in this file,
+`RUN_PLAN.md`, `bench\METHODOLOGY.md`, `agentic\README.md` (a sentence of "Unfinished
+generations" and the sentences on rotation in its section on seeds) and the one check of
+`selftest_aggregate_v2.py` that holds the documents to what a rotation publishes; no other
+program, no generator and no set changed. On 2026-12-09, after that work, the six
+selftests of this folder (`reasoning`, `text`, `longctx_code`, `coding`, `agentic` and
+`selftest_aggregate_v2.py`) and `bench\selftest_aggregate.py` were run on the files as they
+are, and each ended with exit code 0: four of the suites before the three later passes,
+which changed nothing a check of those four reads (of `agentic\README.md` the agentic
+selftest reads only the lines of the section on seeds that name a task family excused from
+the redraw; there is none, and the last pass wrote none); the coding selftest once more
+after the pass that gave it the mode `--width`; and the other two after all three
+(`RUN_PLAN.md`, section 6, condition 9). One more pass of that morning brought the last
+sentences that still said to publish the old seed at a rotation to "Rotating the season" - in
+`reasoning\README.md`, `text\README.md` and the head comments of the generators of `agentic`,
+`reasoning` and `text`, in no line of code - and two sentences of `agentic\README.md` on the
+label `vendor_card`; after it the selftests of `reasoning`, `text` and `agentic`,
+`selftest_aggregate_v2.py` and `bench\selftest_aggregate.py` were run once more on the files
+as they are, and each ended with exit code 0 (the same condition has the times).
+
+**Rows of another set are refused everywhere.** The two sets share their task ids, so a row
+graded against the wrong tests file would get a verdict that means nothing. `aggregate.py` and
+`pilot_check.py` do not score a row whose `meta.tests_seed` (agentic: `meta.instance`, and
+`meta.tests_seed` where the row has one) is not that of the tests file they were given, nor a
+row that holds an answer and carries no such field: the model is unranked (`pilot_check.py`:
+the suite is `NOT OK`) and the exit code is 1. The suites' own command lines refuse such rows
+too, each saying how many: the coding, long-context, reasoning and text checkers refuse a
+results file that holds rows stamped with another set as a whole - nothing is scored, exit
+code 1 - and grade rows without a stamp as they stand; the agentic checker gives a row of
+another set no verdict, shows its cell as an error and ends with exit code 3.
+`selftest_aggregate_v2.py` compares this paragraph with those five files.
+
+Rotating the season, as it is done today: publish the old live `tests.json` of the five
+suites and the rows, and nothing else of the old season - no reference answer of any family
+(the old `ref/` folders stay on the workstation, and with them coding's `wrong/` and
+`accept/`); do NOT publish the old `seed_live.txt`, because the generator rebuilds every
+reference answer from it; move that file out of the benchmark folder and keep it on the
+workstation; run `python gen.py --live` in `agentic`, `reasoning` or `text` first (each of
+them draws a fresh seed when the file is missing and never overwrites one), then in `coding`
+and `longctx_code` (which only read the file). This holds until two things are done: the five
+narrow families (`c01`, `c12`, `c25` and `c26` of coding, `ag06` of agentic) are widened to
+at least 12 sets of rules, and the generators take a list of retired seeds ("What a rotation
+does not do", below). The kept seed is what that list will name; once both are done, a
+rotation publishes everything of the old season, the reference answers and the seed included.
+The new live sets carry new fingerprints, so the old rows are refused against them by every
+program named above; they are moved out of `results_v2_<suite>.jsonl` with the season. Scores
+of two seasons are measured on different instances and are not comparable cell by cell.
+
+After a rotation the six selftests of this folder and `bench\selftest_aggregate.py` are run,
+and each has to end with exit code 0 WITHOUT any file being edited: no check and no sentence
+is meant to be true of one live seed only. That was tried on 2026-12-08 with other seeds in
+the place of the live one, by the engineer of each suite on copies of the suite, and on
+2026-12-09 on copies of the whole benchmark folder: three scratch seasons in a rehearsal, and
+a fourth after the last change to a generator that day, with the generators as they are.
+Each time the seven selftests ended with exit code 0 and no file was edited (the
+checks that read the result rows of the published tables do not run in such a copy, which
+holds no rows). The checkers and the selftests were changed once more after that fourth
+rehearsal, by the pass that followed the auditor's report of 2026-12-09 and by the short
+pass after it - in nothing that reads a seed -, and no rotation has been rehearsed with
+them as they are. After a rotation
+`selftest_aggregate_v2.py` also prints, in a NOTE, which
+tests files the GPU machine does not hold yet (`RUN_PLAN.md`, section 6, condition 6). A
+selftest that fails after a rotation has found a statement of that kind, as on 2026-12-07;
+the new set is not used until the statement is found and corrected. (One thing a selftest does ask
+of the seed itself: the 15 digits or more of a drawn seed, above. A seed typed by hand has
+to be that long.) What the generators print on the way names task ids and counts and nothing
+of the seed: which tasks were drawn again to keep them apart from the public instance.
+
+Green selftests used not to be the whole acceptance of a rotation. Until 2026-12-09 the
+coding selftest printed, as a note, how many reference answers of the public set passed the
+new live set, and a rehearsal of that day drew a season in which one did (`c07_crowd_step`)
+while all seven selftests ended with exit code 0. Since then the coding generator runs
+those answers against every instance it draws and draws again when one passes, as the
+generators of long-context code and agentic do, and the coding selftest grades them against
+the new live set once more - as a check. What the operator does when a selftest fails after
+a rotation, whichever it is: the new sets are not copied to the GPU machine and not run;
+the failure is reported with the task and the check it names; the cause is corrected in
+the generator, the task module or the document - never by editing a set -; then the live
+sets are generated again, from the same seed while no row has been generated from it, and
+all the selftests are run again.
+
+What a rotation does not do: it keeps the new season apart from the public set and from
+nothing else. The old live set is open once it is published, and no generator excludes
+its instances from the new one. In the agentic suite a task of the new season can have the
+rules the old season drew for it, and a published old reference answer then fits it once
+the package name is exchanged (`agentic/README.md`, "What a rotation does not do"); coding
+families with few sets of rules can draw a retired season's rules again in the same way. And
+an old live set is rebuilt from its published seed only by the generators and task
+definitions of its own season: a seed names its instances for one state of the generator.
+
+Decided with the external auditor on 2026-12-09: the generators are to take a list of
+retired seeds and keep a new set apart from the sets of those seeds as they keep it apart
+from the public one, and the five narrow families - `c01`, `c12`, `c25` and `c26` of coding
+and `ag06` of agentic - are to be widened to at least 12 sets of rules. The five families
+were widened the same day (`coding/README.md`, `agentic/README.md`). The list of retired
+seeds is not built (`RUN_PLAN.md`, section 8, point 16). Until both are done, a rotation publishes no
+reference answer, of any family, and not the old `seed_live.txt`: the generator rebuilds
+every reference answer from the seed, so a published seed would publish them all, those of
+the narrow families among them. "Rotating the season", above, is written for that state: the
+old `tests.json` files and the rows are published, the reference answers and the seed are
+kept. After both are done a rotation publishes everything, the seed included.
+
+## Files of this folder
+
+| file | what it is |
+|---|---|
+| `coding/`, `reasoning/`, `text/`, `longctx_code/`, `agentic/` | the five suites |
+| `seed_live.txt` | the live seed; not to be published before the season is rotated, and at a rotation only once the five narrow task families are widened and the generators take a list of retired seeds ("Rotating the season") |
+| `aggregate.py` | the table: scores, intervals, leagues, the stage-two list |
+| `pilot_check.py` | the calibration gate between the pilot and the pool |
+| `selftest_aggregate_v2.py` | `python -B selftest_aggregate_v2.py` - selftest of the two programs above (`--no-study`, `--no-real` leave out the slow parts) |
+| `RUN_PLAN.md` | the plan of the first run, for the owner of the GPU machine to approve |
+| `README.md` | this file |
+
+## What does not exist yet
+
+- No model has been run on any suite. The difficulty ladders, the token budgets and the
+  tool-call limit are designs; the pilot is what measures them.
+- The weights of `I` (fixed on 2026-12-08) and the stage-two margin of 0.05 are choices made
+  before any data.
+- The two six-task suites are small: one task of them moves `I` three times as far as a
+  coding task, and their part of the pilot gate needs three samples per cell before it can
+  say "within the rule" (with one sample it can only say "too tight" or "undecided").
+  Growing `longctx_code` and `agentic` to 10 to 12 tasks is an open point for season 2.
+- The table is markdown and JSON. Nothing puts it on the published page.
+- The table has no speed column measured under fixed conditions: `bench\bench_speed.ps1`
+  writes such measurements to `results_speed.jsonl`, and nothing in this folder reads them.
+  That is an open point, left open on purpose on 2026-12-08: the script has never measured a
+  model, so no row of that file exists to build a reader on. Decided with the external
+  auditor on 2026-12-09: it stays open until the first real measurements on the GPU machine,
+  and the reader is written after them (`RUN_PLAN.md`, section 8, point 11). What the table
+  prints is the median output tokens and seconds per task of the quality runs.
+- Two rules of `pilot_check.py` are plain thresholds, not counts with bounds like its budget
+  rule: the one on tool calls and the one on stops - generations cut by the wall clock or
+  aborted by the engine, and agentic runs that ended at their time limit between two turns
+  (see "The gate before the pool"). Their numbers - 70%, 85% and 50% of the call
+  limit; 10% of a suite's generations, 2 in a small suite - were agreed with the external
+  auditor on 2026-12-09 and have been tried on no real run.
+- The level of the budget rule's tests on one model alone is open: each is made at 90%, which
+  lets the gate as a whole say "too tight" more often than one test does.
+- Of two things decided with the external auditor on 2026-12-09 one is not built (`RUN_PLAN.md`,
+  section 8, points 15 and 16): the five narrow task families were widened that day, and no
+  generator takes a list of retired seeds. Until both are done a rotation publishes the old
+  `tests.json` files and the rows only ("Rotating the season"). The third, a mode of the
+  coding selftest for the width check over the 24 fixed seeds, was built that day:
+  `python -B selftest.py --width 24` in `bench\v2\coding`.
+- The loop heuristics of the gate (on the text, and on the tool calls of an agentic run) have
+  not been tried on real runs.
+- `aggregate.py --agentic-isolation docker` has not been run: the workstation's Docker daemon
+  was not running when this was written. `--agentic-isolation none` and `--agentic-trust` are
+  exercised by the selftest.
+- The agentic harness has not started a real container on any machine (`agentic/README.md`,
+  "Isolation"). Installing Docker on the GPU machine is the coordinator's task by the owner's
+  decision of 2026-12-07. State on 2026-12-08, as the coordinator reported it: prepared, not
+  installed - the Windows features it needs are enabled and wait for a restart of the machine,
+  and the installer is downloaded; the installation follows that restart, which is the owner's
+  action. The agentic suite does not run there before it is done (`RUN_PLAN.md`, section 6,
+  condition 4).
+- Three vendor cards were entered on 2026-12-08, for the pool models Darwin-27B-RSI,
+  Qwen-AgentWorld-35B-A3B and Muse-Glimmer-30B, and a fourth entry on 2026-12-09, for
+  Inkling-2-Mini: its card does not mention sampling parameters at all, and the entry holds
+  the one value that the `generation_config.json` of its author's repository states
+  (`bench\vendor_cards.json` is the list, and its head states the rule: such a file is used
+  only when the author's README does not mention sampling parameters at all, and a README
+  that gives ranges or only the conditions of the author's own evaluations gives no entry;
+  `bench\_staging_runners_v2\DEPLOY.md`, section 7, gives the addresses of the cards and what
+  was read and not entered - no entry for Suri-Qwen3.8-27B-Uncensored and none for
+  gemma-4-31B-it-scotoma-2, decided on 2026-12-09). None of the four has been run on
+  Benchmark v2.0. The first three have not been run in the no-sampler arm of the published
+  suites either; Inkling-2-Mini has rows of that arm from the sampling study of 2026-12-05,
+  generated on the engine's defaults before it had an entry. So no row labelled
+  `vendor_card` exists, and no request of any engine has carried a card's values.

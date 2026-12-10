@@ -1,0 +1,30 @@
+{
+ "id": "l01_tank_balance_30k",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "misses the last movement of the tank",
+   "response": "ANSWER: 3050"
+  },
+  {
+   "mistake": "also applies the movement logged before the stock-take",
+   "response": "ANSWER: 950"
+  },
+  {
+   "mistake": "reports the stock-take figure and ignores the movements",
+   "response": "ANSWER: 3600"
+  },
+  {
+   "mistake": "also applies a movement of the look-alike tank M-94",
+   "response": "ANSWER: 1100"
+  },
+  {
+   "mistake": "adds every figure instead of subtracting the draws",
+   "response": "ANSWER: 6250"
+  },
+  {
+   "mistake": "gives a range instead of a figure",
+   "response": "ANSWER: between 2300 and 2400"
+  }
+ ]
+}

@@ -1,0 +1,78 @@
+{
+ "c05_window_throttle": [
+  {
+   "file": "accept_public/c05_window_throttle__bisect_per_user.py",
+   "label": "bisect_per_user",
+   "what": "sorted list of accepted timestamps per user with binary search (O(n log n)); returns a tuple"
+  }
+ ],
+ "c13_paint_runs": [
+  {
+   "file": "accept_public/c13_paint_runs__segment_tree.py",
+   "label": "segment_tree",
+   "what": "lazy-assignment segment tree over compressed coordinates (recursive): O(m log m), the slowest correct approach in pure Python"
+  },
+  {
+   "file": "accept_public/c13_paint_runs__sweep_heap.py",
+   "label": "sweep_heap",
+   "what": "sweep over the breakpoints with a heap of open strokes; returns tuples instead of lists"
+  },
+  {
+   "file": "accept_public/c13_paint_runs__interval_map.py",
+   "label": "interval_map",
+   "what": "ordered map of disjoint intervals, strokes applied in order"
+  }
+ ],
+ "c14_leaders_expiring": [
+  {
+   "file": "accept_public/c14_leaders_expiring__segment_tree.py",
+   "label": "segment_tree",
+   "what": "recursive max segment tree over the sorted keys instead of a heap with lazy deletion"
+  },
+  {
+   "file": "accept_public/c14_leaders_expiring__sorted_list_bisect.py",
+   "label": "sorted_list_bisect",
+   "what": "one sorted list of (total, key) entries kept with bisect.insort: list moves at memmove speed, fast enough by a wide margin"
+  }
+ ],
+ "c17_freeze_clock": [
+  {
+   "file": "accept_public/c17_freeze_clock__readline_program.py",
+   "label": "readline_program",
+   "what": "line-by-line input, list-of-pairs bookkeeping, output without a trailing newline, main guard"
+  }
+ ],
+ "c18_merge_ban": [
+  {
+   "file": "accept_public/c18_merge_ban__lazy_member_sets.py",
+   "label": "lazy_member_sets",
+   "what": "foe sets of people resolved through find() when two groups are checked, smaller set scanned, sets united small-to-large"
+  }
+ ],
+ "c19_shift_cover": [
+  {
+   "file": "accept_public/c19_shift_cover__heap_sweep.py",
+   "label": "heap_sweep",
+   "what": "shortest-path formulation: shifts sorted by start, a heap of chains by cost"
+  },
+  {
+   "file": "accept_public/c19_shift_cover__segment_tree.py",
+   "label": "segment_tree",
+   "what": "the DP with a segment tree over the end times for the range minimum"
+  }
+ ],
+ "c21_proj_zones": [
+  {
+   "file": "accept_public/c21_proj_zones__longest_slice_first.md",
+   "label": "longest_slice_first",
+   "what": "another correct repair: tries the longest slice of the postcode first and returns at the first one that is a prefix"
+  }
+ ],
+ "c29_mod_txstore": [
+  {
+   "file": "accept_public/c29_mod_txstore__transaction_calls_return_values.py",
+   "label": "transaction_calls_return_values",
+   "what": "begin() returns the new depth, commit() and rollback() return True: the prompt leaves these return values open"
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "id": "r01_timeline",
+ "seed": 20261205,
+ "wrong": [
+  {
+   "mistake": "keeps the order of the notes instead of sorting by time",
+   "response": "BEGIN\n13:15 AL-791 north conveyor stalled\n19:30 AL-316 forklift battery overheated\n08:45 AL-193 smoke sensor tripped\n07:00 AL-646 power dip east feeder\n18:20 AL-834 compressor cut out\n13:45 AL-437 sprinkler valve leak\n11:00 AL-324 pressure drop line B\nEND"
+  },
+  {
+   "mistake": "leaves a pm time in 12-hour form",
+   "response": "BEGIN\n07:00 AL-646 power dip east feeder\n08:45 AL-193 smoke sensor tripped\n11:00 AL-324 pressure drop line B\n13:15 AL-791 north conveyor stalled\n1:45 pm AL-437 sprinkler valve leak\n18:20 AL-834 compressor cut out\n19:30 AL-316 forklift battery overheated\nEND"
+  },
+  {
+   "mistake": "drops the pm, turning an afternoon time into a morning one",
+   "response": "BEGIN\n07:00 AL-646 power dip east feeder\n08:45 AL-193 smoke sensor tripped\n11:00 AL-324 pressure drop line B\n13:15 AL-791 north conveyor stalled\n01:45 AL-437 sprinkler valve leak\n18:20 AL-834 compressor cut out\n19:30 AL-316 forklift battery overheated\nEND"
+  },
+  {
+   "mistake": "reads 'a quarter to H' as a quarter past H",
+   "response": "BEGIN\n07:00 AL-646 power dip east feeder\n09:15 AL-193 smoke sensor tripped\n11:00 AL-324 pressure drop line B\n13:15 AL-791 north conveyor stalled\n13:45 AL-437 sprinkler valve leak\n18:20 AL-834 compressor cut out\n19:30 AL-316 forklift battery overheated\nEND"
+  },
+  {
+   "mistake": "one line runs over the word limit",
+   "response": "BEGIN\n07:00 AL-646 power dip east feeder\n08:45 AL-193 smoke sensor tripped\n11:00 AL-324 pressure drop line B reported by the night shift supervisor on his round\n13:15 AL-791 north conveyor stalled\n13:45 AL-437 sprinkler valve leak\n18:20 AL-834 compressor cut out\n19:30 AL-316 forklift battery overheated\nEND"
+  },
+  {
+   "mistake": "leaves one event out",
+   "response": "BEGIN\n07:00 AL-646 power dip east feeder\n08:45 AL-193 smoke sensor tripped\n11:00 AL-324 pressure drop line B\n13:15 AL-791 north conveyor stalled\n13:45 AL-437 sprinkler valve leak\n18:20 AL-834 compressor cut out\nEND"
+  }
+ ]
+}

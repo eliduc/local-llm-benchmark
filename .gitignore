@@ -1,0 +1,448 @@
+*
+# ^ FIRST LINE: everything is ignored. A file enters the repository only through an explicit
+#   re-include below. Every re-include is a path from the repository root (it begins with "/"),
+#   so a file of the same name in a folder of kept copies cannot come in by accident.
+#   The never-list at the end is repeated on purpose: it comes last, so it wins over every
+#   re-include above it. repo_guard.py checks the same list once more before a commit.
+#
+# A line that begins with "#HELD" is a re-include that is switched OFF: it names a file that is
+# part of the benchmark and stays out of the repository until the reason written next to it is
+# gone. A file can be added to a public history later; it can never be taken out of one.
+# To let such a file in: remove the reason, then delete the "#HELD " in front of its "!/..." line,
+# and remove its entry from the list HELD in repo_guard.py in the same commit. The guard repeats
+# the held names on purpose and refuses the file until then; its self-test fails while the two
+# lists differ.
+
+# directories may be entered (a file inside is still ignored unless it is re-included below)
+!*/
+
+# ---------------------------------------------------------------- files the repository itself needs
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+# what each commit changed (added 2026-12-09)
+!/CHANGELOG.md
+!/repo_guard.py
+# one command that runs the checks which pass in a clone
+!/run_public_checks.py
+# the three hooks as files (git never commits .git/hooks), and the script that copies them there
+!/tools_repo/install_hooks.py
+!/tools_repo/hooks/pre-commit
+!/tools_repo/hooks/pre-merge-commit
+!/tools_repo/hooks/pre-push
+#HELD a workflow file makes GitHub run it on every push, on the owner's quota of Actions minutes.
+#HELD The file is written and waits for the owner to switch it on.
+#HELD !/.github/workflows/ci.yml
+
+# ---------------------------------------------------------------- documents
+!/METHODOLOGY.md
+!/LOCKING.md
+!/requirements.txt
+#HELD one line spells a folder path of the grading workstation, three lines point to notes that are
+#HELD not published, and the description of what else the two machines hold waits for the owner.
+#HELD !/SECURITY.md
+
+# ---------------------------------------------------------------- scoring, grading, building, publishing
+!/scoring.py
+!/grader.py
+!/grader_text.py
+!/grader_reason.py
+!/response_norm.py
+!/master_table.py
+!/build_combined.py
+!/summary_table.py
+!/study_table.py
+!/test_descriptions.py
+!/publish.ps1
+!/selftest_publish.ps1
+# the gate that publish.ps1 runs on every file before it is copied (added 2026-12-09)
+!/publish_gate.py
+#HELD the builder of the knowledge pages. Its local bundle is built from working notes that are not
+#HELD published; the owner decided on 2026-12-09 that the builder stays out.
+#HELD !/gen_okf.py
+# diagnostic commands METHODOLOGY.md section 5 names
+!/score_tags.py
+!/per_cell.py
+!/quick_grade.py
+!/build_report.py
+# normalisation tools (selftest_normalize_guard.py tests them)
+!/normalize_all.py
+!/normalize_channel_rows.py
+!/normalize_sweep.py
+# retired on 2026-12-06: they exit with a message; METHODOLOGY.md names them, selftest_aggregate.py checks that
+!/build_dashboard_reason.py
+!/build_dashboard_text.py
+!/build_pdf_reason.py
+!/build_pdf_text.py
+!/make_pdf.py
+!/gen_fillplan.py
+# three small scripts of June 2026 that run code through the grader's launcher
+!/gtest.py
+!/vlong.py
+!/refcheck.py
+
+# ---------------------------------------------------------------- selftests of the published tables
+!/selftest_aggregate.py
+!/selftest_coding.py
+!/selftest_coding_tests.py
+!/selftest_descriptions.py
+!/selftest_norm.py
+!/selftest_normalize_guard.py
+!/selftest_reason.py
+!/selftest_reason_audit.py
+!/selftest_runner_deploy.py
+!/selftest_text.py
+!/selftest_wtf.py
+
+# ---------------------------------------------------------------- test definitions of the published tables, and their generators
+!/tests.json
+!/tests2.json
+!/tests3.json
+!/tests4.json
+!/tests5.json
+!/tests_all.json
+!/tests_longctx.json
+!/tests_text.json
+!/tests_reason3.json
+!/gen_tests_all.py
+!/gen_longctx.py
+!/build_tests_text.py
+#HELD the generator of the reasoning set: it holds the seed of that set, which is not published. The ten
+#HELD tasks themselves are in tests_reason3.json, and the published page describes each with its answer.
+#HELD !/build_tests_reason3.py
+#HELD third-party material: the five WTF tasks restate problems A-E of AtCoder World Tour Finals 2026,
+#HELD and five of the oracle files carry the sample cases of the original statements.
+#HELD !/tests_wtf.json
+#HELD !/wtf_oracles/*.py
+# the CPU-time helper of the WTF grading (our own code, no task content)
+!/wtf_tools/*.py
+
+# ---------------------------------------------------------------- registry
+!/models_meta.json
+#HELD one note holds two network addresses; the notes also point to working notes that are not published.
+#HELD !/known_models.txt
+
+# ---------------------------------------------------------------- derived tables: OUT
+#HELD ten cells quote an error text with a path under a user profile of the grading workstation;
+#HELD without the corpus the file does not rebuild the page anyway.
+#HELD !/master_cells.json
+#HELD a generated export that nothing which publishes scores reads any more
+#HELD !/master_matrix.csv
+
+# ---------------------------------------------------------------- the runner set: the staged source ...
+!/_staging_runners_v2/DEPLOY.md
+!/_staging_runners_v2/SHA256SUMS.txt
+!/_staging_runners_v2/bench_lcpp_suite.ps1
+!/_staging_runners_v2/bench_lcpp_wtf.ps1
+!/_staging_runners_v2/bench_lock.ps1
+!/_staging_runners_v2/bench_new_model.ps1
+!/_staging_runners_v2/bench_new_reason.ps1
+!/_staging_runners_v2/bench_new_text.ps1
+!/_staging_runners_v2/bench_speed.ps1
+!/_staging_runners_v2/bench_v2.ps1
+!/_staging_runners_v2/bench_wtf.ps1
+!/_staging_runners_v2/device_overrides.json
+!/_staging_runners_v2/driver_drain.ps1
+!/_staging_runners_v2/repro_meta.ps1
+!/_staging_runners_v2/retrunc_coding.ps1
+!/_staging_runners_v2/retrunc_lcpp.ps1
+!/_staging_runners_v2/retrunc_lcpp_coding.ps1
+!/_staging_runners_v2/runbench_retrunc.ps1
+!/_staging_runners_v2/selftest_aux_runners.ps1
+!/_staging_runners_v2/vendor_cards.json
+!/_staging_runners_v2/tools/make_reason.py
+#HELD two of the 21 files of the set: one calls a script by a path under a user profile, the sample
+#HELD texts of the other carry a private name. Both are pinned by SHA256SUMS.txt, so a change of either
+#HELD is a change of the set (new list, new copy to the GPU machine) and is not made in passing.
+#HELD !/_staging_runners_v2/retrunc_minicpm.ps1
+#HELD !/_staging_runners_v2/selftest_runners.ps1
+#HELD the record of the last copy of the set to the GPU machine (hours, free disk space, installed models)
+#HELD !/_staging_runners_v2/DEPLOYED_*.json
+#HELD !/_staging_runners_v2/SHA256SUMS_deployed_*.txt
+
+# ---------------------------------------------------------------- ... and the copy in the benchmark directory that the selftests run
+# (the same files, byte for byte: selftest_runner_deploy.py compares the two; git stores each content once)
+!/bench_lcpp_suite.ps1
+!/bench_lcpp_wtf.ps1
+!/bench_lock.ps1
+!/bench_new_model.ps1
+!/bench_new_reason.ps1
+!/bench_new_text.ps1
+!/bench_speed.ps1
+!/bench_v2.ps1
+!/bench_wtf.ps1
+!/device_overrides.json
+!/driver_drain.ps1
+!/repro_meta.ps1
+!/retrunc_coding.ps1
+!/retrunc_lcpp.ps1
+!/retrunc_lcpp_coding.ps1
+!/runbench_retrunc.ps1
+!/selftest_aux_runners.ps1
+!/vendor_cards.json
+!/tools/make_reason.py
+#HELD the same two files as above
+#HELD !/retrunc_minicpm.ps1
+#HELD !/selftest_runners.ps1
+
+# ---------------------------------------------------------------- the ten runner scripts of June 2026
+# (METHODOLOGY.md 6.2 quotes the token budgets they sent; selftest_aggregate.py reads the literals from them)
+!/runbench.ps1
+!/runbench2.ps1
+!/runbench3.ps1
+!/runbench4.ps1
+!/runbench5.ps1
+!/runbench6.ps1
+!/runbench_fill.ps1
+!/runbench_long.ps1
+!/runbench_lcpp.ps1
+!/runbench_lcpp_long.ps1
+
+# ---------------------------------------------------------------- Benchmark v2.0: everything but the live parts
+!/v2/README.md
+#HELD a working document: the plan of the first run, with the state of the GPU machine
+#HELD and the questions put to its owner.
+#HELD !/v2/RUN_PLAN.md
+!/v2/aggregate.py
+!/v2/pilot_check.py
+!/v2/selftest_aggregate_v2.py
+# per suite: generator, checker, selftest, README, the PUBLIC instance set and its reference answers
+!/v2/*/README.md
+!/v2/*/gen.py
+!/v2/*/checker.py
+!/v2/*/selftest.py
+!/v2/*/tests_public.json
+!/v2/*/ref_public/**
+# coding
+!/v2/coding/lib/*.py
+!/v2/coding/tasks/*.py
+!/v2/coding/wrong_public/**
+!/v2/coding/accept_public/**
+# reasoning
+!/v2/reasoning/crosscheck.py
+!/v2/reasoning/rlib/*.py
+# text
+!/v2/text/solve.py
+!/v2/text/genlib/*.py
+# long-context code
+!/v2/longctx_code/lc_filler.py
+!/v2/longctx_code/lc_oracle.py
+!/v2/longctx_code/lc_skins.py
+!/v2/longctx_code/lc_tasks.py
+!/v2/longctx_code/lc_world.py
+# agentic
+!/v2/agentic/harness.py
+!/v2/agentic/mock_server.py
+!/v2/agentic/taskdefs/*.py
+
+# ================================================================= THE NEVER-LIST (last lines: they win)
+# the live seed, under any name and in any folder
+seed_live*
+*seed_live*
+# the live instance sets and the live answer folders of Benchmark v2.0, here and in every kept copy
+/v2/*/tests.json
+/v2/*/ref/
+/v2/coding/wrong/
+/v2/coding/accept/
+**/v2/*/tests.json
+**/v2/*/ref/
+**/v2/coding/wrong/
+**/v2/coding/accept/
+_work*/
+# the corpus of model answers and every copy of it; rows, error logs and transcripts of v2.0 runs
+results*.jsonl
+results*.jsonl*
+purged_*
+*.jsonl
+*.jsonl.*
+*.transcripts/
+# kept copies, caches, bytecode
+/_backup*/
+/_snapshot*/
+/_bak*/
+/_archive*/
+__pycache__/
+*.pyc
+*.bak
+*.bak*
+master_table_cache.json
+# logs
+*.log
+publish_log_*
+selftest_log_*
+# generated pages and notes that are built from working notes; handoff notes
+/knowledge/
+/_handoff/
+# model weights, archives, built reports
+*.gguf
+*.zip
+*.pdf
+# things that look like credentials; the private word list of repo_guard.py
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+*token*.txt
+*secret*
+repo_guard_private.txt
+# ---- added after the external audit of 2026-12-09 (the same names are on the never-list of repo_guard.py)
+# a live instance set at any depth and under another name; a "ref" folder at any depth under v2.
+# (Under v2 the only tests file that is re-included above is /v2/<suite>/tests_public.json.)
+/v2/**/tests.json
+**/v2/**/tests.json
+/v2/*/*/**/tests*.json
+*tests*live*
+*live*tests*
+/v2/**/ref/
+# a text file named as a seed file; the guard's file of retired seeds (it lies in the git directory)
+*seed*.txt
+repo_guard_retired*
+# the corpus of model answers in another format
+results*.json
+results*.ndjson
+results*.csv
+results*.tsv
+results*.txt
+# leftovers of editors, of merges and of the system
+*~
+*.orig
+*.rej
+*.tmp
+*.temp
+*.swp
+*.swo
+.#*
+Thumbs.db
+desktop.ini
+.DS_Store
+# generated pages
+*.html
+*.htm
+*.xhtml
+*.mhtml
+# model weights
+*.ggml
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.h5
+*.hdf5
+*.tflite
+*.mlmodel
+*.pb
+*.npy
+*.npz
+*.pkl
+*.pickle
+*.joblib
+# data bases and tables in a binary format
+*.db
+*.db3
+*.sqlite
+*.sqlite2
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.mdb
+*.accdb
+*.duckdb
+*.lmdb
+*.parquet
+*.feather
+*.arrow
+*.orc
+# archives
+*.7z
+*.tar
+*.gz
+*.tgz
+*.bz2
+*.xz
+*.zst
+*.rar
+*.cab
+*.whl
+*.jar
+# office documents
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.pptx
+*.ppt
+*.odt
+*.ods
+# programs in binary form
+*.exe
+*.dll
+*.so
+*.dylib
+*.pyd
+*.pyo
+*.msi
+*.iso
+*.img
+*.dmg
+*.obj
+*.lib
+*.class
+*.wasm
+# ---- added after the review of 2026-12-09 (the same names are on the never-list of repo_guard.py)
+# rows of model answers in another line format
+*.ndjson
+# a .gitignore below the top folder: this file alone decides what enters
+/*/**/.gitignore
+# files that programs keep passwords, keys or cookies in
+.netrc
+_netrc
+.git-credentials
+.npmrc
+.pypirc
+.pgpass
+.htpasswd
+.dockercfg
+.s3cfg
+.boto
+known_hosts
+authorized_keys
+id_ecdsa*
+id_ed25519*
+id_dsa*
+credential*.json
+credential*.yml
+credential*.yaml
+credential*.txt
+credential*.ini
+credential*.csv
+cookies*.txt
+.ssh/
+.aws/
+.gnupg/
+.docker/
+.kube/
+.azure/
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.kdbx
+*.ppk
+*.ovpn
+# ---- the copy target of publish.ps1
+# the local file that gives publish.ps1 its copy target: it holds the name of a machine. (This name
+# is not on the never-list of repo_guard.py. The guard refuses the file all the same: no line above
+# lets it in, and the guard refuses every file that this .gitignore ignores.)
+publish_target.local.txt
+publish_target*.txt

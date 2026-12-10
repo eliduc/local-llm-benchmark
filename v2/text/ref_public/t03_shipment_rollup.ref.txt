@@ -1,0 +1,20 @@
+[
+ {
+  "warehouse": "Gregiton",
+  "best_month": "2031-04",
+  "best_month_kg": 2790,
+  "top_carrier": "Viniam Works"
+ },
+ {
+  "warehouse": "Pakarastby",
+  "best_month": "2031-04",
+  "best_month_kg": 4200,
+  "top_carrier": "Sumos Holdings"
+ },
+ {
+  "warehouse": "Zekorhaven",
+  "best_month": "2031-06",
+  "best_month_kg": 7360,
+  "top_carrier": "Viniam Works"
+ }
+]

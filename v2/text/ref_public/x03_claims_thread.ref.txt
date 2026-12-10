@@ -1,0 +1,57 @@
+[
+ {
+  "id": "T-415",
+  "opened": "2031-03-02",
+  "status": "closed",
+  "amount_cents": 104775,
+  "handler": "Thewand",
+  "attachments": [
+   "DOC-916"
+  ],
+  "duplicate_of": null
+ },
+ {
+  "id": "T-449",
+  "opened": "2031-03-02",
+  "status": "open",
+  "amount_cents": 374990,
+  "handler": "Skubi",
+  "attachments": [
+   "DOC-257",
+   "DOC-721"
+  ],
+  "duplicate_of": null
+ },
+ {
+  "id": "T-497",
+  "opened": "2031-03-02",
+  "status": "closed",
+  "amount_cents": 235275,
+  "handler": "Quokirk",
+  "attachments": [
+   "DOC-204"
+  ],
+  "duplicate_of": null
+ },
+ {
+  "id": "T-740",
+  "opened": "2031-03-07",
+  "status": "closed",
+  "amount_cents": 152400,
+  "handler": "Skubi",
+  "attachments": [],
+  "duplicate_of": "T-497"
+ },
+ {
+  "id": "T-928",
+  "opened": "2031-03-03",
+  "status": "pending",
+  "amount_cents": 142600,
+  "handler": null,
+  "attachments": [
+   "DOC-853",
+   "DOC-865"
+  ],
+  "duplicate_of": null
+ }
+]

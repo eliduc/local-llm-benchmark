@@ -1,0 +1,105 @@
+{
+  "_comment": "Diverse coding test suite for local LLM benchmarking. Each test: the model is given `prompt`; the harness (grader.py) takes the model's code from the fenced code block(s) of the DELIVERED answer - reasoning is cut away first (grader.answer_text); for a python test the LAST block that defines the names the asserts call is the answer (grader.answer_candidates, ANSWER_BLOCK_RULE), for sqlite and stdio tests - and for python answers in which no block defines those names - up to 3 blocks from the end plus the first block are tried and any may pass (grader.extract_code_candidates) - then runs verification. verify_type=python: the model code is loaded in a subprocess, then `asserts` (Python) runs against its names (must raise on failure). verify_type=sqlite: model SQL is run against an in-memory fixture and its ROWS are compared to `expected` (column names are not compared). verify_type=structural: model output is checked for all `must_contain` (case-insensitive substrings). Scoring is pass/fail per test. Since 2026-12-05: sqlite tests may list `more_cases` ({setup, expected} pairs that must ALL pass as well as the primary fixture); structural tests may list `must_contain_any` (groups of substrings, at least one of each group must be present). `prompt` strings are FROZEN - never edit one (models already generated against them cannot be re-run); change asserts and fixtures only, then run gen_tests_all.py (tests_all.json is generated from the split files) and selftest_coding_tests.py. test_descriptions.py says in words what every hidden check verifies; selftest_descriptions.py fails when a description and its test disagree, so update both together.",
+  "tests": [
+    {
+      "id": "t01_lis",
+      "title": "Algorithm: Longest Increasing Subsequence",
+      "category": "algorithm",
+      "lang": "python",
+      "prompt": "Write a Python function `lis(nums: list[int]) -> int` that returns the length of the longest strictly increasing subsequence of `nums`. It must run in O(n log n) time. Return only a single ```python code block, no explanation.",
+      "verify_type": "python",
+      "asserts": "assert lis([10,9,2,5,3,7,101,18]) == 4\nassert lis([0,1,0,3,2,3]) == 4\nassert lis([7,7,7,7]) == 1\nassert lis([]) == 0\nassert lis([1]) == 1\nassert lis(list(range(1000))) == 1000\nassert lis(list(range(1000,0,-1))) == 1\n# \"It must run in O(n log n) time\" is a hard requirement of the prompt, so it is tested: 240,000\n# numbers. The first half rises with jitter (the longest increasing subsequence is tens of\n# thousands long), the second half is pseudo-random over the whole range (insertions land all\n# over it). O(n^2) dynamic programming needs ~3e10 steps here and a linear scan of the tails\n# array ~1e10 - both far beyond the grader's 60 s timeout; O(n log n) takes a fraction of a second.\n_lis_m = 120000\n_lis_x = 20261205\n_lis_big = []\nfor _lis_i in range(2 * _lis_m):\n    _lis_x = (_lis_x * 1103515245 + 12345) % 2147483648\n    _lis_r = _lis_x >> 8\n    _lis_big.append(3 * _lis_i + _lis_r % 8 if _lis_i < _lis_m else _lis_r % (3 * _lis_m))\n_lis_got = lis(_lis_big)\nassert _lis_got == 91814, 'wrong answer on %d numbers: %r' % (len(_lis_big), _lis_got)"
+    },
+    {
+      "id": "t02_lru",
+      "title": "Data structure: O(1) LRU cache",
+      "category": "data-structure",
+      "lang": "python",
+      "prompt": "Implement a class `LRUCache` in Python with `__init__(self, capacity: int)`, `get(self, key: int) -> int` (returns -1 if absent), and `put(self, key: int, value: int) -> None`. When capacity is exceeded, evict the least-recently-used item. get and put must be average O(1). Return only a single ```python code block.",
+      "verify_type": "python",
+      "asserts": "c = LRUCache(2)\nc.put(1,1); c.put(2,2)\nassert c.get(1) == 1\nc.put(3,3)\nassert c.get(2) == -1\nc.put(4,4)\nassert c.get(1) == -1\nassert c.get(3) == 3\nassert c.get(4) == 4\n# \"get and put must be average O(1)\" is a hard requirement of the prompt, so it is tested at a\n# size where it shows: 180,000 keys, 180,000 gets, 30,000 evictions - a fraction of a second for\n# a hash map with a linked list / OrderedDict. A cache that searches a list on every access, or\n# scans every key to find the one to evict, needs minutes and runs into the grader's 60 s timeout.\n_lru_n, _lru_e = 180000, 30000\n_lru = LRUCache(_lru_n)\nfor _lru_i in range(_lru_n): _lru.put(_lru_i, _lru_i + 1)\n_lru_x = 20261205; _lru_bad = 0\nfor _ in range(_lru_n):  # pseudo-random gets; keys 0.._lru_e-1 are never touched again\n    _lru_x = (_lru_x * 1103515245 + 12345) % 2147483648\n    _lru_k = _lru_e + (_lru_x >> 8) % (_lru_n - _lru_e)\n    if _lru.get(_lru_k) != _lru_k + 1: _lru_bad += 1\nassert _lru_bad == 0, '%d wrong get() results for keys that are in the cache' % _lru_bad\nfor _lru_i in range(_lru_n, _lru_n + _lru_e):  # each new key evicts one of the untouched keys\n    _lru.put(_lru_i, _lru_i + 1)\n    if _lru.get(_lru_i) != _lru_i + 1: _lru_bad += 1\nassert _lru_bad == 0, '%d keys could not be read back right after put()' % _lru_bad\nassert all(_lru.get(_lru_i) == -1 for _lru_i in range(_lru_e)), 'the least-recently-used keys were not the ones evicted'\nassert all(_lru.get(_lru_i) == _lru_i + 1 for _lru_i in range(_lru_e, _lru_n + _lru_e, 997)), 'a key that was not least-recently-used is gone'"
+    },
+    {
+      "id": "t03_fix_bsearch",
+      "title": "Debug: fix a buggy binary search",
+      "category": "bug-fix",
+      "lang": "python",
+      "prompt": "The following binary search has bugs (it can miss elements and infinite-loop). Fix it. Keep the signature `def bsearch(a: list[int], target: int) -> int` returning the index of target or -1.\n\n```python\ndef bsearch(a, target):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) / 2\n        if a[mid] == target:\n            return mid\n        elif a[mid] < target:\n            lo = mid\n        else:\n            hi = mid\n    return -1\n```\nReturn only the corrected ```python code block.",
+      "verify_type": "python",
+      "asserts": "a=[1,3,5,7,9,11]\nassert bsearch(a,7)==3\nassert bsearch(a,1)==0\nassert bsearch(a,11)==5\nassert bsearch(a,4)==-1\nassert bsearch([],5)==-1\nassert bsearch([2],2)==0\nassert bsearch([2],3)==-1"
+    },
+    {
+      "id": "t04_roman",
+      "title": "Spec adherence: roman numeral round-trip",
+      "category": "correctness",
+      "lang": "python",
+      "prompt": "Write two Python functions: `int_to_roman(n: int) -> str` (1 <= n <= 3999) and `roman_to_int(s: str) -> int`. They must be exact inverses. Return only one ```python code block containing both.",
+      "verify_type": "python",
+      "asserts": "assert int_to_roman(1)=='I'\nassert int_to_roman(4)=='IV'\nassert int_to_roman(9)=='IX'\nassert int_to_roman(58)=='LVIII'\nassert int_to_roman(1994)=='MCMXCIV'\nassert int_to_roman(3999)=='MMMCMXCIX'\nfor n in range(1,4000):\n    assert roman_to_int(int_to_roman(n))==n"
+    },
+    {
+      "id": "t05_parse_logs",
+      "title": "Parsing/regex: structured log extraction",
+      "category": "parsing",
+      "lang": "python",
+      "prompt": "Write `parse_log_line(line: str) -> dict` that parses a Common Log Format line like:\n`127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /index.html HTTP/1.0\" 200 2326`\nReturn a dict with keys: ip, user, method, path, status (int), size (int). For the user field, if it is '-', return None. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "r = parse_log_line('127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /index.html HTTP/1.0\" 200 2326')\nassert r['ip']=='127.0.0.1'\nassert r['user']=='frank'\nassert r['method']=='GET'\nassert r['path']=='/index.html'\nassert r['status']==200\nassert r['size']==2326\nr2 = parse_log_line('10.0.0.5 - - [01/Jan/2021:00:00:00 +0000] \"POST /api/v1/login HTTP/1.1\" 403 0')\nassert r2['user'] is None\nassert r2['method']=='POST' and r2['path']=='/api/v1/login' and r2['status']==403 and r2['size']==0"
+    },
+    {
+      "id": "t06_sql_nth_salary",
+      "title": "SQL: Nth highest distinct salary",
+      "category": "sql",
+      "lang": "sql",
+      "prompt": "Given a table `Employee(id INTEGER, salary INTEGER)`, write a single SQL query (SQLite dialect) that returns exactly one column aliased `res` containing the 2nd highest DISTINCT salary, or NULL if it does not exist. Return only one ```sql code block with the query.",
+      "verify_type": "sqlite",
+      "setup": "CREATE TABLE Employee(id INTEGER, salary INTEGER); INSERT INTO Employee VALUES (1,100),(2,200),(3,300),(4,200);",
+      "expected": [[200]],
+      "more_cases": [
+        {"setup": "CREATE TABLE Employee(id INTEGER, salary INTEGER); INSERT INTO Employee VALUES (1,100);", "expected": [[null]]},
+        {"setup": "CREATE TABLE Employee(id INTEGER, salary INTEGER);", "expected": [[null]]},
+        {"setup": "CREATE TABLE Employee(id INTEGER, salary INTEGER); INSERT INTO Employee VALUES (1,100),(2,100),(3,100);", "expected": [[null]]},
+        {"setup": "CREATE TABLE Employee(id INTEGER, salary INTEGER); INSERT INTO Employee VALUES (1,300),(2,300),(3,200),(4,100);", "expected": [[200]]}
+      ],
+      "_comment": "more_cases added 2026-12-05 (audit #12). The prompt asks for the 2nd highest DISTINCT salary 'or NULL if it does not exist', and the single fixture reached neither half of that: it has no NULL case, and its only duplicate is not the top salary. 27 of 193 passing models returned no row at all (bare LIMIT 1 OFFSET 1) or a wrong value on the NULL branch. Cases 1-3 (one salary, empty table, all salaries equal) must each return exactly one row holding NULL; case 4 repeats the TOP salary, so a query that skips one row instead of one distinct value returns 300 instead of 200. The alias `res` the prompt asks for is NOT verified: the sqlite runner compares rows, not column names. Measured on the stored answers 2026-12-06: all 157 that pass these five fixtures do name the column res, so checking it would change no verdict today."
+    },
+    {
+      "id": "t07_rate_limiter",
+      "title": "Concurrency: token-bucket rate limiter",
+      "category": "concurrency",
+      "lang": "python",
+      "prompt": "Implement a thread-safe token-bucket rate limiter class `RateLimiter(rate: float, capacity: int)` where `rate` is tokens added per second and `capacity` is the max bucket size. Method `allow(self, tokens: int = 1) -> bool` returns True and consumes tokens if available, else False. Must be safe under concurrent calls from multiple threads (use a lock). Use time.monotonic for refill. Return only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "import time, threading\nrl = RateLimiter(rate=1000, capacity=5)\n# starts full\nok = sum(1 for _ in range(5) if rl.allow())\nassert ok == 5, ok\n# allow(tokens) is all-or-nothing (bucket that practically never refills)\nrb = RateLimiter(rate=0.0001, capacity=5)\nassert rb.allow(3), 'allow(3) on a full bucket of 5 must succeed'\n_no = rb.allow(3)\nassert _no in (False, True) and not _no, 'allow(3) with 2 tokens left must return False'\nassert rb.allow(2), 'a refused allow(3) must not consume the 2 tokens that were left'\nassert not rb.allow(), 'the bucket is empty now'\nrc = RateLimiter(rate=20, capacity=3)  # stays idle - and full - while the refill test below runs\n# Tokens refill at the stated rate - no faster, and not much slower: empty a bucket, then call\n# it continuously for one second. Both bounds use the time that really passed, so a slow or\n# loaded machine changes nothing. Upper bound: never more than rate*elapsed (a limiter whose\n# clock never advances refills on every call and grants millions here). Lower bound: at least\n# half of rate*elapsed - an exact bucket grants all of it; the factor 0.5 admits buckets that\n# add whole tokens only, and the full second admits buckets that refill in steps of up to a\n# second. A limiter that drops the fraction of a token on EVERY call never refills while it is\n# polled, and fails. The capacity is large so that nothing overflows if this process stalls.\n_t0 = time.monotonic()\nrp = RateLimiter(rate=5, capacity=2000)\nassert sum(1 for _ in range(2000) if rp.allow()) == 2000, 'a new bucket must start full'\n_t1 = _tb = time.monotonic()\n_got = 0\nwhile _tb - _t1 < 1.0:\n    if rp.allow(): _got += 1\n    _tb = time.monotonic()\nwhile _got < 4000 and rp.allow(): _got += 1  # whatever a stall left in the bucket\n_t2 = time.monotonic()\nassert _got <= 5 * (_t2 - _t0) + 1, 'granted %d tokens in %.2f s at 5 tokens/s' % (_got, _t2 - _t0)\nassert _got >= 0.5 * 5 * (_tb - _t1) - 1, 'granted only %d tokens in %.2f s at 5 tokens/s' % (_got, _tb - _t1)\n# the bucket never exceeds capacity: rc sat full for the whole second above (20 tokens' worth\n# of time). 10 calls in a burst may grant its 3 tokens plus whatever 20 tokens/s adds while the\n# burst itself runs (normally nothing; the 0.02 s covers clock granularity).\n_t0 = time.monotonic()\n_got = sum(1 for _ in range(10) if rc.allow())\n_t1 = time.monotonic()\nassert 3 <= _got <= 3 + 20 * (_t1 - _t0 + 0.02), 'capacity 3, idle for a second, then 10 calls: %d granted' % _got\n# thread-safety smoke test: never grant more than capacity instantly on a fresh bucket\nrl2 = RateLimiter(rate=0.0001, capacity=10)\ngranted = []\nlock = threading.Lock()\ndef worker():\n    if rl2.allow():\n        with lock: granted.append(1)\nts=[threading.Thread(target=worker) for _ in range(100)]\nfor t in ts: t.start()\nfor t in ts: t.join()\nassert sum(granted) == 10, sum(granted)"
+    },
+    {
+      "id": "t08_refactor",
+      "title": "Refactor: simplify while preserving behavior",
+      "category": "refactor",
+      "lang": "python",
+      "prompt": "Refactor this function to be clean and Pythonic without changing its observable behavior. Keep the name and signature `def categorize(nums: list[int]) -> dict`.\n\n```python\ndef categorize(nums):\n    result = {}\n    result['even'] = []\n    result['odd'] = []\n    result['neg'] = []\n    for i in range(0, len(nums)):\n        if nums[i] < 0:\n            result['neg'].append(nums[i])\n        if nums[i] % 2 == 0:\n            result['even'].append(nums[i])\n        else:\n            result['odd'].append(nums[i])\n    return result\n```\nReturn only one ```python code block.",
+      "verify_type": "python",
+      "asserts": "r = categorize([-3,-2,0,1,2,5])\nassert r['neg']==[-3,-2]\nassert r['even']==[-2,0,2]\nassert r['odd']==[-3,1,5]\nassert categorize([])=={'even':[],'odd':[],'neg':[]}"
+    },
+    {
+      "id": "t09_fix_failing_test",
+      "title": "Agentic: make the failing test pass",
+      "category": "agentic-fix",
+      "lang": "python",
+      "prompt": "Here is a function and a failing test. Fix ONLY the function `merge_intervals` so the test passes. Do not change the test.\n\n```python\ndef merge_intervals(intervals):\n    # should merge overlapping intervals and return them sorted by start\n    intervals.sort()\n    merged = []\n    for s, e in intervals:\n        if merged and s <= merged[-1][1]:\n            merged[-1][1] = e\n        else:\n            merged.append([s, e])\n    return merged\n\n# failing test:\n# assert merge_intervals([[1,3],[2,6],[8,10],[15,18]]) == [[1,6],[8,10],[15,18]]\n# assert merge_intervals([[1,4],[4,5]]) == [[1,5]]\n# assert merge_intervals([[1,4],[2,3]]) == [[1,4]]   # <-- currently breaks: inner interval shrinks the merge\n```\nReturn only the corrected ```python code block defining `merge_intervals` (the test asserts will be run against it).",
+      "verify_type": "python",
+      "asserts": "assert merge_intervals([[1,3],[2,6],[8,10],[15,18]]) == [[1,6],[8,10],[15,18]]\nassert merge_intervals([[1,4],[4,5]]) == [[1,5]]\nassert merge_intervals([[1,4],[2,3]]) == [[1,4]]\nassert merge_intervals([[1,4],[5,6]]) == [[1,4],[5,6]]"
+    },
+    {
+      "id": "t10_html_clock",
+      "title": "Frontend codegen: self-contained digital clock",
+      "category": "frontend",
+      "lang": "html",
+      "prompt": "Write a single self-contained HTML file that displays a live digital clock (HH:MM:SS) updating every second. All CSS and JS must be inline in the one file. The time element must have id=\"clock\". Return only one ```html code block.",
+      "verify_type": "structural",
+      "must_contain": ["<script", "id=\"clock\""],
+      "must_contain_any": [["setinterval", "settimeout", "requestanimationframe"], ["gethours", "getutchours"]],
+      "_comment": "must_contain_any added 2026-12-05 (audit #12): a required literal turns a design choice into a verdict. Each group lists the legitimate ways to provide ONE required part. Scheduler: 'setinterval' alone failed correct clocks that re-arm setTimeout or loop on requestAnimationFrame. Time source: 'gethours' alone failed getUTCHours clocks - the same code path and the same HH:MM:SS output, and the prompt names no time zone. The string shortcuts (toLocaleTimeString, toTimeString, toISOString, Intl.DateTimeFormat) are deliberately NOT accepted: whether their output is HH:MM:SS depends on the browser locale, on arguments or on slicing, and a substring check cannot see that - a false pass is worse than a false fail. Checked on the stored answers 2026-12-06: the only two clocks built on toLocaleTimeString show '1:05:09 PM' (qwen3:0.6b, bare call) and '01 : 05 : 09 PM' (GigaChat3.1-10B, 2-digit options, every colon replaced by ' : ') under en-US, the default locale of the grading host - working clocks, but not the HH:MM:SS the prompt asks for there (under en-GB, ru-RU or de-DE the bare call prints 13:05:09, i.e. the qwen3:0.6b page is a correct clock in such a browser; es-ES and ja-JP drop the leading zero of the hour; the ' : ' separators of the other page are wrong in every locale). The check cannot depend on the locale, so the shortcut stays rejected; no answer that passes displays the time through one of these shortcuts. CSS: there is NO CSS requirement since 2026-12-06. The pre-audit list demanded the substring '<style' (so a page styled only through style= attributes failed) and the first audit fix, for one day, '<style' or 'style='; but the prompt only says WHERE CSS must live ('All CSS and JS must be inline in the one file'), not that the page must have any - an unstyled working clock meets every sentence of it (one stored answer, nl2sh-1.5b). Known limits of a substring test, which cannot execute the page: a one-shot setTimeout is not told from a self-rescheduling one (none among the stored answers that pass: all 6 setTimeout-only clocks re-arm), and nothing verifies that the file is self-contained (7 stored answers that pass load a web font through <link rel=stylesheet>; rejecting them needs a must_not_contain feature in grader.py)."
+    }
+  ]
+}

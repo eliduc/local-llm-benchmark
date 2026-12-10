@@ -1,0 +1,60 @@
+#!/bin/sh
+# pre-merge-commit hook of this repository.
+#
+# A merge that needs no hand work makes its commit without calling the hook pre-commit. Git calls
+# this hook in its place. It makes the same two checks as pre-commit:
+#   1. the merge commit would carry a GitHub no-reply address for author and committer, and dates
+#      with the offset +0000 (repo_guard.py --commit-identity);
+#   2. repo_guard.py finds nothing in the files that the merge adds or changes (repo_guard.py --staged).
+#
+# This file is the committed copy; "python -B tools_repo/install_hooks.py" copies it into the hooks
+# folder of the git directory. "git merge --no-verify" skips it; the hook pre-push checks again.
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+gitdir="$(git rev-parse --absolute-git-dir)" || exit 1
+# the git directory that all worktrees of the repository share (in the main working folder: $gitdir)
+common="$(git rev-parse --git-common-dir)" || exit 1
+case "$common" in
+  /*|[A-Za-z]:*) ;;
+  *) common="$root/$common" ;;
+esac
+if command -v python >/dev/null 2>&1; then PY=python
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+elif command -v py >/dev/null 2>&1; then PY=py
+else
+  echo "pre-merge-commit: no python found - repo_guard.py could not run, the merge is refused" >&2
+  exit 1
+fi
+if [ ! -f "$root/repo_guard.py" ]; then
+  echo "pre-merge-commit: repo_guard.py is not in $root - the merge is refused" >&2
+  exit 1
+fi
+PYTHONIOENCODING=utf-8
+export PYTHONIOENCODING
+
+# 1. Identity and time zone, as git will write them into the merge commit. The check runs BEFORE
+#    the time zone is set below: a hook cannot change the zone of the commit, the caller must
+#    (Git Bash: TZ=UTC git merge ...   PowerShell: $env:TZ = "UTC"; git merge ...).
+"$PY" -B "$root/repo_guard.py" --commit-identity
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pre-merge-commit: repo_guard.py --commit-identity ended with exit code $rc - the merge is refused" >&2
+  exit 1
+fi
+
+# 2. The files of the merge. From here on this hook itself runs in UTC.
+TZ=UTC
+export TZ
+flags=""
+if [ -f "$root/v2/seed_live.txt" ] || [ -f "$gitdir/repo_guard_private.txt" ] \
+   || [ -f "$common/repo_guard_private.txt" ] || [ -f "$common/repo_guard_retired_seeds.txt" ]; then
+  # the workstation that holds the live seed and the private word list: both must be there and readable
+  flags="--require-seed --require-private"
+fi
+"$PY" -B "$root/repo_guard.py" --staged $flags
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pre-merge-commit: repo_guard.py ended with exit code $rc - the merge is refused" >&2
+  exit 1
+fi
+exit 0

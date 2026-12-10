@@ -1,0 +1,2611 @@
+{
+ "suite": "reasoning",
+ "benchmark": "v2.0",
+ "seed": 20261205,
+ "set": "public",
+ "instance_set": "5489beb2e293",
+ "generator": "gen.py",
+ "budget_tokens": 48000,
+ "num_ctx": 53248,
+ "samples_per_cell": 3,
+ "tests": [
+  {
+   "id": "r01",
+   "title": "Row of four houses",
+   "title_ru": "\u0420\u044f\u0434 \u0438\u0437 \u0447\u0435\u0442\u044b\u0440\u0451\u0445 \u0434\u043e\u043c\u043e\u0432",
+   "category": "deduction",
+   "difficulty": 1,
+   "family": "grid",
+   "level": 1,
+   "prompt": "4 houses stand in a row, numbered 1 to 4 from left to right. Each house has exactly one value from each of the following lists, and no value is used for two houses.\n- Owners: Cora, Eve, Ines, Leo\n- Favourite drinks of the owners: water, milk, coffee, juice\n- Professions of the owners: tailor, painter, baker, pilot\n\nClues:\n1. The house whose owner drinks coffee is the pilot's house.\n2. Leo's house is the painter's house.\n3. Eve's house is the pilot's house.\n4. The house whose owner drinks milk is house 2.\n5. The house whose owner drinks milk is the tailor's house.\n6. Ines's house is house 4.\n7. The house whose owner drinks coffee and the house whose owner drinks juice are next to each other.\n\n\"To the left of\" means a smaller house number. \"Next to each other\" means the house numbers differ by exactly 1.\n\nQuestion: which owner lives in the tailor's house?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is exactly one of: Cora, Eve, Ines, Leo.",
+   "verify_type": "label",
+   "expected": "Cora",
+   "labels": [
+    "Cora",
+    "Eve",
+    "Ines",
+    "Leo"
+   ],
+   "restates": [
+    "lives in the tailor's house",
+    "'s house",
+    "'s house is the tailor's house"
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Chaining direct clues in a small constraint grid (4 houses x 3 attributes).",
+   "difficulty_estimate": {
+    "level": 1,
+    "basis": "12 cells, mostly direct clues; constraint propagation alone solves it (no case split).",
+    "solver_metrics": {
+     "cells": 12,
+     "clues": 7,
+     "search_nodes": 0,
+     "clue_kinds": {
+      "adjacent": 1,
+      "pos": 2,
+      "same": 4
+     },
+     "brute_force_cases": "(4!)^3"
+    }
+   },
+   "traps": [
+    {
+     "answer": "Leo",
+     "mistake": "a consistent solution when clue 2 is overlooked"
+    },
+    {
+     "answer": "Ines",
+     "mistake": "a consistent solution when clue 5 is overlooked"
+    },
+    {
+     "answer": "Eve",
+     "mistake": "a consistent solution when clue 3 is overlooked"
+    }
+   ],
+   "params": {
+    "n": 4,
+    "k": 3,
+    "cats": [
+     "owner",
+     "drink",
+     "job"
+    ],
+    "values": [
+     [
+      "Cora",
+      "Eve",
+      "Ines",
+      "Leo"
+     ],
+     [
+      "water",
+      "milk",
+      "coffee",
+      "juice"
+     ],
+     [
+      "tailor",
+      "painter",
+      "baker",
+      "pilot"
+     ]
+    ],
+    "clues": [
+     [
+      "same",
+      6,
+      11,
+      0
+     ],
+     [
+      "same",
+      3,
+      9,
+      0
+     ],
+     [
+      "same",
+      1,
+      11,
+      0
+     ],
+     [
+      "pos",
+      5,
+      -1,
+      1
+     ],
+     [
+      "same",
+      5,
+      8,
+      0
+     ],
+     [
+      "pos",
+      2,
+      -1,
+      3
+     ],
+     [
+      "adjacent",
+      6,
+      7,
+      0
+     ]
+    ],
+    "query": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "r02",
+   "title": "Token game on a layered graph",
+   "title_ru": "\u0418\u0433\u0440\u0430 \u0441 \u0444\u0438\u0448\u043a\u043e\u0439 \u043d\u0430 \u0441\u043b\u043e\u0438\u0441\u0442\u043e\u043c \u0433\u0440\u0430\u0444\u0435",
+   "category": "game",
+   "difficulty": 1,
+   "family": "minimax",
+   "level": 1,
+   "prompt": "Two players, Max and Min, play a game with one token on the directed graph below. The token starts on node S. The players move alternately, Max first; a move pushes the token along one arrow leaving its current node. When the token reaches a node without outgoing arrows the game ends, and Min pays Max the number of points written on that node. Max wants this number to be as large as possible, Min as small as possible, and both play perfectly.\n\nArrows:\n- S -> A, B, C\n- A -> D, G, H\n- B -> D, F\n- C -> D, E, G\n- D -> K, M\n- E -> K, P, Q\n- F -> J, L, P\n- G -> L, N\n- H -> L, M\n\nPoints on the end nodes: J = 16, K = 39, L = 15, M = 35, N = 32, P = 5, Q = 4.\n\nHow many points does Max receive?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 32,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Backward induction with alternating maximiser and minimiser on a three-move game graph.",
+   "difficulty_estimate": {
+    "level": 1,
+    "basis": "13-16 nodes, three plies; one bottom-up pass.",
+    "solver_metrics": {
+     "nodes": 16,
+     "depth": 3,
+     "end_nodes": 7,
+     "brute_force_cases": 16
+    }
+   },
+   "traps": [
+    {
+     "answer": 35,
+     "mistake": "let Min make the first move (roles swapped)"
+    },
+    {
+     "answer": 39,
+     "mistake": "took the largest payoff reachable, as if Min cooperated"
+    },
+    {
+     "answer": 4,
+     "mistake": "took the smallest payoff reachable, as if Max cooperated"
+    }
+   ],
+   "params": {
+    "children": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      7,
+      8
+     ],
+     [
+      4,
+      6
+     ],
+     [
+      4,
+      5,
+      7
+     ],
+     [
+      10,
+      12
+     ],
+     [
+      10,
+      14,
+      15
+     ],
+     [
+      9,
+      11,
+      14
+     ],
+     [
+      11,
+      13
+     ],
+     [
+      11,
+      12
+     ],
+     [],
+     [],
+     [],
+     [],
+     [],
+     [],
+     []
+    ],
+    "payoff": [
+     [
+      9,
+      16
+     ],
+     [
+      10,
+      39
+     ],
+     [
+      11,
+      15
+     ],
+     [
+      12,
+      35
+     ],
+     [
+      13,
+      32
+     ],
+     [
+      14,
+      5
+     ],
+     [
+      15,
+      4
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r03",
+   "title": "Mutual reachability in a directed graph",
+   "title_ru": "\u0412\u0437\u0430\u0438\u043c\u043d\u0430\u044f \u0434\u043e\u0441\u0442\u0438\u0436\u0438\u043c\u043e\u0441\u0442\u044c \u0432 \u043e\u0440\u0438\u0435\u043d\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u043c \u0433\u0440\u0430\u0444\u0435",
+   "category": "graph",
+   "difficulty": 2,
+   "family": "scc",
+   "level": 1,
+   "prompt": "A directed graph has 13 nodes, numbered 1 to 13, and the following 18 arrows (u -> v means you can go from u to v, not back):\n11 -> 12, 6 -> 10, 3 -> 11, 8 -> 12, 3 -> 12, 3 -> 1, 9 -> 11, 11 -> 6, 9 -> 3, 2 -> 5, 12 -> 5, 5 -> 13, 2 -> 10, 7 -> 9, 8 -> 7, 13 -> 7, 3 -> 7, 4 -> 10\n\nConsider the nodes X other than node 7 that have both properties: X can be reached from node 7 by following arrows, and node 7 can be reached from X by following arrows. Add up the numbers of all these nodes. What is the sum?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 53,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Reachability in both directions; keeping 'reachable from' and 'can reach' apart.",
+   "difficulty_estimate": {
+    "level": 2,
+    "basis": "11-13 nodes, about 20 arrows; two searches and an intersection (the answer is the sum of the node numbers).",
+    "solver_metrics": {
+     "nodes": 13,
+     "arrows": 18,
+     "reachable_from": 9,
+     "can_reach": 8,
+     "mutually_reachable": 6,
+     "brute_force_cases": 36
+    }
+   },
+   "traps": [
+    {
+     "answer": 70,
+     "mistake": "took every node reachable FROM node 7"
+    },
+    {
+     "answer": 63,
+     "mistake": "took every node that can REACH node 7"
+    },
+    {
+     "answer": 60,
+     "mistake": "included node 7 itself"
+    }
+   ],
+   "params": {
+    "n": 13,
+    "edges": [
+     [
+      10,
+      11
+     ],
+     [
+      5,
+      9
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      7,
+      11
+     ],
+     [
+      2,
+      11
+     ],
+     [
+      2,
+      0
+     ],
+     [
+      8,
+      10
+     ],
+     [
+      10,
+      5
+     ],
+     [
+      8,
+      2
+     ],
+     [
+      1,
+      4
+     ],
+     [
+      11,
+      4
+     ],
+     [
+      4,
+      12
+     ],
+     [
+      1,
+      9
+     ],
+     [
+      6,
+      8
+     ],
+     [
+      7,
+      6
+     ],
+     [
+      12,
+      6
+     ],
+     [
+      2,
+      6
+     ],
+     [
+      3,
+      9
+     ]
+    ],
+    "node": 6
+   }
+  },
+  {
+   "id": "r04",
+   "title": "Finishing order of six runners",
+   "title_ru": "\u041f\u043e\u0440\u044f\u0434\u043e\u043a \u0444\u0438\u043d\u0438\u0448\u0430 \u0448\u0435\u0441\u0442\u0438 \u0431\u0435\u0433\u0443\u043d\u043e\u0432",
+   "category": "ordering",
+   "difficulty": 2,
+   "family": "ranking",
+   "level": 1,
+   "prompt": "Six runners - Cora, Dan, Finn, Jack, Mona and Ugo - finished a race; there were no ties.\n\nClues:\n1. Jack finished ahead of Mona.\n2. Mona finished ahead of Ugo.\n3. Dan finished somewhere between Jack and Ugo.\n4. Mona finished ahead of Finn.\n5. Finn and Ugo did not finish in consecutive places.\n6. Mona finished immediately ahead of Cora.\n\n\"Ahead of\" means a better (smaller) finishing place.\n\nQuestion: write down the finishing places of Dan, Finn and Jack, in this order, as one 3-digit number (for example, places 1st, 6th and 5th would be written 165).\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 541,
+   "code_digits": 3,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Reconstructing a total order from relative clues (ahead of, between, exactly k apart).",
+   "difficulty_estimate": {
+    "level": 2,
+    "basis": "6 runners, a minimal clue set without any absolute position.",
+    "solver_metrics": {
+     "runners": 6,
+     "clues": 6,
+     "clue_kinds": {
+      "before": 3,
+      "between": 1,
+      "gap": 1,
+      "notadj": 1
+     },
+     "brute_force_cases": 720
+    }
+   },
+   "traps": [
+    {
+     "answer": 261,
+     "mistake": "an order that satisfies every clue except clue 2"
+    },
+    {
+     "answer": 236,
+     "mistake": "places counted from the back (last = 1st)"
+    },
+    {
+     "answer": 542,
+     "mistake": "an order that satisfies every clue except clue 6"
+    }
+   ],
+   "params": {
+    "n": 6,
+    "names": [
+     "Cora",
+     "Dan",
+     "Finn",
+     "Jack",
+     "Mona",
+     "Ugo"
+    ],
+    "clues": [
+     [
+      "before",
+      3,
+      4
+     ],
+     [
+      "before",
+      4,
+      5
+     ],
+     [
+      "between",
+      3,
+      1,
+      5
+     ],
+     [
+      "before",
+      4,
+      2
+     ],
+     [
+      "notadj",
+      2,
+      5
+     ],
+     [
+      "gap",
+      4,
+      0,
+      1
+     ]
+    ],
+    "query": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "r05",
+   "title": "Posterior after a transfer between urns",
+   "title_ru": "\u0410\u043f\u043e\u0441\u0442\u0435\u0440\u0438\u043e\u0440\u043d\u0430\u044f \u0432\u0435\u0440\u043e\u044f\u0442\u043d\u043e\u0441\u0442\u044c \u043f\u043e\u0441\u043b\u0435 \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0430 \u0448\u0430\u0440\u0430",
+   "category": "probability",
+   "difficulty": 2,
+   "family": "urn",
+   "level": 1,
+   "prompt": "Urn A contains 7 red and 2 blue balls. Urn B contains 4 red and 5 blue balls. One ball is drawn at random from urn A and put into urn B without anyone looking at it. Then two balls are drawn at random from urn B, without replacement. Both of them are red.\n\nWhat is the probability that the ball moved from urn A to urn B was red?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is the exact value, written as a single fraction a/b (it does not have to be in lowest terms) or as a whole number. A terminating decimal that is exactly equal is also accepted; a rounded value is not.",
+   "verify_type": "fraction",
+   "expected": [
+    35,
+    41
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Two-stage Bayes with hypergeometric likelihoods and an exact rational answer.",
+   "difficulty_estimate": {
+    "level": 2,
+    "basis": "Two hypotheses, one evidence event; four exact fractions.",
+    "solver_metrics": {
+     "stages": 2,
+     "brute_force_cases": 405,
+     "denominator": 41
+    }
+   },
+   "traps": [
+    {
+     "answer": [
+      7,
+      9
+     ],
+     "mistake": "the prior a/(a+b), evidence ignored"
+    },
+    {
+     "answer": [
+      5,
+      8
+     ],
+     "mistake": "compared the two likelihoods without weighting by the prior"
+    },
+    {
+     "answer": [
+      6,
+      41
+     ],
+     "mistake": "the posterior of the opposite event (moved ball blue)"
+    }
+   ],
+   "params": {
+    "a": 7,
+    "b": 2,
+    "c": 4,
+    "d": 5,
+    "reds_drawn": 2
+   }
+  },
+  {
+   "id": "r06",
+   "title": "Find the slip in a modular computation",
+   "title_ru": "\u041d\u0430\u0439\u0442\u0438 \u043e\u0448\u0438\u0431\u043a\u0443 \u0432 \u043c\u043e\u0434\u0443\u043b\u044c\u043d\u043e\u043c \u0432\u044b\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u0438",
+   "category": "proof-check",
+   "difficulty": 2,
+   "family": "chain",
+   "level": 1,
+   "prompt": "Below is a step-by-step computation of 18^86 modulo 193 by repeated squaring. Every line of the form \"a = b (mod 193)\" is a congruence: a and b leave the same remainder on division by 193.\n\nS1. Write the exponent as a sum of powers of 2: 86 = 64 + 16 + 4 + 2.\nS2. 18^2 = (18^1)^2 = 18^2 = 131 (mod 193).\nS3. 18^4 = (18^2)^2 = 131^2 = 177 (mod 193).\nS4. 18^8 = (18^4)^2 = 177^2 = 63 (mod 193).\nS5. 18^16 = (18^8)^2 = 63^2 = 109 (mod 193).\nS6. 18^32 = (18^16)^2 = 109^2 = 108 (mod 193).\nS7. 18^64 = (18^32)^2 = 108^2 = 84 (mod 193).\nS8. 18^80 = 18^64 * 18^16 = 84 * 109 = 85 (mod 193).\nS9. 18^84 = 18^80 * 18^4 = 85 * 177 = 174 (mod 193).\nS10. 18^86 = 18^84 * 18^2 = 174 * 131 = 20 (mod 193).\n\nExactly one of the numbered steps is wrong: it states a wrong value or applies an invalid rule. Every other step is correct given what is stated in the steps before it (a mistake is carried forward, it is not counted again). Which step is wrong?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is exactly one of: S1, S2, S3, S4, S5, S6, S7, S8, S9, S10.",
+   "verify_type": "label",
+   "expected": "S9",
+   "labels": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+    "S8",
+    "S9",
+    "S10"
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Checking an 8-10 step repeated-squaring computation and locating the single wrong step.",
+   "difficulty_estimate": {
+    "level": 2,
+    "basis": "Every step is a 2-3 digit modular multiplication to verify.",
+    "solver_metrics": {
+     "steps": 10,
+     "wrong_step": 9,
+     "mistake": "product-10",
+     "brute_force_cases": 10
+    }
+   },
+   "traps": [
+    {
+     "answer": "S10",
+     "mistake": "the step next to the wrong one (the error only becomes visible there)"
+    },
+    {
+     "answer": "S8",
+     "mistake": "the step next to the wrong one (the error only becomes visible there)"
+    },
+    {
+     "answer": "S1",
+     "mistake": "the first step"
+    }
+   ],
+   "params": {
+    "kind": "chain",
+    "a": 18,
+    "e": 86,
+    "m": 193,
+    "wrong": [
+     8,
+     "product-10"
+    ]
+   }
+  },
+  {
+   "id": "r07",
+   "title": "Five islanders: knights and knaves",
+   "title_ru": "\u041f\u044f\u0442\u044c \u043e\u0441\u0442\u0440\u043e\u0432\u0438\u0442\u044f\u043d: \u0440\u044b\u0446\u0430\u0440\u0438 \u0438 \u043b\u0436\u0435\u0446\u044b",
+   "category": "deduction",
+   "difficulty": 2,
+   "family": "knights",
+   "level": 1,
+   "prompt": "Five islanders are questioned. Each of them is either a knight, whose statement is true, or a knave, whose statement is false (a knave's statement is false as a whole).\n\nEach makes one statement:\n- Ben: \"Rosa would say that Pavel is a knight.\"\n- Gia: \"Ben and I are of the same type.\"\n- Mona: \"Pavel would say that Ben is a knave.\"\n- Pavel: \"Ben and Mona are of different types.\"\n- Rosa: \"At least one of these is true: Pavel is a knave; Gia is a knave.\"\n\n\"X would say that P\" means: asked about P, X would assert it - a knight exactly when P is true, a knave exactly when P is false.\nThe statements fix everyone's role uniquely. Each islander carries a number: Ben 1; Gia 2; Mona 4; Pavel 8; Rosa 16. Add up the numbers of all the knaves.\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 6,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Truth-teller / liar deduction with compound, relational and nested statements.",
+   "difficulty_estimate": {
+    "level": 2,
+    "basis": "5 islanders, 32 assignments, at most one direct statement.",
+    "solver_metrics": {
+     "islanders": 5,
+     "role_assignments": 32,
+     "near_solutions": 9,
+     "statement_kinds": [
+      "diff",
+      "or",
+      "same",
+      "wouldsay"
+     ],
+     "brute_force_cases": 32
+    }
+   },
+   "traps": [
+    {
+     "answer": 25,
+     "mistake": "added up the knights' numbers instead of the knaves'"
+    },
+    {
+     "answer": 4,
+     "mistake": "an assignment that contradicts exactly one statement (B=K, G=K, M=N, P=K, R=K)"
+    },
+    {
+     "answer": 20,
+     "mistake": "an assignment that contradicts exactly one statement (B=K, G=K, M=N, P=K, R=N)"
+    }
+   ],
+   "params": {
+    "n": 5,
+    "spy": false,
+    "names": [
+     "Ben",
+     "Gia",
+     "Mona",
+     "Pavel",
+     "Rosa"
+    ],
+    "tags": [
+     1,
+     2,
+     4,
+     8,
+     16
+    ],
+    "statements": [
+     [
+      "wouldsay",
+      4,
+      3,
+      "K"
+     ],
+     [
+      "same",
+      1,
+      0
+     ],
+     [
+      "wouldsay",
+      3,
+      0,
+      "N"
+     ],
+     [
+      "diff",
+      0,
+      2
+     ],
+     [
+      "or",
+      [
+       [
+        3,
+        "N"
+       ],
+       [
+        1,
+        "N"
+       ]
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r08",
+   "title": "Row of five houses",
+   "title_ru": "\u0420\u044f\u0434 \u0438\u0437 \u043f\u044f\u0442\u0438 \u0434\u043e\u043c\u043e\u0432",
+   "category": "deduction",
+   "difficulty": 3,
+   "family": "grid",
+   "level": 2,
+   "prompt": "5 houses stand in a row, numbered 1 to 5 from left to right. Each house has exactly one value from each of the following lists, and no value is used for two houses.\n- Owners: Dan, Eve, Finn, Hugo, Ines\n- Professions of the owners: tailor, judge, farmer, painter, baker\n- Favourite drinks of the owners: cider, tea, cocoa, milk, juice\n- Pets (one per house): parrot, ferret, dog, hamster, cat\n\nClues:\n1. The house whose owner drinks tea and the house whose owner drinks milk are not next to each other.\n2. The painter's house and the house whose owner drinks milk are next to each other.\n3. The house with the dog is somewhere to the left of the house whose owner drinks cocoa.\n4. The tailor's house and the baker's house are not next to each other.\n5. The house with the cat is somewhere to the left of the house whose owner drinks juice.\n6. Ines's house is the farmer's house.\n7. The painter's house is at one of the two ends of the row.\n8. Hugo's house is somewhere to the left of the house with the hamster.\n9. The house with the hamster is somewhere to the left of the judge's house.\n10. The house whose owner drinks juice is somewhere to the left of Finn's house.\n11. Eve's house is immediately to the left of the house with the parrot.\n12. Hugo's house is not the tailor's house.\n13. The house whose owner drinks juice is not the house with the dog.\n14. The house whose owner drinks tea is somewhere to the left of Ines's house.\n15. The baker's house is the house whose owner drinks milk.\n\n\"To the left of\" means a smaller house number. \"Next to each other\" means the house numbers differ by exactly 1.\n\nQuestion: write down the house numbers of Dan's house and the house whose owner drinks cocoa, in this order. Give them as one 2-digit number (for example, houses 2 and 3 would be written 23).\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 35,
+   "code_digits": 2,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Constraint-grid deduction with indirect clues (5 houses x 4 attributes) that needs case analysis.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "20 cells, a minimal clue set (no clue can be left out), at most one absolute position; propagation alone stalls (the solver needs 2-12 guesses).",
+    "solver_metrics": {
+     "cells": 20,
+     "clues": 15,
+     "search_nodes": 2,
+     "clue_kinds": {
+      "adjacent": 1,
+      "end": 1,
+      "immleft": 1,
+      "left": 6,
+      "notadjacent": 2,
+      "notsame": 2,
+      "same": 2
+     },
+     "brute_force_cases": "(5!)^4"
+    }
+   },
+   "traps": [
+    {
+     "answer": 15,
+     "mistake": "a consistent solution when clue 8 is overlooked"
+    },
+    {
+     "answer": 31,
+     "mistake": "'to the left of' read as 'to the right of'"
+    },
+    {
+     "answer": 25,
+     "mistake": "a consistent solution when clue 11 is overlooked"
+    }
+   ],
+   "params": {
+    "n": 5,
+    "k": 4,
+    "cats": [
+     "owner",
+     "job",
+     "drink",
+     "pet"
+    ],
+    "values": [
+     [
+      "Dan",
+      "Eve",
+      "Finn",
+      "Hugo",
+      "Ines"
+     ],
+     [
+      "tailor",
+      "judge",
+      "farmer",
+      "painter",
+      "baker"
+     ],
+     [
+      "cider",
+      "tea",
+      "cocoa",
+      "milk",
+      "juice"
+     ],
+     [
+      "parrot",
+      "ferret",
+      "dog",
+      "hamster",
+      "cat"
+     ]
+    ],
+    "clues": [
+     [
+      "notadjacent",
+      11,
+      13,
+      0
+     ],
+     [
+      "adjacent",
+      8,
+      13,
+      0
+     ],
+     [
+      "left",
+      17,
+      12,
+      0
+     ],
+     [
+      "notadjacent",
+      5,
+      9,
+      0
+     ],
+     [
+      "left",
+      19,
+      14,
+      0
+     ],
+     [
+      "same",
+      4,
+      7,
+      0
+     ],
+     [
+      "end",
+      8,
+      -1,
+      0
+     ],
+     [
+      "left",
+      3,
+      18,
+      0
+     ],
+     [
+      "left",
+      18,
+      6,
+      0
+     ],
+     [
+      "left",
+      14,
+      2,
+      0
+     ],
+     [
+      "immleft",
+      1,
+      15,
+      0
+     ],
+     [
+      "notsame",
+      3,
+      5,
+      0
+     ],
+     [
+      "notsame",
+      14,
+      17,
+      0
+     ],
+     [
+      "left",
+      11,
+      4,
+      0
+     ],
+     [
+      "same",
+      9,
+      13,
+      0
+     ]
+    ],
+    "query": [
+     0,
+     12
+    ]
+   }
+  },
+  {
+   "id": "r09",
+   "title": "One true and one false statement each",
+   "title_ru": "\u0423 \u043a\u0430\u0436\u0434\u043e\u0433\u043e \u043e\u0434\u043d\u043e \u0438\u0441\u0442\u0438\u043d\u043d\u043e\u0435 \u0438 \u043e\u0434\u043d\u043e \u043b\u043e\u0436\u043d\u043e\u0435 \u0443\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u0435",
+   "category": "deduction",
+   "difficulty": 3,
+   "family": "numstate",
+   "level": 1,
+   "prompt": "Four friends each make two statements about a secret whole number N with 1 <= N <= 200. Each friend makes exactly one true statement and exactly one false statement.\n\n- Leo: \"N is less than 55.\" and \"N leaves remainder 2 when divided by 7.\"\n- Nils: \"The digits of N add up to more than 12.\" and \"N leaves remainder 1 when divided by 8.\"\n- Sven: \"N is divisible by 3.\" and \"N is a perfect square.\"\n- Walt: \"N is divisible by 4.\" and \"N is the product of two different prime numbers.\"\n\nWhat is N?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 33,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Case analysis over 'exactly one of two statements is true' for four speakers about a hidden number.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "N in 1..200; no three speakers suffice to fix N, so all sixteen truth patterns matter.",
+    "solver_metrics": {
+     "range": 200,
+     "candidates_after_one_friend": 60,
+     "candidates_after_best_two": 13,
+     "candidates_after_best_three": 5,
+     "near_solutions": 29,
+     "brute_force_cases": 1600
+    }
+   },
+   "traps": [
+    {
+     "answer": 39,
+     "mistake": "satisfies the one-true-one-false rule for only 3 of the 4 friends"
+    },
+    {
+     "answer": 25,
+     "mistake": "satisfies the one-true-one-false rule for only 3 of the 4 friends"
+    },
+    {
+     "answer": 177,
+     "mistake": "every friend has at least one true statement, but someone has two"
+    }
+   ],
+   "params": {
+    "M": 200,
+    "names": [
+     "Leo",
+     "Nils",
+     "Sven",
+     "Walt"
+    ],
+    "pairs": [
+     [
+      [
+       "lt",
+       55
+      ],
+      [
+       "rem",
+       7,
+       2
+      ]
+     ],
+     [
+      [
+       "digsum_gt",
+       12
+      ],
+      [
+       "rem",
+       8,
+       1
+      ]
+     ],
+     [
+      [
+       "div",
+       3
+      ],
+      [
+       "square"
+      ]
+     ],
+     [
+      [
+       "div",
+       4
+      ],
+      [
+       "twoprimes"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r10",
+   "title": "Strings with forbidden blocks",
+   "title_ru": "\u0421\u0442\u0440\u043e\u043a\u0438 \u0441 \u0437\u0430\u043f\u0440\u0435\u0449\u0451\u043d\u043d\u044b\u043c\u0438 \u0431\u043b\u043e\u043a\u0430\u043c\u0438",
+   "category": "counting",
+   "difficulty": 3,
+   "family": "strings",
+   "level": 1,
+   "prompt": "How many strings of length 10 over the four letters P, R, S and U satisfy both of the following conditions?\n\n(1) None of the two-letter blocks PP, PR, RU, SP and SU occurs anywhere in the string as two consecutive letters. The order inside a block matters: for example the block PR is forbidden, but RP is allowed.\n(2) The letter P occurs at least once.\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 18596,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Setting up and iterating a transfer recurrence, plus complement counting for 'occurs at least once'.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "4 letters, 5 ordered forbidden blocks, length 9-10: 4^n strings, far beyond enumeration.",
+    "solver_metrics": {
+     "length": 10,
+     "brute_force_cases": 1048576,
+     "dp_steps": 63
+    }
+   },
+   "traps": [
+    {
+     "answer": 20643,
+     "mistake": "ignored the condition that the letter P must occur"
+    },
+    {
+     "answer": 143,
+     "mistake": "treated the forbidden blocks as unordered (XY also forbids YX)"
+    },
+    {
+     "answer": 7082,
+     "mistake": "iterated the recurrence one step too few (length 9)"
+    }
+   ],
+   "params": {
+    "letters": [
+     "P",
+     "R",
+     "S",
+     "U"
+    ],
+    "forbidden": [
+     "PP",
+     "PR",
+     "RU",
+     "SP",
+     "SU"
+    ],
+    "n": 10,
+    "must": "P"
+   }
+  },
+  {
+   "id": "r11",
+   "title": "Power tower modulo a composite",
+   "title_ru": "\u0421\u0442\u0435\u043f\u0435\u043d\u043d\u0430\u044f \u0431\u0430\u0448\u043d\u044f \u043f\u043e \u0441\u043e\u0441\u0442\u0430\u0432\u043d\u043e\u043c\u0443 \u043c\u043e\u0434\u0443\u043b\u044e",
+   "category": "number theory",
+   "difficulty": 3,
+   "family": "tower",
+   "level": 1,
+   "prompt": "Let N = 12^(13^24): the base 12 raised to the power 13^24. (The exponent is itself the power 13^24; this is not (12^13)^24.)\n\nWhat is the remainder when N is divided by 2205?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 747,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Modular exponentiation with a huge exponent when base and modulus are NOT coprime (CRT + Euler per prime power).",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "Three or four prime-power factors; the naive Euler reduction gives a wrong remainder.",
+    "solver_metrics": {
+     "exponent_digits": 27,
+     "prime_powers": 3,
+     "gcd_base_modulus": 3,
+     "brute_force_cases": "exponent has 27 digits"
+    }
+   },
+   "traps": [
+    {
+     "answer": 12,
+     "mistake": "reduced the exponent modulo phi(2205) = 1008 although the base is not coprime to the modulus"
+    },
+    {
+     "answer": 576,
+     "mistake": "reduced the exponent modulo 2205 itself"
+    },
+    {
+     "answer": 1926,
+     "mistake": "computed (a^b)^c instead of a^(b^c)"
+    }
+   ],
+   "params": {
+    "a": 12,
+    "b": 13,
+    "c": 24,
+    "m": 2205
+   }
+  },
+  {
+   "id": "r12",
+   "title": "Far term of a quadratic recurrence",
+   "title_ru": "\u0414\u0430\u043b\u0451\u043a\u0438\u0439 \u0447\u043b\u0435\u043d \u043a\u0432\u0430\u0434\u0440\u0430\u0442\u0438\u0447\u043d\u043e\u0439 \u0440\u0435\u043a\u0443\u0440\u0440\u0435\u043d\u0442\u044b",
+   "category": "number theory",
+   "difficulty": 3,
+   "family": "quadmap",
+   "level": 1,
+   "prompt": "A sequence of integers is defined by x_0 = 36 and, for every n >= 0,\nx_(n+1) = (x_n * x_n + 59) mod 197\n(the remainder on division by 197, a number from 0 to 196).\n\nFind x_N for N = 10^13 + 211.\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 152,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Recognising eventual periodicity (pre-period plus cycle) and doing the index arithmetic for N ~ 10^9..10^18.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "Pre-period 3-7, cycle 5-11; ignoring the pre-period gives a wrong term.",
+    "solver_metrics": {
+     "pre_period": 7,
+     "period": 6,
+     "terms_to_compute": 13,
+     "brute_force_cases": "10^13 steps"
+    }
+   },
+   "traps": [
+    {
+     "answer": 40,
+     "mistake": "treated the sequence as periodic from x_0 on (ignored the 7-term pre-period)"
+    },
+    {
+     "answer": 114,
+     "mistake": "index off by one (took x_(N+1))"
+    },
+    {
+     "answer": 129,
+     "mistake": "index off by one (took x_(N-1))"
+    }
+   ],
+   "params": {
+    "x0": 36,
+    "c": 59,
+    "m": 197,
+    "k": 13,
+    "r": 211
+   }
+  },
+  {
+   "id": "r13",
+   "title": "Subtraction game over a long range",
+   "title_ru": "\u0418\u0433\u0440\u0430 \u043d\u0430 \u0432\u044b\u0447\u0438\u0442\u0430\u043d\u0438\u0435 \u043d\u0430 \u0434\u043b\u0438\u043d\u043d\u043e\u043c \u043e\u0442\u0440\u0435\u0437\u043a\u0435",
+   "category": "game",
+   "difficulty": 3,
+   "family": "subgame",
+   "level": 1,
+   "prompt": "Two players take turns removing stones from a single pile. On each turn the player must remove exactly 1, 8 or 9 stones (never more stones than the pile holds). A player who has no legal move on his turn loses.\n\nFor how many starting pile sizes n with 1 <= n <= 408 does the player who moves first win, assuming perfect play by both?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 305,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Finding the periodic win/loss pattern of a take-away game and counting over a range that ends mid-period.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "Three allowed amounts, period 7-16 that is not the textbook min+max.",
+    "solver_metrics": {
+     "period": 16,
+     "pre_period": 0,
+     "wins_per_period": 12,
+     "range": 408,
+     "brute_force_cases": 408
+    }
+   },
+   "traps": [
+    {
+     "answer": 103,
+     "mistake": "counted the pile sizes that are LOSSES for the first player"
+    },
+    {
+     "answer": 368,
+     "mistake": "assumed the losing sizes are exactly n mod 10 < 1 (period min+max)"
+    },
+    {
+     "answer": 300,
+     "mistake": "counted complete periods only and dropped the last 8 sizes"
+    }
+   ],
+   "params": {
+    "moves": [
+     1,
+     8,
+     9
+    ],
+    "N": 408
+   }
+  },
+  {
+   "id": "r14",
+   "title": "Fastest route with one toll road",
+   "title_ru": "\u041a\u0440\u0430\u0442\u0447\u0430\u0439\u0448\u0438\u0439 \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u0441 \u043e\u0434\u043d\u043e\u0439 \u043f\u043b\u0430\u0442\u043d\u043e\u0439 \u0434\u043e\u0440\u043e\u0433\u043e\u0439",
+   "category": "graph",
+   "difficulty": 3,
+   "family": "tollpath",
+   "level": 1,
+   "prompt": "Eight towns are connected by the roads listed below. Every road can be driven in both directions and takes the stated number of minutes; roads marked (toll) are toll roads.\n\n- Arden - Brill: 4 min (toll)\n- Arden - Dunmore: 3 min (toll)\n- Arden - Galton: 12 min\n- Arden - Harwick: 6 min (toll)\n- Arden - Kelby: 4 min (toll)\n- Brill - Harwick: 2 min (toll)\n- Brill - Ilsley: 9 min\n- Brill - Kelby: 11 min\n- Dunmore - Elton: 9 min\n- Dunmore - Harwick: 6 min\n- Dunmore - Ilsley: 13 min\n- Elton - Galton: 9 min\n- Elton - Ilsley: 6 min (toll)\n- Elton - Kelby: 6 min\n- Galton - Kelby: 6 min\n- Harwick - Kelby: 8 min\n- Ilsley - Kelby: 5 min (toll)\n\nYou want to drive from Brill to Galton and you are willing to use at most ONE toll road on the whole trip. What is the smallest possible total driving time in minutes?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 16,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Shortest path with a resource limit (state = town + tolls used).",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "8-9 towns, 14-18 roads; the unrestricted and the toll-free optimum are both wrong.",
+    "solver_metrics": {
+     "towns": 8,
+     "roads": 17,
+     "toll_roads": 7,
+     "unrestricted": 14,
+     "toll_free": 17,
+     "brute_force_cases": "simple paths between two of 8 towns"
+    }
+   },
+   "traps": [
+    {
+     "answer": 14,
+     "mistake": "ignored the limit on toll roads"
+    },
+    {
+     "answer": 17,
+     "mistake": "used no toll road at all"
+    }
+   ],
+   "params": {
+    "n": 8,
+    "edges": [
+     [
+      0,
+      1,
+      4,
+      true
+     ],
+     [
+      0,
+      2,
+      3,
+      true
+     ],
+     [
+      0,
+      4,
+      12,
+      false
+     ],
+     [
+      0,
+      5,
+      6,
+      true
+     ],
+     [
+      0,
+      7,
+      4,
+      true
+     ],
+     [
+      1,
+      5,
+      2,
+      true
+     ],
+     [
+      1,
+      6,
+      9,
+      false
+     ],
+     [
+      1,
+      7,
+      11,
+      false
+     ],
+     [
+      2,
+      3,
+      9,
+      false
+     ],
+     [
+      2,
+      5,
+      6,
+      false
+     ],
+     [
+      2,
+      6,
+      13,
+      false
+     ],
+     [
+      3,
+      4,
+      9,
+      false
+     ],
+     [
+      3,
+      6,
+      6,
+      true
+     ],
+     [
+      3,
+      7,
+      6,
+      false
+     ],
+     [
+      4,
+      7,
+      6,
+      false
+     ],
+     [
+      5,
+      7,
+      8,
+      false
+     ],
+     [
+      6,
+      7,
+      5,
+      true
+     ]
+    ],
+    "src": 1,
+    "dst": 4,
+    "max_toll": 1
+   }
+  },
+  {
+   "id": "r15",
+   "title": "Project plan with one speed-up",
+   "title_ru": "\u041f\u043b\u0430\u043d \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0441 \u043e\u0434\u043d\u0438\u043c \u0443\u0441\u043a\u043e\u0440\u0435\u043d\u0438\u0435\u043c",
+   "category": "scheduling",
+   "difficulty": 3,
+   "family": "critpath",
+   "level": 1,
+   "prompt": "A project consists of ten tasks. Each task takes the stated number of days and can start only when all of its prerequisites are finished; any number of tasks may run at the same time.\n\n- A: 4 days, no prerequisites\n- B: 12 days, no prerequisites\n- C: 14 days, after A and B\n- D: 10 days, after B\n- E: 6 days, after A and B\n- F: 10 days, after E\n- G: 10 days, after C and D\n- H: 8 days, after A, C and D\n- I: 6 days, after F and G\n- J: 8 days, after H\n\nBefore the project starts you may choose exactly one task and halve its duration. What is the shortest possible time, in days, in which the whole project can then be finished?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 36,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Critical-path analysis when shortening one task makes another chain critical.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "9-10 tasks; the longest critical task is never the right one to halve.",
+    "solver_metrics": {
+     "tasks": 10,
+     "paths": 9,
+     "longest_paths": [
+      42,
+      42,
+      38
+     ],
+     "unsped": 42,
+     "brute_force_cases": 90
+    }
+   },
+   "traps": [
+    {
+     "answer": 35,
+     "mistake": "halved the longest task on the critical path and assumed the whole saving is realised"
+    },
+    {
+     "answer": 42,
+     "mistake": "the project time without any speed-up"
+    },
+    {
+     "answer": 38,
+     "mistake": "halved the longest task of the whole project"
+    }
+   ],
+   "params": {
+    "names": "ABCDEFGHIJ",
+    "dur": [
+     4,
+     12,
+     14,
+     10,
+     6,
+     10,
+     10,
+     8,
+     6,
+     8
+    ],
+    "preds": [
+     [],
+     [],
+     [
+      0,
+      1
+     ],
+     [
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      4
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      0,
+      2,
+      3
+     ],
+     [
+      5,
+      6
+     ],
+     [
+      7
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r16",
+   "title": "One false statement about a graph",
+   "title_ru": "\u041e\u0434\u043d\u043e \u043b\u043e\u0436\u043d\u043e\u0435 \u0443\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u0435 \u043e \u0433\u0440\u0430\u0444\u0435",
+   "category": "proof-check",
+   "difficulty": 3,
+   "family": "graphclaims",
+   "level": 1,
+   "prompt": "An undirected graph has nine nodes A, B, C, D, E, F, G, H, J and the following 12 connections:\nA-C, A-D, A-F, A-G, A-H, B-G, C-D, D-G, E-G, G-H, G-J, H-J\n\nSeven statements about this graph follow. Exactly one of them is false.\n\nS1. Nodes C and G have exactly 2 common neighbours.\nS2. Exactly 5 nodes are at distance exactly 2 from node E.\nS3. Exactly 6 nodes have an odd number of neighbours.\nS4. If the connection A-D is removed, the graph falls into two separate pieces.\nS5. If node B and its connections are removed, the remaining nodes are still all connected to one another.\nS6. Node H has exactly 3 neighbours.\nS7. The shortest path between B and F uses exactly 3 connections.\n\nWhich statement is false?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is exactly one of: S1, S2, S3, S4, S5, S6, S7.",
+   "verify_type": "label",
+   "expected": "S4",
+   "labels": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7"
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Verifying seven independent claims (distances, triangles, cut nodes, odd cycles ...) and finding the false one.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "9 nodes, 11-13 connections; the false claim is always one of the laborious kinds.",
+    "solver_metrics": {
+     "nodes": 9,
+     "connections": 12,
+     "statements": 7,
+     "false_kind": "bridge",
+     "brute_force_cases": 7
+    }
+   },
+   "traps": [
+    {
+     "answer": "S1",
+     "mistake": "a true claim that takes real work to verify (common)"
+    },
+    {
+     "answer": "S5",
+     "mistake": "a true claim that takes real work to verify (cut)"
+    },
+    {
+     "answer": "S7",
+     "mistake": "a true claim that takes real work to verify (dist)"
+    }
+   ],
+   "params": {
+    "kind": "graphclaims",
+    "n": 9,
+    "edges": [
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      5
+     ],
+     [
+      0,
+      6
+     ],
+     [
+      0,
+      7
+     ],
+     [
+      1,
+      6
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      3,
+      6
+     ],
+     [
+      4,
+      6
+     ],
+     [
+      6,
+      7
+     ],
+     [
+      6,
+      8
+     ],
+     [
+      7,
+      8
+     ]
+    ],
+    "claims": [
+     [
+      "common",
+      2,
+      6,
+      2
+     ],
+     [
+      "atdist2",
+      4,
+      5
+     ],
+     [
+      "odddeg",
+      6
+     ],
+     [
+      "bridge",
+      0,
+      3,
+      true
+     ],
+     [
+      "cut",
+      1,
+      false
+     ],
+     [
+      "degree",
+      7,
+      3
+     ],
+     [
+      "dist",
+      1,
+      5,
+      3
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r17",
+   "title": "Find the wrong step in a worked solution",
+   "title_ru": "\u041d\u0430\u0439\u0442\u0438 \u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u0448\u0430\u0433 \u0432 \u0433\u043e\u0442\u043e\u0432\u043e\u043c \u0440\u0435\u0448\u0435\u043d\u0438\u0438",
+   "category": "proof-check",
+   "difficulty": 3,
+   "family": "flawed",
+   "level": 1,
+   "prompt": "Problem: how many integers from 1 to 1986 are divisible by none of 6, 18 and 21?\n\nA proposed solution:\n\nS1. The multiples of 6 among 1..1986 number floor(1986/6) = 331.\nS2. The multiples of 18 among 1..1986 number floor(1986/18) = 110.\nS3. The multiples of 21 among 1..1986 number floor(1986/21) = 94.\nS4. A number is divisible by both 6 and 18 exactly when it is divisible by their least common multiple, which is 18: floor(1986/18) = 110 numbers.\nS5. A number is divisible by both 6 and 21 exactly when it is divisible by their least common multiple, which is 42: floor(1986/42) = 47 numbers.\nS6. A number is divisible by both 18 and 21 exactly when it is divisible by their least common multiple, which is 126: floor(1986/126) = 15 numbers.\nS7. A number is divisible by all three exactly when it is divisible by the least common multiple of 6, 18 and 21, which is 18: floor(1986/18) = 110 numbers.\nS8. By inclusion-exclusion (add the single counts, subtract the pair counts and add the triple count back), the number of integers in 1..1986 divisible by at least one of the three is 331 + 110 + 94 - 110 - 47 - 15 + 110 = 473.\nS9. Hence the number of integers in 1..1986 divisible by none of 6, 18, 21 is 1986 - 473 = 1513.\n\nExactly one of the numbered steps is wrong: it states a wrong value or applies an invalid rule. Every other step is correct given what is stated in the steps before it (a mistake is carried forward, it is not counted again). Which step is wrong?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is exactly one of: S1, S2, S3, S4, S5, S6, S7, S8, S9.",
+   "verify_type": "label",
+   "expected": "S7",
+   "labels": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+    "S8",
+    "S9"
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Auditing a worked solution (inclusion-exclusion, linear congruence or divisor counting) for an invalid rule.",
+   "difficulty_estimate": {
+    "level": 3,
+    "basis": "6-9 steps; the error is conceptual and is carried forward consistently.",
+    "solver_metrics": {
+     "steps": 9,
+     "wrong_step": 7,
+     "mistake": "pairlcm",
+     "brute_force_cases": 9
+    }
+   },
+   "traps": [
+    {
+     "answer": "S8",
+     "mistake": "the step next to the wrong one (the error only becomes visible there)"
+    },
+    {
+     "answer": "S6",
+     "mistake": "the step next to the wrong one (the error only becomes visible there)"
+    },
+    {
+     "answer": "S9",
+     "mistake": "the final result (it is wrong only because the error was carried forward)"
+    }
+   ],
+   "params": {
+    "kind": "incl_excl",
+    "N": 1986,
+    "a": 6,
+    "b": 18,
+    "c": 21,
+    "wrong": [
+     6,
+     "pairlcm"
+    ]
+   }
+  },
+  {
+   "id": "r18",
+   "title": "Which colour runs out first",
+   "title_ru": "\u041a\u0430\u043a\u043e\u0439 \u0446\u0432\u0435\u0442 \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u0442\u0441\u044f \u043f\u0435\u0440\u0432\u044b\u043c",
+   "category": "probability",
+   "difficulty": 4,
+   "family": "exhaust",
+   "level": 1,
+   "prompt": "A bag contains 2 blue, 6 red and 7 black marbles. Marbles are drawn at random one at a time, without replacement, until the bag is empty.\n\nWhat is the probability that black is the first colour to run out - that is, the last black marble is drawn before the last marble of each of the other two colours?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is the exact value, written as a single fraction a/b (it does not have to be in lowest terms) or as a whole number. A terminating decimal that is exactly equal is also accepted; a rounded value is not.",
+   "verify_type": "fraction",
+   "expected": [
+    88,
+    585
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Order-statistics insight (look at the last marble) combined with inclusion-exclusion; exact fraction.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "Up to 8*10^9 draw orders and a 3-dimensional DP if done head-on; three terms with the insight.",
+    "solver_metrics": {
+     "marbles": 15,
+     "dp_states": 168,
+     "brute_force_cases": "15!/(2!*6!*7!)",
+     "denominator": 585
+    }
+   },
+   "traps": [
+    {
+     "answer": [
+      4,
+      39
+     ],
+     "mistake": "multiplied P(last black before last X) for the two other colours as if independent"
+    },
+    {
+     "answer": [
+      3,
+      17
+     ],
+     "mistake": "weighted the colours inversely to their counts"
+    },
+    {
+     "answer": [
+      7,
+      15
+     ],
+     "mistake": "the probability that the LAST marble drawn is black"
+    }
+   ],
+   "params": {
+    "counts": [
+     2,
+     6,
+     7
+    ],
+    "target": 2
+   }
+  },
+  {
+   "id": "r19",
+   "title": "Seven islanders with a spy",
+   "title_ru": "\u0421\u0435\u043c\u044c \u043e\u0441\u0442\u0440\u043e\u0432\u0438\u0442\u044f\u043d \u0438 \u0448\u043f\u0438\u043e\u043d",
+   "category": "deduction",
+   "difficulty": 4,
+   "family": "knights",
+   "level": 2,
+   "prompt": "Seven islanders are questioned. Exactly one of them is a spy, whose statement may be true or false. Every other islander is either a knight, whose statement is true, or a knave, whose statement is false (a knave's statement is false as a whole). The spy is neither a knight nor a knave.\n\nEach makes one statement:\n- Cora: \"Kira is not a knight.\"\n- Gia: \"At least one of Cora and Nils is a knave.\"\n- Jack: \"Gia is a knave.\"\n- Kira: \"At least one of these is true: Cora is a knight; Gia is a knave.\"\n- Nils: \"At least one of Cora and Kira is a knave.\"\n- Tara: \"Gia is a knave and Vera is a knight.\"\n- Vera: \"Gia and Jack are both knights.\"\n\nThe statements fix everyone's role uniquely. Each islander carries a number: Cora 1; Gia 2; Jack 4; Kira 8; Nils 16; Tara 32; Vera 64. Add up the numbers of all the knaves.\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 116,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Three-role deduction (knight, knave, one unconstrained spy) with counting statements.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "7 islanders, 448 role assignments, many near-solutions.",
+    "solver_metrics": {
+     "islanders": 7,
+     "role_assignments": 448,
+     "near_solutions": 36,
+     "statement_kinds": [
+      "and",
+      "atleast1",
+      "both",
+      "is",
+      "isnot",
+      "or"
+     ],
+     "brute_force_cases": 448
+    }
+   },
+   "traps": [
+    {
+     "answer": 3,
+     "mistake": "added up the knights' numbers instead of the knaves'"
+    },
+    {
+     "answer": 84,
+     "mistake": "an assignment that contradicts exactly one statement (C=K, G=K, J=N, K=S, N=N, T=K, V=N)"
+    },
+    {
+     "answer": 52,
+     "mistake": "an assignment that contradicts exactly one statement (C=K, G=K, J=N, K=S, N=N, T=N, V=K)"
+    }
+   ],
+   "params": {
+    "n": 7,
+    "spy": true,
+    "names": [
+     "Cora",
+     "Gia",
+     "Jack",
+     "Kira",
+     "Nils",
+     "Tara",
+     "Vera"
+    ],
+    "tags": [
+     1,
+     2,
+     4,
+     8,
+     16,
+     32,
+     64
+    ],
+    "statements": [
+     [
+      "isnot",
+      3,
+      "K"
+     ],
+     [
+      "atleast1",
+      0,
+      4,
+      "N"
+     ],
+     [
+      "is",
+      1,
+      "N"
+     ],
+     [
+      "or",
+      [
+       [
+        0,
+        "K"
+       ],
+       [
+        1,
+        "N"
+       ]
+      ]
+     ],
+     [
+      "atleast1",
+      0,
+      3,
+      "N"
+     ],
+     [
+      "and",
+      [
+       [
+        1,
+        "N"
+       ],
+       [
+        6,
+        "K"
+       ]
+      ]
+     ],
+     [
+      "both",
+      1,
+      2,
+      "K"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "r20",
+   "title": "Reachable states of a bead jar",
+   "title_ru": "\u0414\u043e\u0441\u0442\u0438\u0436\u0438\u043c\u044b\u0435 \u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u0431\u0430\u043d\u043a\u0438 \u0441 \u0431\u0443\u0441\u0438\u043d\u0430\u043c\u0438",
+   "category": "counting",
+   "difficulty": 4,
+   "family": "beads",
+   "level": 1,
+   "prompt": "A jar holds 9 garnet, 3 onyx and 10 amber beads. One move: take out two beads of two different kinds and put in two beads of the third kind (so the jar always holds 22 beads). You may make as many moves as you like, including none. The state of the jar is the triple (number of garnet, number of onyx, number of amber).\n\nHow many different states with no amber bead at all can be reached? (Count the starting state too if it qualifies.)\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 7,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Finding the invariant of a replacement process (differences modulo 3) and counting lattice points under it.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "171-378 states in all, a third of them reachable; the count needs the invariant class AND an extra condition.",
+    "solver_metrics": {
+     "total_beads": 22,
+     "all_states": 276,
+     "reachable_states": 92,
+     "brute_force_cases": 276,
+     "invariant": "pairwise differences modulo 3"
+    }
+   },
+   "traps": [
+    {
+     "answer": 23,
+     "mistake": "counted every state with 22 beads, ignoring the invariant"
+    },
+    {
+     "answer": 0,
+     "mistake": "kept each count fixed modulo 3 (only the DIFFERENCES are invariant; all three residues shift together)"
+    },
+    {
+     "answer": 92,
+     "mistake": "counted all reachable states, ignoring the condition"
+    }
+   ],
+   "params": {
+    "start": [
+     9,
+     3,
+     10
+    ],
+    "pred": [
+     "exactly",
+     2,
+     0
+    ]
+   }
+  },
+  {
+   "id": "r21",
+   "title": "Reachable orders of seven tiles",
+   "title_ru": "\u0414\u043e\u0441\u0442\u0438\u0436\u0438\u043c\u044b\u0435 \u043f\u0435\u0440\u0435\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438 \u0441\u0435\u043c\u0438 \u043f\u043b\u0438\u0442\u043e\u043a",
+   "category": "counting",
+   "difficulty": 4,
+   "family": "tiles",
+   "level": 1,
+   "prompt": "Seven tiles numbered 1 to 7 lie in a row in this order:  3 4 1 7 6 2 5\n\nA move picks any three tiles that lie next to each other and cycles them: the block x y z becomes y z x or z x y.\n\nSix target orders are listed below, each with a point value. Add up the point values of all target orders that can be reached from the starting order by some sequence of moves (the sum is 0 if none can be reached).\n\n- target 1 (1 point):  6 4 7 3 5 2 1\n- target 2 (2 points):  2 1 6 4 3 5 7\n- target 3 (4 points):  4 1 5 7 2 3 6\n- target 4 (8 points):  6 5 7 3 4 2 1\n- target 5 (16 points):  5 2 4 7 1 3 6\n- target 6 (32 points):  3 2 1 4 5 6 7\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 35,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Identifying the invariant of a rearrangement move (permutation parity or position classes) and applying it to six targets.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "5040 orders; the invariant depends on the move rule (parity for the cycling move, where the start is itself an odd permutation; position classes for the reversing move).",
+    "solver_metrics": {
+     "tiles": 7,
+     "orders": 5040,
+     "reachable_orders": 2520,
+     "targets": 6,
+     "reachable_targets": 3,
+     "brute_force_cases": 5040,
+     "invariant": "permutation parity"
+    }
+   },
+   "traps": [
+    {
+     "answer": 28,
+     "mistake": "took the targets that are even permutations of 1..7, forgetting that the starting order is odd"
+    },
+    {
+     "answer": 63,
+     "mistake": "assumed every order can be reached"
+    },
+    {
+     "answer": 0,
+     "mistake": "assumed no target can be reached"
+    }
+   ],
+   "params": {
+    "start": [
+     3,
+     4,
+     1,
+     7,
+     6,
+     2,
+     5
+    ],
+    "rule": "cycle3",
+    "targets": [
+     [
+      6,
+      4,
+      7,
+      3,
+      5,
+      2,
+      1
+     ],
+     [
+      2,
+      1,
+      6,
+      4,
+      3,
+      5,
+      7
+     ],
+     [
+      4,
+      1,
+      5,
+      7,
+      2,
+      3,
+      6
+     ],
+     [
+      6,
+      5,
+      7,
+      3,
+      4,
+      2,
+      1
+     ],
+     [
+      5,
+      2,
+      4,
+      7,
+      1,
+      3,
+      6
+     ],
+     [
+      3,
+      2,
+      1,
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "points": [
+     1,
+     2,
+     4,
+     8,
+     16,
+     32
+    ]
+   }
+  },
+  {
+   "id": "r22",
+   "title": "Arrangements on a circle up to symmetry",
+   "title_ru": "\u0420\u0430\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438 \u043f\u043e \u043a\u0440\u0443\u0433\u0443 \u0441 \u0442\u043e\u0447\u043d\u043e\u0441\u0442\u044c\u044e \u0434\u043e \u0441\u0438\u043c\u043c\u0435\u0442\u0440\u0438\u0438",
+   "category": "counting",
+   "difficulty": 4,
+   "family": "circle",
+   "level": 1,
+   "prompt": "12 lamps are mounted at equal spacing around the rim of a round ceiling fixture: 8 white, 2 green and 2 amber. Lamps of the same colour are indistinguishable. Two arrangements count as the same exactly when one is a rotation of the other; the fixture cannot be turned over, so a mirror image counts as a different arrangement unless it is also a rotation.\n\nHow many different arrangements are there?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 250,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Orbit counting (Burnside) with colour counts that share a common factor, under rotations or rotations+reflections.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "8-15 positions; naive division by the group size is never an integer.",
+    "solver_metrics": {
+     "positions": 12,
+     "colours": 3,
+     "symmetries": 12,
+     "brute_force_cases": 2970
+    }
+   },
+   "traps": [
+    {
+     "answer": 247,
+     "mistake": "divided the 2970 linear arrangements by the 12 symmetries (rounded down), ignoring arrangements that a symmetry maps to themselves"
+    },
+    {
+     "answer": 140,
+     "mistake": "counted up to rotations and reflections"
+    },
+    {
+     "answer": 248,
+     "mistake": "divided the 2970 linear arrangements by 12 and rounded up"
+    }
+   ],
+   "params": {
+    "counts": [
+     8,
+     2,
+     2
+    ],
+    "dihedral": false
+   }
+  },
+  {
+   "id": "r23",
+   "title": "Random walk between two end nodes",
+   "title_ru": "\u0421\u043b\u0443\u0447\u0430\u0439\u043d\u043e\u0435 \u0431\u043b\u0443\u0436\u0434\u0430\u043d\u0438\u0435 \u043c\u0435\u0436\u0434\u0443 \u0434\u0432\u0443\u043c\u044f \u043a\u043e\u043d\u0435\u0447\u043d\u044b\u043c\u0438 \u0443\u0437\u043b\u0430\u043c\u0438",
+   "category": "probability",
+   "difficulty": 4,
+   "family": "walk",
+   "level": 1,
+   "prompt": "A token moves on a network with seven nodes A, B, C, D, E, F, G. The connections (each usable in both directions) are:\nA-D, A-F, B-F, B-G, C-F, C-G, D-E, D-G, E-F, E-G\n\nThe token starts at E. At every step it moves to one of the nodes connected to its current node, each of them with equal probability (it may go back where it came from). It stops as soon as it reaches A or B.\n\nWhat is the probability that it stops at A?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is the exact value, written as a single fraction a/b (it does not have to be in lowest terms) or as a whole number. A terminating decimal that is exactly equal is also accepted; a rounded value is not.",
+   "verify_type": "fraction",
+   "expected": [
+    55,
+    109
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Setting up and solving first-step equations exactly (five unknowns) for an absorbing random walk.",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "7 nodes, 9-11 connections, denominator 20-400.",
+    "solver_metrics": {
+     "nodes": 7,
+     "edges": 10,
+     "unknowns": 5,
+     "denominator": 109,
+     "brute_force_cases": "infinite walk; a 5-unknown linear system"
+    }
+   },
+   "traps": [
+    {
+     "answer": [
+      54,
+      109
+     ],
+     "mistake": "the probability of stopping at the other end node"
+    },
+    {
+     "answer": [
+      1,
+      2
+     ],
+     "mistake": "weighted the two ends by their distances from the start"
+    },
+    {
+     "answer": [
+      1,
+      3
+     ],
+     "mistake": "looked one step ahead only: the share of first moves that lead closer to the goal"
+    }
+   ],
+   "params": {
+    "n": 7,
+    "edges": [
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      5
+     ],
+     [
+      1,
+      5
+     ],
+     [
+      1,
+      6
+     ],
+     [
+      2,
+      5
+     ],
+     [
+      2,
+      6
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      3,
+      6
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      6
+     ]
+    ],
+    "start": 4,
+    "goal": 0,
+    "trap": 1
+   }
+  },
+  {
+   "id": "r24",
+   "title": "Roots of a congruence modulo a composite",
+   "title_ru": "\u0427\u0438\u0441\u043b\u043e \u043a\u043e\u0440\u043d\u0435\u0439 \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u044f \u043f\u043e \u0441\u043e\u0441\u0442\u0430\u0432\u043d\u043e\u043c\u0443 \u043c\u043e\u0434\u0443\u043b\u044e",
+   "category": "number theory",
+   "difficulty": 4,
+   "family": "congroots",
+   "level": 1,
+   "prompt": "For how many integers x with 0 <= x < 12376 is x^5 - x divisible by 12376?\n(In other words: how many solutions x modulo 12376 does the congruence x^5 = x (mod 12376) have?)\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 375,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Counting solutions via CRT and the structure of units modulo prime powers (the power of 2 behaves differently).",
+   "difficulty_estimate": {
+    "level": 4,
+    "basis": "Modulus 3,000-150,000 with 3-5 prime-power factors; the naive degree^k count is wrong.",
+    "solver_metrics": {
+     "modulus": 12376,
+     "prime_powers": 4,
+     "brute_force_cases": 12376
+    }
+   },
+   "traps": [
+    {
+     "answer": 625,
+     "mistake": "assumed 5 roots modulo every prime-power factor (5^4)"
+    },
+    {
+     "answer": 225,
+     "mistake": "treated the power of 2 like an odd prime"
+    },
+    {
+     "answer": 150,
+     "mistake": "counted roots modulo each prime instead of each prime power"
+    }
+   ],
+   "params": {
+    "poly": "x^5=x",
+    "m": 12376
+   }
+  },
+  {
+   "id": "r25",
+   "title": "Three piles with different move sets",
+   "title_ru": "\u0422\u0440\u0438 \u043a\u0443\u0447\u043a\u0438 \u0441 \u0440\u0430\u0437\u043d\u044b\u043c\u0438 \u043d\u0430\u0431\u043e\u0440\u0430\u043c\u0438 \u0445\u043e\u0434\u043e\u0432",
+   "category": "game",
+   "difficulty": 5,
+   "family": "piles",
+   "level": 1,
+   "prompt": "Two players play with three piles of stones and move alternately. A move consists of choosing one pile and removing stones from it; the number of stones removed must be one of the amounts allowed for that pile (and cannot exceed what the pile holds):\n\n- pile 1: remove 2, 4 or 5 stones\n- pile 2: remove 2, 3 or 4 stones\n- pile 3: remove 3, 5 or 6 stones\n\nA player who has no legal move on his turn loses. Pile 2 holds 20 stones and pile 3 holds 17 stones.\n\nFor how many sizes x of pile 1, with 1 <= x <= 115, can the player who moves first force a win from the position (x, 20, 17)?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 99,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Sprague-Grundy analysis of three different subtraction games, their XOR, and a count over a periodic range.",
+   "difficulty_estimate": {
+    "level": 5,
+    "basis": "Three Grundy sequences (period 6+), 60-120 candidate sizes, range ends mid-period.",
+    "solver_metrics": {
+     "range": 115,
+     "pile1_period": 7,
+     "pile1_pre_period": 0,
+     "value_pile2": 1,
+     "value_pile3": 2,
+     "brute_force_cases": 43848
+    }
+   },
+   "traps": [
+    {
+     "answer": 16,
+     "mistake": "counted the sizes for which the player to move LOSES"
+    },
+    {
+     "answer": 82,
+     "mistake": "ignored piles 2 and 3: counted the sizes where pile 1 alone is a win"
+    },
+    {
+     "answer": 96,
+     "mistake": "took each pile's value as size mod (largest move + 1)"
+    }
+   ],
+   "params": {
+    "movesets": [
+     [
+      2,
+      4,
+      5
+     ],
+     [
+      2,
+      3,
+      4
+     ],
+     [
+      3,
+      5,
+      6
+     ]
+    ],
+    "b": 20,
+    "c": 17,
+    "X": 115
+   }
+  },
+  {
+   "id": "r26",
+   "title": "Row of six houses",
+   "title_ru": "\u0420\u044f\u0434 \u0438\u0437 \u0448\u0435\u0441\u0442\u0438 \u0434\u043e\u043c\u043e\u0432",
+   "category": "deduction",
+   "difficulty": 5,
+   "family": "grid",
+   "level": 3,
+   "prompt": "6 houses stand in a row, numbered 1 to 6 from left to right. Each house has exactly one value from each of the following lists, and no value is used for two houses.\n- Owners: Ben, Dan, Finn, Jack, Kira, Leo\n- House colours: black, white, orange, blue, yellow, green\n- Professions of the owners: tailor, pilot, judge, painter, doctor, farmer\n- Favourite drinks of the owners: milk, water, coffee, cocoa, tea, cider\n\nClues:\n1. The judge's house and the doctor's house are not next to each other.\n2. The white house and the house whose owner drinks coffee are next to each other.\n3. The house whose owner drinks milk is immediately to the left of Leo's house.\n4. The blue house and the house whose owner drinks water are next to each other.\n5. The yellow house is not the house whose owner drinks cider.\n6. The black house and the house whose owner drinks milk are next to each other.\n7. There are exactly two houses between the yellow house and the painter's house.\n8. The white house is not the house whose owner drinks cider.\n9. Finn's house is somewhere to the left of the blue house.\n10. The blue house is immediately to the left of the farmer's house.\n11. Finn's house and Jack's house are not next to each other.\n12. Kira's house is the painter's house.\n13. The house whose owner drinks water and the house whose owner drinks cider are next to each other.\n14. The orange house is not house 5.\n15. The white house is not the painter's house.\n16. Ben's house is somewhere to the left of the farmer's house.\n17. The yellow house is not the house whose owner drinks coffee.\n18. The blue house is not house 5.\n19. Ben's house and the pilot's house are next to each other.\n20. Finn's house is somewhere to the left of the orange house.\n21. The green house is the house whose owner drinks cocoa.\n22. The tailor's house and the farmer's house are next to each other.\n23. Jack's house is the doctor's house.\n\n\"To the left of\" means a smaller house number. \"Next to each other\" means the house numbers differ by exactly 1.\n\nQuestion: write down the house numbers of Finn's house, the judge's house and the house whose owner drinks coffee, in this order. Give them as one 3-digit number (for example, houses 1, 2 and 2 would be written 122).\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 125,
+   "code_digits": 3,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Deep constraint-grid deduction (6 houses x 4 attributes) from a minimal set of indirect clues.",
+   "difficulty_estimate": {
+    "level": 5,
+    "basis": "24 cells, a minimal clue set (no clue can be left out), no absolute position; the solver needs 15+ guesses beyond propagation.",
+    "solver_metrics": {
+     "cells": 24,
+     "clues": 23,
+     "search_nodes": 57,
+     "clue_kinds": {
+      "adjacent": 6,
+      "dist": 1,
+      "immleft": 2,
+      "left": 3,
+      "notadjacent": 2,
+      "notpos": 2,
+      "notsame": 4,
+      "same": 3
+     },
+     "brute_force_cases": "(6!)^4"
+    }
+   },
+   "traps": [
+    {
+     "answer": 512,
+     "mistake": "a consistent solution when clue 9 is overlooked"
+    },
+    {
+     "answer": 564,
+     "mistake": "'to the left of' read as 'to the right of'"
+    },
+    {
+     "answer": 124,
+     "mistake": "a consistent solution when clue 6 is overlooked"
+    }
+   ],
+   "params": {
+    "n": 6,
+    "k": 4,
+    "cats": [
+     "owner",
+     "colour",
+     "job",
+     "drink"
+    ],
+    "values": [
+     [
+      "Ben",
+      "Dan",
+      "Finn",
+      "Jack",
+      "Kira",
+      "Leo"
+     ],
+     [
+      "black",
+      "white",
+      "orange",
+      "blue",
+      "yellow",
+      "green"
+     ],
+     [
+      "tailor",
+      "pilot",
+      "judge",
+      "painter",
+      "doctor",
+      "farmer"
+     ],
+     [
+      "milk",
+      "water",
+      "coffee",
+      "cocoa",
+      "tea",
+      "cider"
+     ]
+    ],
+    "clues": [
+     [
+      "notadjacent",
+      14,
+      16,
+      0
+     ],
+     [
+      "adjacent",
+      7,
+      20,
+      0
+     ],
+     [
+      "immleft",
+      18,
+      5,
+      0
+     ],
+     [
+      "adjacent",
+      9,
+      19,
+      0
+     ],
+     [
+      "notsame",
+      10,
+      23,
+      0
+     ],
+     [
+      "adjacent",
+      6,
+      18,
+      0
+     ],
+     [
+      "dist",
+      10,
+      15,
+      3
+     ],
+     [
+      "notsame",
+      7,
+      23,
+      0
+     ],
+     [
+      "left",
+      2,
+      9,
+      0
+     ],
+     [
+      "immleft",
+      9,
+      17,
+      0
+     ],
+     [
+      "notadjacent",
+      2,
+      3,
+      0
+     ],
+     [
+      "same",
+      4,
+      15,
+      0
+     ],
+     [
+      "adjacent",
+      19,
+      23,
+      0
+     ],
+     [
+      "notpos",
+      8,
+      -1,
+      4
+     ],
+     [
+      "notsame",
+      7,
+      15,
+      0
+     ],
+     [
+      "left",
+      0,
+      17,
+      0
+     ],
+     [
+      "notsame",
+      10,
+      20,
+      0
+     ],
+     [
+      "notpos",
+      9,
+      -1,
+      4
+     ],
+     [
+      "adjacent",
+      0,
+      13,
+      0
+     ],
+     [
+      "left",
+      2,
+      8,
+      0
+     ],
+     [
+      "same",
+      11,
+      21,
+      0
+     ],
+     [
+      "adjacent",
+      12,
+      17,
+      0
+     ],
+     [
+      "same",
+      3,
+      16,
+      0
+     ]
+    ],
+    "query": [
+     2,
+     14,
+     20
+    ]
+   }
+  },
+  {
+   "id": "r27",
+   "title": "Two workers, nine jobs",
+   "title_ru": "\u0414\u0432\u043e\u0435 \u0440\u0430\u0431\u043e\u0447\u0438\u0445, \u0434\u0435\u0432\u044f\u0442\u044c \u0440\u0430\u0431\u043e\u0442",
+   "category": "scheduling",
+   "difficulty": 5,
+   "family": "twoworker",
+   "level": 1,
+   "prompt": "A workshop has exactly two workers and nine jobs to do. Each job needs one worker for the stated number of hours without interruption, a worker does one job at a time, and either worker can do any job. Some jobs cannot start before certain other jobs are completely finished:\n\n- A: 4 hours\n- B: 6 hours\n- C: 6 hours, after A\n- D: 4 hours, after A\n- E: 6 hours, after B and C\n- F: 9 hours, after D and E\n- G: 6 hours, after C\n- H: 6 hours, after G\n- I: 7 hours, after C\n\nWhat is the smallest number of hours after which all nine jobs can be finished?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is a single integer written in digits.",
+   "verify_type": "integer",
+   "expected": 28,
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Optimal non-preemptive two-machine scheduling under precedence: construct a schedule AND prove the bound.",
+   "difficulty_estimate": {
+    "level": 5,
+    "basis": "9 jobs; the easy lower bound is unattainable and three natural greedy rules are all suboptimal.",
+    "solver_metrics": {
+     "jobs": 9,
+     "precedence_edges": 9,
+     "total_work": 54,
+     "longest_chain": 25,
+     "simple_lower_bound": 27,
+     "greedy_longest_first": 29,
+     "greedy_listed_order": 29,
+     "greedy_longest_chain": 29,
+     "optimum": 28,
+     "brute_force_cases": "all active schedules (exact DP over job sets)"
+    }
+   },
+   "traps": [
+    {
+     "answer": 27,
+     "mistake": "the lower bound max(longest chain, half the total work), which no schedule attains"
+    },
+    {
+     "answer": 29,
+     "mistake": "greedy: whenever a worker is free, start the longest available job"
+    }
+   ],
+   "params": {
+    "names": "ABCDEFGHI",
+    "dur": [
+     4,
+     6,
+     6,
+     4,
+     6,
+     9,
+     6,
+     6,
+     7
+    ],
+    "preds": [
+     [],
+     [],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      2
+     ],
+     [
+      6
+     ],
+     [
+      2
+     ]
+    ],
+    "workers": 2
+   }
+  },
+  {
+   "id": "r28",
+   "title": "Race between two patterns",
+   "title_ru": "\u0413\u043e\u043d\u043a\u0430 \u0434\u0432\u0443\u0445 \u0448\u0430\u0431\u043b\u043e\u043d\u043e\u0432",
+   "category": "probability",
+   "difficulty": 5,
+   "family": "race",
+   "level": 1,
+   "prompt": "A spinner lands on red with probability 1/2, on green with probability 1/5 and on blue with probability 3/10; the spins are independent. It is spun again and again and the results are written down in a row.\n\nAnn wins as soon as the most recent 4 results are, in this order: red, red, red, blue.\nBob wins as soon as the most recent 3 results are, in this order: blue, red, red.\nThe spinning stops the moment one of them has won.\n\nWhat is the probability that Ann wins?\n\nReason step by step, then finish with a single line of the form\nFinal answer: <value>\nwhere <value> is the exact value, written as a single fraction a/b (it does not have to be in lowest terms) or as a whole number. A terminating decimal that is exactly equal is also accepted; a rounded value is not.",
+   "verify_type": "fraction",
+   "expected": [
+    11,
+    46
+   ],
+   "budget_tokens": 48000,
+   "num_ctx": 53248,
+   "measures": "Building the overlap automaton of two patterns on a biased spinner and solving 5-7 first-step equations exactly.",
+   "difficulty_estimate": {
+    "level": 5,
+    "basis": "Pattern lengths 3-4 with mutual overlaps; comparing the pattern probabilities is wrong.",
+    "solver_metrics": {
+     "pattern_lengths": [
+      4,
+      3
+     ],
+     "unknowns": 6,
+     "denominator": 46,
+     "brute_force_cases": "infinite; a 6-state Markov chain"
+    }
+   },
+   "traps": [
+    {
+     "answer": [
+      1,
+      3
+     ],
+     "mistake": "compared the probabilities of the two blocks: P(A)/(P(A)+P(B))"
+    },
+    {
+     "answer": [
+      35,
+      46
+     ],
+     "mistake": "the probability that the other player wins"
+    },
+    {
+     "answer": [
+      1,
+      2
+     ],
+     "mistake": "assumed a fair race"
+    }
+   ],
+   "params": {
+    "probs": {
+     "B": [
+      3,
+      10
+     ],
+     "G": [
+      1,
+      5
+     ],
+     "R": [
+      1,
+      2
+     ]
+    },
+    "ann": "RRRB",
+    "bob": "BRR"
+   }
+  }
+ ]
+}

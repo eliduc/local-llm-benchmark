@@ -1,0 +1,11 @@
+BEGIN
+TITLE: Audit preparation
+OWNER: Senal Quakend
+DUE: 2031-06-09
+STEPS:
+1. Close valve VA-63
+2. File form FM-74
+3. Sign log sheet LG-17
+4. Calibrate gauge GA-67
+5. Prime pump PU-79
+END
