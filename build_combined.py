@@ -1040,6 +1040,99 @@ def nr_line_py(A, MDP, l, nr_en):
     return "<br>".join(out)
 
 # ============================ the matrices ============================
+# ---- the English test titles and summaries (test_descriptions_en.py). Both forms are read:
+#      {test id: {"title", "summary"}} and {suite: {test id: {"title", "brief"}}}
+def _tests_en():
+    try:
+        import test_descriptions_en as TDE
+        src = getattr(TDE, "DESCRIPTIONS_EN", None) or {}
+    except ImportError:
+        src = {}
+    nested = bool(src) and all(isinstance(v, dict) and v and all(isinstance(x, dict) for x in v.values()) for v in src.values())
+    out, gaps = {}, []
+    for key in ("coding", "text", "reason"):
+        out[key] = {}
+        for tid in TESTDESC.get(key, {}):
+            e = (src.get(key) or {}).get(tid) if nested else src.get(tid)
+            t = isinstance(e, dict) and e.get("title")
+            b = isinstance(e, dict) and (e.get("brief") or e.get("summary"))
+            if t and b:
+                out[key][tid] = {"t": t, "b": b}
+            else:
+                gaps.append(tid)
+    if gaps:
+        print("WARN: test_descriptions_en.py has no English title or summary for %d test(s): %s - the English page shows them in Russian"
+              % (len(gaps), ", ".join(gaps[:8]) + (" ..." if len(gaps) > 8 else "")))
+    return out
+TESTS_EN = _tests_en()
+
+# ---- English twins of the tooltips. The page keeps its Russian title attributes; every Russian tooltip
+#      the build writes is put here with its English twin (TIP_EN goes into the i18n block), and the
+#      language switch swaps them. A twin that would still hold Cyrillic (a stale note) is left out, so the
+#      English page shows that tooltip whole in Russian; the check at the end of the build names it.
+CYR = re.compile("[%s-%s]" % (chr(0x400), chr(0x52F)))          # Cyrillic and its supplement
+TIP_EN = {}
+
+def tip2(ru, en):
+    """Record the English twin of the Russian tooltip `ru`; returns `ru` unchanged."""
+    if en and not CYR.search(en):
+        if TIP_EN.setdefault(ru, en) != en:
+            die("tooltip %r has two different English twins" % ru[:60])
+    return ru
+
+E = PSTR.EN_OF
+KIND_EN = {k: E["kind_" + k] for k in KIND_RU}
+KIND_SHORT_EN = {k: E["kind_short_" + k] for k in KIND_RU}
+
+def unfin_title_en(r):
+    parts = ["%s: %d" % (KIND_SHORT_EN[k], n) for k, n in r["unfin_kinds"].items()]
+    return fmt(E["tip_unf"], n=r["unfin"], parts="; ".join(parts))
+
+def ob_title_en(cell, suite):
+    budget = "{:,}".format(int(MT.TABLE_BUDGET[LKEY[suite]]))
+    if cell.get("ev"):
+        return fmt(E["tip_ob"], ev="{:,}".format(int(cell["ev"])), budget=budget)
+    return fmt(E["tip_ob_noev"], budget=budget)
+
+def nr_title_en(k):
+    """The English twin of nr_title(k); None when page_strings holds no current twin of the note."""
+    en = PSTR.NR_EN.get(k)
+    if en and PSTR.NR_SRC.get(k, "").rstrip(".") == RUN_COND[k]["note"].rstrip("."):
+        return fmt(E["tip_nr"], note=en)
+    return None
+
+def dev_tip_en(by_dev):
+    """The English twin of the tooltip of dev_tag(by_dev); "" when the row has no tag."""
+    known = {d: v for d, v in by_dev.items() if MT.n_devices(d)}
+    if not known:
+        return ""
+    def one(d, v):
+        n = MT.n_devices(d)
+        return fmt(E["dev_part"], gpus=E["dev_one"] if n == 1 else fmt(E["dev_n"], n=n), d=d, v=round(v))
+    parts = [one(d, v) for d, v in sorted(known.items(), key=lambda kv: (MT.n_devices(kv[0]), kv[0]))]
+    if "?" in by_dev:
+        parts.append(fmt(E["dev_unrec"], v=round(by_dev["?"])))
+    return "%s. %s" % (E["dev_lead_one"] if len(parts) == 1 else E["dev_lead_many"], "; ".join(parts))
+
+def placement_note_en():
+    rows = [r for _, lst in SUITES for r in lst]
+    tagged = sum(1 for r in rows if dev_tag(r["by_dev"])[0])
+    tail = E["placement_none"] if not tagged else fmt(E["placement_some"], n=tagged, total=len(rows))
+    return E["placement_who"] + ". " + tail[0].upper() + tail[1:]
+
+def ann_note_en(suite):
+    """The English twin of ann_note(suite)."""
+    by = {tid: (col, d, r) for tid, col, d, r in ANN_EN_LIST}
+    return "; ".join(fmt(E["ann_short"], col=by[tid][0], date=en_date(by[tid][1]), reason=by[tid][2])
+                     for tid in ANN[suite] if tid in by)
+
+def ann_line_en(tid):
+    """The English twin of ann_line(ANN[..][tid]): the same text as the English annulled-task card."""
+    for t, _, d, r in ANN_EN_LIST:
+        if t == tid:
+            return fmt(tr("en", "ann_card"), date=en_date(d), reason=r.rstrip("."))
+    return ""
+
 def html_cell(cell, suite="c", annulled=False):
     """One task cell. The cell shows a mark, not a number (the CSS draws the glyph); the classes and
     the tooltips are the scoring protocol's and stay as they were."""
@@ -1047,29 +1140,42 @@ def html_cell(cell, suite="c", annulled=False):
         return '<td class="na">&middot;</td>'
     if annulled:
         # the task is annulled: its cell is shown, but as neither passed nor lost, and no marker applies
-        return '<td class="ctr an" title="задача аннулирована — ячейка не засчитывается"></td>'
+        return '<td class="ctr an" title="%s"></td>' % attr(tip2("задача аннулирована — ячейка не засчитывается", E["tip_cell_ann"]))
     # Classes; the legend explains each marker once. Only the unfinished cells (about 7% of the
     # page) also carry a tooltip, because there are three kinds of them.
     #   tr = lost, and the scored attempt did not finish by itself; the second class says why:
     #        tc token cap, tl engine "length", ta engine abort (scoring.stop_kind, never a guess)
     #   rp = lost on the base attempt, passes on a larger-budget retry - shown, not counted
     #   ob = the scored generation used more tokens than the table's budget for the task
-    cls, tips = cell_state(cell), []
+    cls, tips, tips_en = cell_state(cell), [], []
     ks = kinds_of(cell)
     if ks:
         cls += " tr " + KIND_CLS[ks[0]]
         tips.append("генерация не закончилась сама: %s" % "; ".join(KIND_RU[k] for k in ks))
+        tips_en.append(fmt(E["tip_cell_unfin"], kinds="; ".join(KIND_EN[k] for k in ks)))
     if cell["f"] < 1 and cell["rt"]:
         cls += " rp"
     if cell.get("ob"):
         cls += " ob"
         tips.append(ob_title(cell, suite))
-    tip = (' title="%s"' % attr(". ".join(tips))) if tips else ""
+        tips_en.append(ob_title_en(cell, suite))
+    tip = (' title="%s"' % attr(tip2(". ".join(tips), ". ".join(tips_en)))) if tips else ""
     return '<td class="ctr %s"%s></td>' % (cls, tip)
 
 VS = {k for k in _meta.get("vram_source", {}) if not k.startswith("_")}   # memory estimated, not measured (11.2)
 MX_SUB = {"c": "mx_c_sub", "t": "mx_t_sub", "r": "mx_r_sub"}
 MX_TITLE = {"c": "Кодинг", "t": "Текст", "r": "Ризонинг"}
+# the tooltips of three column heads of a matrix (their English twins: page_strings.EN_OF tip_th_*)
+TH_POS_TIP = ("Место. Модели с равным баллом делят группу мест (54–58); внутри группы порядок алфавитный. Пока семейства "
+              "свёрнуты (так по умолчанию), каждое семейство считается один раз, своей лучшей строкой — также когда эта "
+              "строка не помещается в выбранную память или скрыта поиском. Интегральная таблица считает семейства так же, "
+              "но только среди строк, помещающихся в выбранную память. Строка «вне зачёта» места не имеет и ни в одну "
+              "группу не входит")
+TH_SPD_TIP = ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет "
+              "и ничью не разбивает. Замерялась в разных условиях (одна карта или две через OCuLink, с ускоренным "
+              "декодированием MTP и без, разные движки), поэтому между моделями сравнима лишь приблизительно. Метка 1к / 2к "
+              "— на скольких видеокартах шёл прогон: %s")
+TH_TPT_TIP = "Медиана выходных токенов на одну задачу — меньше значит экономичнее"
 
 def html_matrix(letter, lst, base, wtf=()):
     """One matrix in its fold. `base` and `wtf` are the columns SHOWN, annulled tests included: an
@@ -1082,10 +1188,15 @@ def html_matrix(letter, lst, base, wtf=()):
         for o, s in zip(ids, short_cols(ids)):
             cls = "wtfh" if o.startswith("wtf_") else ""
             d = TESTDESC[key].get(o)
+            de = TESTS_EN.get(key, {}).get(o)
             tip = "%s · %s" % (o, d["brief"]) if d else o
+            tip_en = ("%s · %s" % (o, de["b"]) if de else "") if d else o
             if o in ann:
                 cls = (cls + " annh").strip()
                 tip = "%s %s" % (ann_line(ann[o]), tip)
+                al = ann_line_en(o)
+                tip_en = "%s %s" % (al, tip_en) if (al and tip_en) else ""
+            tip2(tip, tip_en)
             ca = (' class="%s"' % cls) if cls else ""
             if d:
                 ths.append('<th scope="col"%s><a class="hl" href="#d-%s-%s" title="%s">%s</a></th>'
@@ -1101,11 +1212,15 @@ def html_matrix(letter, lst, base, wtf=()):
         fam = FAM_OF.get(r["k"])
         tds = "".join(html_cell(r["cells"].get(c), letter, c in ann) for c in base)
         uf, rs = r["unfin"], r["rescued"]
-        ufm = ('<span class="unf" title="%s">*%d</span>' % (attr(unfin_title(r)), uf)) if uf else ""
-        rsm = ('<span class="rsc" title="ещё %d потерянных задач проходит при повторе с увеличенным бюджетом токенов. В балл не входит: балл — только базовая попытка">↑%d</span>' % (rs, rs)) if rs else ""
-        inc = "" if r["complete"] else '<span class="unf" title="сюита пройдена не полностью (%d из %d задач) — без места и без интегральной оценки">†</span>' % (r["attempted"], r["n"])
+        ufm = ('<span class="unf" title="%s">*%d</span>' % (attr(tip2(unfin_title(r), unfin_title_en(r))), uf)) if uf else ""
+        rsm = ('<span class="rsc" title="%s">↑%d</span>'
+               % (attr(tip2("ещё %d потерянных задач проходит при повторе с увеличенным бюджетом токенов. В балл не входит: балл — только базовая попытка" % rs,
+                            E["tip_rsc_one"] if rs == 1 else fmt(E["tip_rsc_many"], n=rs))), rs)) if rs else ""
+        inc = "" if r["complete"] else '<span class="unf" title="%s">†</span>' % attr(tip2(
+            "сюита пройдена не полностью (%d из %d задач) — без места и без интегральной оценки" % (r["attempted"], r["n"]),
+            fmt(E["tip_inc"], a=r["attempted"], n=r["n"])))
         # a row registered as unranked: a visible badge next to the name, the conditions in its tooltip
-        nrb = ('<span class="nrb" title="%s">вне зачёта</span>' % attr(nr_title(r["k"]))) if r["nr"] else ""
+        nrb = ('<span class="nrb" title="%s">вне зачёта</span>' % attr(tip2(nr_title(r["k"]), nr_title_en(r["k"])))) if r["nr"] else ""
         wtds = ""
         if wtf:
             w = r.get("wtf")
@@ -1114,7 +1229,7 @@ def html_matrix(letter, lst, base, wtf=()):
         etd = ('<td class="etk">%s</td>' % ("{:,}".format(et).replace(",", " ") if et else "&middot;"))
         dtag, dtip = dev_tag(r["by_dev"])
         spd = '<td class="etk">%s%s</td>' % (round(r["avg"]) if r["avg"] else "&middot;",
-                                             ('<span class="dv" title="%s">%s</span>' % (attr(dtip), dtag)) if dtag else "")
+                                             ('<span class="dv" title="%s">%s</span>' % (attr(tip2(dtip, dev_tip_en(r["by_dev"]))), dtag)) if dtag else "")
         # gen_okf.py scrapes  data-m="…" … <span class="scn">N/M</span>  - keep that shape and keep
         # the suite score the FIRST .scn in the row (the WTF total deliberately uses another class).
         # data-v is the SAME number the page data carries (json), so the matrices and the integral
@@ -1126,19 +1241,23 @@ def html_matrix(letter, lst, base, wtf=()):
                        ' data-nr="1"' if r["nr"] else "", pos_str(r["pos"]),
                        esc(r["label"]), nrb, sup, '<span class="fb"></span>' if fam else "",
                        " est" if r["k"] in VS else "", json.dumps(vr), score_txt(r), ufm, rsm, inc, tds, wtds, spd, etd))
-    wth = (heads(wtf) + '<th scope="col" class="wtfh" title="WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все. В балл, в место и в интегральную оценку не входит">WTF</th>'
-           % (ru_n(NW, "задачи", "задач", "задач"), (" (" + attr(ann_note(letter)) + ")") if ann else "")) if wtf else ""
+    wth = (heads(wtf) + '<th scope="col" class="wtfh" title="%s">WTF</th>' % attr(tip2(
+        "WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все. В балл, в место и в интегральную оценку не входит"
+        % (ru_n(NW, "задачи", "задач", "задач"), (" (" + ann_note(letter) + ")") if ann else ""),
+        fmt(E["tip_wtf"], n=NW, ann=(" (" + ann_note_en(letter) + ")") if ann else "")))) if wtf else ""
     return ('<section class="mx" data-suite-key="%s"><details class="fold mxd" id="mx-%s"><summary><h3>%s</h3> <span class="sub" data-i18n="%s">%s</span></summary>\n'
             '<div class="fbody">\n<p class="keyline" data-i18n-html="keyline">%s</p>\n'
             '<div class="twwrap"><div class="tw"><table data-suite="%s" aria-label="%s" data-i18n-label="ts_%s">\n'
-            '<thead><tr><th scope="col" class="pos" title="Место. Модели с равным баллом делят группу мест (54–58); внутри группы порядок алфавитный. Пока семейства свёрнуты (так по умолчанию), каждое семейство считается один раз, своей лучшей строкой — также когда эта строка не помещается в выбранную память или скрыта поиском. Интегральная таблица считает семейства так же, но только среди строк, помещающихся в выбранную память. Строка «вне зачёта» места не имеет и ни в одну группу не входит" data-i18n="th_pos">№</th>'
+            '<thead><tr><th scope="col" class="pos" title="%s" data-i18n="th_pos">№</th>'
             '<th scope="col" class="ml" data-i18n="th_model">Модель</th><th scope="col" class="num" data-i18n="gb">ГБ</th><th scope="col" class="sc" data-i18n="th_score">Балл</th>%s%s'
-            '<th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Замерялась в разных условиях (одна карта или две через OCuLink, с ускоренным декодированием MTP и без, разные движки), поэтому между моделями сравнима лишь приблизительно. Метка 1к / 2к — на скольких видеокартах шёл прогон: %s" data-i18n-html="th_spd">%s</th>'
-            '<th scope="col" class="etk" title="Медиана выходных токенов на одну задачу — меньше значит экономичнее" data-i18n="th_tpt">Ток/зад</th></tr></thead>\n'
+            '<th scope="col" class="etk spd" title="%s" data-i18n-html="th_spd">%s</th>'
+            '<th scope="col" class="etk" title="%s" data-i18n="th_tpt">Ток/зад</th></tr></thead>\n'
             '<tbody>\n%s\n</tbody></table></div></div>\n'
             '<p class="foot">%s</p>\n</div></details></section>'
             % (letter, letter, title, MX_SUB[letter], TX(MX_SUB[letter]), HX("keyline"), letter, attr(title), letter,
-               heads(base), wth, attr(PLACEMENT_NOTE), HX("th_spd"), "\n".join(rows), HX("foot")))
+               attr(tip2(TH_POS_TIP, E["tip_th_pos"])), heads(base), wth,
+               attr(tip2(TH_SPD_TIP % PLACEMENT_NOTE, fmt(E["tip_th_spd"], placement=placement_note_en()))), HX("th_spd"),
+               attr(tip2(TH_TPT_TIP, E["tip_th_tpt"])), "\n".join(rows), HX("foot")))
 
 mats = "\n".join(html_matrix(l, lst, o, w) for l, lst, o, w in
                  [("c", coding, c_cols, w_cols), ("t", text, t_cols, ()), ("r", reason, r_cols, ())])
@@ -1195,9 +1314,9 @@ NR_I18N = {}
 for _k, _e in _m.items():
     if "nr" not in _e:
         continue
-    _en = PSTR.NR_EN.get(_k)
-    if _en and PSTR.NR_SRC.get(_k, "").rstrip(".") == RUN_COND[_k]["note"].rstrip("."):
-        NR_I18N[_k] = "off the record — no place and no tie group: " + _en
+    _en = nr_title_en(_k)
+    if _en:
+        NR_I18N[_k] = _en
     else:
         print("WARN: page_strings.NR_EN has no current English twin for the note of %s - the English page shows it in Russian" % _k)
 
@@ -1207,32 +1326,6 @@ A_START = answer_model_py(MDP, GB_START, "I")
 LEAD_HTML = lead_text_py(A_START, MDP, "ru")
 ANSWER_HTML = answer_html_py(A_START, MDP, "ru")
 NRLINE_HTML = nr_line_py(A_START, MDP, "ru", NR_I18N)
-
-# ---- the English test titles and summaries (test_descriptions_en.py). Both forms are read:
-#      {test id: {"title", "summary"}} and {suite: {test id: {"title", "brief"}}}
-def _tests_en():
-    try:
-        import test_descriptions_en as TDE
-        src = getattr(TDE, "DESCRIPTIONS_EN", None) or {}
-    except ImportError:
-        src = {}
-    nested = bool(src) and all(isinstance(v, dict) and v and all(isinstance(x, dict) for x in v.values()) for v in src.values())
-    out, gaps = {}, []
-    for key in ("coding", "text", "reason"):
-        out[key] = {}
-        for tid in TESTDESC.get(key, {}):
-            e = (src.get(key) or {}).get(tid) if nested else src.get(tid)
-            t = isinstance(e, dict) and e.get("title")
-            b = isinstance(e, dict) and (e.get("brief") or e.get("summary"))
-            if t and b:
-                out[key][tid] = {"t": t, "b": b}
-            else:
-                gaps.append(tid)
-    if gaps:
-        print("WARN: test_descriptions_en.py has no English title or summary for %d test(s): %s - the English page shows them in Russian"
-              % (len(gaps), ", ".join(gaps[:8]) + (" ..." if len(gaps) > 8 else "")))
-    return out
-TESTS_EN = _tests_en()
 
 # ============================ the test descriptions tab ============================
 DTAB = [("coding", "ts_c", "tsn_c", c_order, c_ann), ("text", "ts_t", "tsn_t", t_cols, t_ann), ("reason", "ts_r", "tsn_r", r_cols, r_ann)]
@@ -1819,7 +1912,7 @@ __BANNER__
 </details>
 <p class="icount"><span id="icount"></span></p>
 <div class="twwrap"><div class="tw"><table aria-label="@@mx_i_t@@" data-i18n-label="mx_i_t">
-<thead><tr><th scope="col" class="pos" title="Место. Модели с равным I делят группу мест; внутри группы порядок алфавитный" data-i18n="th_pos">№</th><th scope="col" class="ml" data-i18n="th_model">@@th_model@@</th><th scope="col" class="num" data-i18n="gb">@@gb@@</th><th scope="col" title="Кодинг: пройдено из __NC__ базовых задач (WTF не входит)" data-i18n="rank_c">@@rank_c@@</th><th scope="col" title="Текст: пройдено из __NT__" data-i18n="rank_t">@@rank_t@@</th><th scope="col" title="Ризонинг: пройдено из __NR__" data-i18n="rank_r">@@rank_r@@</th><th scope="col" class="sc">I</th><th scope="col" title="95% интервал для самой оценки I при текущих весах: интервалы Уилсона сюит, объединённые по правилу «квадрат и сумма» (MOVER). Всегда содержит I и меняется вместе с ползунками. Перекрывающиеся интервалы — модели этим набором задач не различаются" data-i18n="th_ci">@@th_ci@@</th><th scope="col" class="wtfh" title="__WTFTIP__ В I и в место не входит">WTF</th><th scope="col" class="etk spd" title="Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это записал; без метки размещение не записано" data-i18n-html="th_spd">@@!th_spd@@</th></tr></thead>
+<thead><tr><th scope="col" class="pos" title="__TIPI_POS__" data-i18n="th_pos">№</th><th scope="col" class="ml" data-i18n="th_model">@@th_model@@</th><th scope="col" class="num" data-i18n="gb">@@gb@@</th><th scope="col" title="__TIPI_C__" data-i18n="rank_c">@@rank_c@@</th><th scope="col" title="__TIPI_T__" data-i18n="rank_t">@@rank_t@@</th><th scope="col" title="__TIPI_R__" data-i18n="rank_r">@@rank_r@@</th><th scope="col" class="sc">I</th><th scope="col" title="__TIPI_CI__" data-i18n="th_ci">@@th_ci@@</th><th scope="col" class="wtfh" title="__TIPI_WTF__">WTF</th><th scope="col" class="etk spd" title="__TIPI_SPD__" data-i18n-html="th_spd">@@!th_spd@@</th></tr></thead>
 <tbody id="ibody"></tbody>
 </table></div></div>
 <p class="foot">@@!foot@@</p>
@@ -2235,13 +2328,14 @@ function buildIntegral(b,re){
                       :'<td class="num miss" title="'+T('miss_title')+'">—</td>';
   body.innerHTML = shown.length ? shown.map(r=>{
     const m=MD[r.k];
-    const dv=m.dv?('<span class="dv" title="'+escH(m.dv[1])+'">'+escH(m.dv[0])+'</span>'):'';
+    const dv=m.dv?('<span class="dv" title="'+escH(uiTipEn(m.dv[1]))+'">'+escH(uiDvTag(m.dv[0]))+'</span>'):'';
     const pos=r.ranked?(r.pos1===r.pos2?String(r.pos1):(r.pos1+'–'+r.pos2)):'—';
     const fam=r.hidden?('<span class="fb" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden}))+'">+'+r.hidden+'</span>'):'';
     const wtf=m.w?(fmtn(m.w[0])+'/'+m.w[2]+(m.w[1]<m.w[2]?' ('+m.w[1]+')':'')):'·';
     // a row registered as unranked: the same badge as in the matrices, with its conditions in the tooltip
-    const nrb=m.nr?('<span class="nrb" title="'+escH(m.nr[1])+'">'+T('nr_badge')+'</span>'):'';
-    const why=m.nr?escH(m.nr[1]):T('no_place');
+    const nrT=m.nr?((uiLang==='en'&&uiI18n.nr&&uiI18n.nr[r.k])||m.nr[1]):'';
+    const nrb=m.nr?('<span class="nrb" title="'+escH(nrT)+'">'+T('nr_badge')+'</span>'):'';
+    const why=m.nr?escH(nrT):T('no_place');
     return '<tr data-v="'+r.vram+'" data-m="'+escH(r.k)+'"'+(r.ranked?'':' class="unr"')+'>'+
       '<td class="pos">'+pos+'</td>'+
       '<th scope="row" class="ml">'+escH(r.label)+nrb+fam+'</th>'+
@@ -2345,6 +2439,21 @@ addEventListener('scroll',()=>{ if(uiTipFor) uiTipHide(); },{passive:true});
 addEventListener('click',e=>{ if(uiTipFor&&uiRes&&uiRes.contains&&!uiRes.contains(e.target)) uiTipHide(); });
 // ---- the language switch: the Russian text is the page's own; the English comes from the i18n block
 const uiTestRu=new Map();
+// tooltips: the build put each Russian title with its English twin into the i18n block (tips); an element
+// is taken over only when its title, as first seen, is one of them, so the titles the script writes stay its own
+const uiTipRu=new WeakMap();
+function uiTipEn(ru){ const P=uiI18n.tips||{}; return (uiLang==='en'&&Object.prototype.hasOwnProperty.call(P,ru))?P[ru]:ru; }
+function uiDvTag(t){ if(uiLang!=='en') return t; const m=/^(\d+)(?:–(\d+))?к$/.exec(t); return m?(m[2]?m[1]+'–'+m[2]+' GPUs':m[1]+(m[1]==='1'?' GPU':' GPUs')):t; }
+function uiTips(l){
+  const P=uiI18n.tips||{};
+  document.querySelectorAll('[title]').forEach(e=>{
+    let ru=uiTipRu.get(e);
+    if(ru===undefined){ const cur=e.getAttribute('title'); if(!Object.prototype.hasOwnProperty.call(P,cur)) return; ru=cur; uiTipRu.set(e,ru); }
+    e.setAttribute('title',l==='en'?P[ru]:ru);
+  });
+  document.querySelectorAll('.mx span.nrb').forEach(e=>{ e.textContent=uiT('nr_badge'); });
+  document.querySelectorAll('.mx span.dv').forEach(e=>{ if(!e.dataset.ru) e.dataset.ru=e.textContent; e.textContent=uiDvTag(e.dataset.ru); });
+}
 function applyLang(l,save){
   uiLang=l; root.setAttribute('lang',l); uiTipHide();
   const D=(l==='en'?uiI18n.ui:uiI18n.ru)||{};
@@ -2366,6 +2475,7 @@ function applyLang(l,save){
     if(b) b.textContent=(l==='en'&&en)?en.b:ru[1];
     if(an) an.textContent=(l==='en'&&AN[m[2]])?AN[m[2]]:ru[2];
   });
+  uiTips(l);
   document.querySelectorAll('#langsw button').forEach(x=>x.setAttribute('aria-pressed',x.getAttribute('data-lang')===l?'true':'false'));
   if(save) uiSet('bench-lang',l);   // only the reader's click is remembered, not a ?lang= in a shared link
   render();
@@ -2398,6 +2508,21 @@ for _e in _m.values():
 FAMHID = sum(n - 1 for n in _famsize.values())          # rows a collapsed table hides (famHid of the page script)
 WTF_TIP = ("WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все."
            % (ru_n(NW, "задачи", "задач", "задач"), (" (" + ann_note("c") + ")") if c_ann else ""))
+# the tooltips of the column heads of the overall table, each with its English twin
+TIPI = {
+    "POS": ("Место. Модели с равным I делят группу мест; внутри группы порядок алфавитный", E["tip_i_pos"]),
+    "C": ("Кодинг: пройдено из %d базовых задач (WTF не входит)" % NC, fmt(E["tip_i_c"], n=NC)),
+    "T": ("Текст: пройдено из %d" % NT, fmt(E["tip_i_t"], n=NT)),
+    "R": ("Ризонинг: пройдено из %d" % NR, fmt(E["tip_i_r"], n=NR)),
+    "CI": ("95% интервал для самой оценки I при текущих весах: интервалы Уилсона сюит, объединённые по правилу «квадрат и "
+           "сумма» (MOVER). Всегда содержит I и меняется вместе с ползунками. Перекрывающиеся интервалы — модели этим "
+           "набором задач не различаются", E["tip_i_ci"]),
+    "WTF": (WTF_TIP + " В I и в место не входит",
+            fmt(E["tip_i_wtf"], n=NW, ann=(" (" + ann_note_en("c") + ")") if c_ann else "")),
+    "SPD": ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и "
+            "ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это записал; без метки "
+            "размещение не записано", E["tip_i_spd"]),
+}
 
 _sub = {
     "PRESETS": _presets_html,
@@ -2406,10 +2531,10 @@ _sub = {
     "READ": TX("read_i"),
     "ALLFIT": esc(fmt(tr("ru", "allfit"), fit=A_START["fit"], fit_w=plural("ru", "n_model", A_START["fit"]), gb=GB_START)),
     "BANNER": banner_html(),
-    "FAMTIP": attr(FAM_TIP),
+    "FAMTIP": attr(tip2(FAM_TIP, PSTR.EN_OF["fam_tip"])),
     "FAMBTN": esc("Показать все строки (%d), включая производные (%d)" % (len(_m), FAMHID)),
-    "WTFTIP": attr(WTF_TIP),
     "NC": str(NC), "NT": str(NT), "NR": str(NR),
+    **{"TIPI_" + k: attr(tip2(ru, en)) for k, (ru, en) in TIPI.items()},
     "MATS": mats, "KEY": KEY_HTML, "METH": METH_HTML, "METH_EN": METH_EN_HTML, "DESCS": descs_html,
     "MODELS": models_json, "FAMS": fam_json, "BUILD": attr(BUILD_STAMP),
     # the words of the page script, one key per line (the pure part of the script must hold neither
@@ -2436,8 +2561,16 @@ _miss = sorted(k for k in _keys if k not in FILLED)
 if _miss:
     die("page template: the language switch names key(s) page_strings.py does not hold: %s" % ", ".join(_miss))
 I18N = {"ui": {k: FILLED[k][1] for k in sorted(_keys)}, "ru": {k: FILLED[k][0] for k in sorted(_keys)},
-        "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN}
+        "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN, "tips": TIP_EN}
 I18N["ui"]["fam_tip"] = FILLED["fam_tip"][1]
+# Every Russian tooltip of the page needs an English twin: in TIP_EN, or a data-i18n-title key on its element.
+# One without (a stale note, or a new tooltip written without its twin) stays Russian on the English page.
+from html import unescape as _unesc
+_untw = sorted({_unesc(t) for tag, t in re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', re.sub(r"(?s)<script\b.*?</script>", "", _html))
+                if CYR.search(_unesc(t)) and _unesc(t) not in TIP_EN and "data-i18n-title=" not in tag})
+if _untw:
+    print("WARN: %d Russian tooltip(s) of the page have no English twin - the English page shows them in Russian: %s"
+          % (len(_untw), "; ".join(t[:50] for t in _untw[:4]) + (" ..." if len(_untw) > 4 else "")))
 _slot = '<script id="i18n" type="application/json">__I18N__</script>'
 if _html.count(_slot) != 1:
     die("page template: the i18n block must appear once")

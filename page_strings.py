@@ -250,8 +250,8 @@ STRINGS = {
               "{cols} — the WTF-2026 final: a separate count (passed/{nwn}); not part of the coding score or the overall score"),
     "k_spd": ("условия не унифицированы: справочно, на место не влияет; метка <code>1к</code> / <code>2к</code> — на "
               "скольких видеокартах шёл прогон (есть только там, где это записано)",
-              "conditions not unified: for reference, never affects places; <code>1к</code> / <code>2к</code> — on how many "
-              "GPUs the run went (only where recorded)"),
+              "conditions not unified: for reference, never affects places; the mark <code>1 GPU</code> / <code>2 GPUs</code> "
+              "— on how many GPUs the run went (only where recorded)"),
     "k_tpt": ("медиана выходных токенов на задачу: меньше — экономичнее", "median output tokens per task: fewer is cheaper"),
     "k_hover": ("наведите на строку — рядом с именем появятся её места в других таблицах (c — кодинг, t — текст, "
                 "r — ризонинг)",
@@ -277,6 +277,71 @@ EN_OF = {
                  "different engines and their versions — so across rows it compares only roughly; it never affects a "
                  "place and never breaks a tie."),
     "spd_mark": "conditions not unified",
+
+    # The tooltips (title attributes) of the tables. build_combined.py writes them in Russian and puts
+    # each Russian tooltip with its English twin into the i18n block; the language switch swaps them.
+    # {name} slots are filled by the builder. The build stops when one of these keys is missing.
+    # why a lost generation did not finish (KIND_RU / KIND_SHORT)
+    "kind_cap": "hit the token limit",
+    "kind_length": "stopped by the engine at its length limit (the token budget or the context window ran out)",
+    "kind_aborted": ("cut off by the engine — there is text, but no token count and no stop reason "
+                     "(Ollama's repetition guard or a runner crash)"),
+    "kind_short_cap": "at the token limit",
+    "kind_short_length": "stopped by the engine at its length limit",
+    "kind_short_aborted": "cut off by the engine",
+    # a cell, the marks next to a score
+    "tip_cell_unfin": "the generation did not finish by itself: {kinds}",
+    "tip_cell_ann": "the task is annulled — the cell counts nowhere",
+    "tip_ob": ("the generation took {ev} tokens — more than the table's budget ({budget} per task): this cell was "
+               "produced with a larger budget than the table's"),
+    "tip_ob_noev": ("the generation took more tokens than the table's budget ({budget} per task): this cell was "
+                    "produced with a larger budget than the table's"),
+    "tip_unf": ("tasks that did not finish by themselves: {n} ({parts}). This is not the same as a wrong answer: "
+                "the model did not stop by itself"),
+    "tip_rsc_one": ("one more lost task passes on a retry with a larger token budget. Not counted: the score is the base "
+                    "attempt only"),
+    "tip_rsc_many": ("{n} more lost tasks pass on a retry with a larger token budget. Not counted: the score is the base "
+                     "attempt only"),
+    "tip_inc": "the suite was not run in full ({a} of {n} tasks) — no place and no overall score",
+    "tip_nr": "off the record — no place and no tie group: {note}",
+    # the column heads of the three matrices
+    "tip_th_pos": ("Place. Models with an equal score share a place range (54–58); alphabetical inside the range. While "
+                   "families are collapsed (the default), each family counts once, by its best row — also when that row "
+                   "does not fit the chosen memory or is hidden by the search. The overall table counts families the same "
+                   "way, but only among the rows that fit the chosen memory. A row \"off the record\" has no place and "
+                   "belongs to no group"),
+    "tip_th_spd": ("Mean generation speed over all graded tasks of the suite, passed or not. For reference: it never "
+                   "affects a place and never breaks a tie. It was measured under different conditions (one GPU or two "
+                   "over OCuLink, with and without MTP speculative decoding, different engines), so across models it "
+                   "compares only roughly. The mark 1 GPU / 2 GPUs tells on how many GPUs the run went: {placement}"),
+    "placement_who": ("the v2 runners record the placement in the result row (meta.devices); the runners that wrote the "
+                      "corpus did not"),
+    "placement_none": "no row of these tables records the placement",
+    "placement_some": "in these tables the placement is recorded for {n} of {total} rows; a row without the mark has none recorded",
+    "tip_th_tpt": "Median output tokens per task — fewer is cheaper",
+    "tip_wtf": ("WTF: passed out of {n} AtCoder final tasks that count{ann}; in brackets — how many of them were run, if "
+                "not all. Not part of the score, the place or the overall score"),
+    "ann_short": "{col} annulled on {date}: {reason}",
+    # the speed mark 1к / 2к of a row (dev_tag)
+    "dev_one": "one GPU",
+    "dev_n": "{n} GPUs",
+    "dev_part": "{gpus} (CUDA devices {d}): {v} tok/s",
+    "dev_unrec": "placement not recorded: {v} tok/s",
+    "dev_lead_one": "Placement of the run on GPUs",
+    "dev_lead_many": "Speed measured in different placements; one mean over them, not one number",
+    # the column heads of the overall table
+    "tip_i_pos": "Place. Models with an equal I share a place range; alphabetical inside the range",
+    "tip_i_c": "Coding: passed out of {n} base tasks (WTF not included)",
+    "tip_i_t": "Text: passed out of {n}",
+    "tip_i_r": "Reasoning: passed out of {n}",
+    "tip_i_ci": ("95% interval for the score I itself at the current weights: the suites' Wilson intervals combined by the "
+                 "square-and-add rule (MOVER). It always contains I and moves with the sliders. Overlapping intervals — "
+                 "this task set does not tell the models apart"),
+    "tip_i_wtf": ("WTF: passed out of {n} AtCoder final tasks that count{ann}; in brackets — how many of them were run, if "
+                  "not all. Not part of I or of the place"),
+    "tip_i_spd": ("Mean generation speed over all graded tasks of the suite, passed or not. For reference: it never affects "
+                  "a place and never breaks a tie. The mark 1 GPU / 2 GPUs tells on how many GPUs the run went, if the "
+                  "runner recorded it; without the mark the placement is not recorded"),
 }
 
 # The note of a row shown without a place (models_meta.json -> run_conditions): English twin and the Russian note it translates.

@@ -733,8 +733,9 @@ place is 10 or better among the models that fit, each with its memory, `I`, its 
 the three suite scores. Places, ties and families there are those of the integral table at
 equal weights (or of the chosen suite at weight 1) with families collapsed; the list adds no
 rule of its own. The full tables, the key to the marks and this protocol in short follow
-below it, folded. The page is Russian with an English switch; the test titles and summaries
-have English versions, the full task texts stay Russian.
+below it, folded. The page is Russian with an English switch. The switch covers the texts of
+the page, the tooltips of the tables and the test titles and summaries; the full task texts and
+the full text of this protocol stay Russian.
 
 **The status line and the banner of the PDF.** Above the folded tables the page carries one
 line: the date of the data, the protocol version, and how many models share the best score

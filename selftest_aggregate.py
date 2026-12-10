@@ -3760,8 +3760,10 @@ def test_page(root, data, code, out, meta):
     n_rows = sum(len(re.findall(r'<tr data-v="', sec)) for sec in mats)
     n_tag = sum(len(re.findall(r'<tr data-v="[^>]*>(?:(?!</tr>).)*?<span class="dv"', sec, re.S)) for sec in mats)
     said = "В этих таблицах размещение записано у %d из %d строк" % (n_tag, n_rows)
-    check("с протокола v2" not in html and len(mats) == 3 and n_tag == 3 and html.count(said) == 3
-          and html.count("размещение записывают в строку результата раннеры v2 (meta.devices); раннеры, которыми собран корпус, его не записывали") == 3,
+    # counted in the markup: the i18n block of a redesigned page holds each Russian tooltip once more, as the key of its English twin
+    mk = re.sub(r'(?s)<script id="i18n" type="application/json">.*?</script>', "", html)
+    check("с протокола v2" not in html and len(mats) == 3 and n_tag == 3 and mk.count(said) == 3
+          and mk.count("размещение записывают в строку результата раннеры v2 (meta.devices); раннеры, которыми собран корпус, его не записывали") == 3,
           "the tok/s header of each matrix says who writes the GPU placement and how many rows of THIS page carry it (%d of %d) - "
           "not 'the runner records it since protocol v2' (old: that phrase, on a page whose corpus rows record none)" % (n_tag, n_rows))
     check("с протокола v2" not in open(bc, encoding="utf-8").read(),
@@ -3777,7 +3779,8 @@ def test_page(root, data, code, out, meta):
     p = run([bc, "--data-dir", data, "--code-dir", code, "--out-dir", out_nd, "--cells", nodev, "--no-pdf"])
     hnd = open(os.path.join(out_nd, "benchmark_combined.html"), encoding="utf-8").read() if p.returncode == 0 else ""
     nd_mats = "".join(re.findall(r"<h3>(?:Кодинг|Текст|Ризонинг)</h3>.*?</section>", hnd, re.S))
-    check(hnd and '<span class="dv"' not in nd_mats and hnd.count("В этих таблицах строк с записанным размещением нет") == 3
+    mk_nd = re.sub(r'(?s)<script id="i18n" type="application/json">.*?</script>', "", hnd)
+    check(hnd and '<span class="dv"' not in nd_mats and mk_nd.count("В этих таблицах строк с записанным размещением нет") == 3
           and "размещение записано у" not in hnd and "с протокола v2" not in hnd,
           "with no placement recorded in any row (the corpus as it is) the header says so: 'В этих таблицах строк с записанным размещением нет'")
     cond = json.loads(json.dumps(meta))
@@ -5372,6 +5375,16 @@ def test_redesign(root, html):
     check(keys and all(k in i18n.get("ui", {}) and k in i18n.get("ru", {}) for k in keys)
           and all(i18n["ui"][k].strip() and i18n["ru"][k].strip() for k in keys),
           "every text the language switch replaces (%d keys) has its English and its Russian in the page's i18n block" % len(keys))
+    from html import unescape
+    cyr = re.compile("[%s-%s]" % (chr(0x400), chr(0x52F)))
+    tips = i18n.get("tips") or {}
+    tags = re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', re.sub(r"(?s)<script\b.*?</script>", "", html))
+    ru_tips = {unescape(t) for tag, t in tags if cyr.search(unescape(t)) and "data-i18n-title=" not in tag}
+    dv_tips = {unescape(t) for tag, t in tags if 'class="dv"' in tag}
+    check(ru_tips and ru_tips <= set(tips) and dv_tips and dv_tips <= set(tips) and not any(cyr.search(v) for v in tips.values()),
+          "every Russian tooltip of the page (%d distinct: cells, the marks next to a score, the 1к / 2к marks, column heads) has an "
+          "English twin in the i18n block with no Cyrillic in it, so the language switch swaps them all (old: they stayed Russian "
+          "on the English page)%s" % (len(ru_tips), (": missing " + "; ".join(sorted(t[:40] for t in ru_tips - set(tips))[:3])) if ru_tips - set(tips) else ""))
     MD = mdata_of(html)
     check(all(m.get("spd", 0) < MT.SPEED_CAP for m in MD.values())
           and not any(int(x.replace(" ", "")) >= MT.SPEED_CAP for x in re.findall(r'<td class="etk">([\d ]+)<', html)),
