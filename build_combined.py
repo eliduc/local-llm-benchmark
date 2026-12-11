@@ -1301,7 +1301,8 @@ def html_matrix(letter, lst, base, wtf=()):
         uf, rs = r["unfin"], r["rescued"]
         ufm = ('<span class="unf" title="%s">*%d</span>' % (attr(tip2(unfin_title(r), unfin_title_en(r))), uf)) if uf else ""
         rsm = ('<span class="rsc" title="%s">↑%d</span>'
-               % (attr(tip2("ещё %d потерянных задач проходит при повторе с увеличенным бюджетом токенов. В балл не входит: балл — только базовая попытка" % rs,
+               % (attr(tip2("ещё %s при повторе с увеличенным бюджетом токенов. В балл не входит: балл — только базовая попытка"
+                            % ru_n(rs, "потерянная задача проходит", "потерянные задачи проходят", "потерянных задач проходят"),
                             E["tip_rsc_one"] if rs == 1 else fmt(E["tip_rsc_many"], n=rs))), rs)) if rs else ""
         inc = "" if r["complete"] else '<span class="unf" title="%s">†</span>' % attr(tip2(
             "сюита пройдена не полностью (%d из %d задач) — без места и без интегральной оценки" % (r["attempted"], r["n"]),
@@ -1502,8 +1503,8 @@ FAM_TXT = ("Свёрнуты только семейства с базой, по
            "При одной генерации на ячейку разница в 1–3 задачи между базовой моделью и её производной — шум: "
            "вывода о пользе или вреде дообучения из неё не следует.")
 _meth = ["<li><b>Семейства свёрнуты по умолчанию.</b> " + FAM_TXT + " Если лучшую строку семейства скрывает фильтр памяти или "
-         "поиск, семейство представляет другая его строка с пометкой «своё место»: её место посчитано так, будто в семействе "
-         "она одна. Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
+         "поиск, семейство представляет другая его строка: её место посчитано так, будто в семействе она одна. Если это место "
+         "отличается от места лучшей строки, у строки пометка «своё место». Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
 if any(ANN.values()):
     _meth.append("<li><b>Аннулированная задача не считается.</b> %s. Её столбец оставлен в таблице серым: ответы на неё оценены, "
                  "но ни в балл, ни в отдельный счёт, ни в знаменатель они не входят.</li>" % esc(_ann_all))
@@ -1617,7 +1618,13 @@ HTML = r"""<!DOCTYPE html>
 html{-webkit-text-size-adjust:100%}
 /* on a wide screen the sticky header and the toolbar of the tables cover the top of the page: what is focused or
    jumped to lands below them (the elements themselves keep a small margin) */
-@media (min-width:900px){html{scroll-padding-top:calc(var(--hh,56px) + var(--tbh,0px))}}
+@media (min-width:900px){html{scroll-padding-top:calc(var(--hh,56px) + var(--tbh,0px))}
+  /* ... and inside a table its head sticks too: what is focused in a table's body lands below the head (--thh, its height,
+     set on each table by the page script), with Tab and with Shift+Tab (WCAG 2.4.11) */
+  .mx tbody :is([tabindex="0"],button,a[href]){scroll-margin-top:calc(var(--thh,52px) + 8px)}}
+/* a table that scrolls sideways keeps its place and name columns in view: a mark after a score that is focused while the
+   table is scrolled lands to the right of them, not under them */
+.mx td.sc [tabindex="0"]{scroll-margin-left:232px}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-underline-offset:2px}
 button{font:inherit;color:inherit;touch-action:manipulation}
@@ -1823,7 +1830,10 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .mx tr.gs:not(:first-child)>*{border-top:1px solid var(--rule)}
 .mx tr.prep td.pos{color:transparent}
 .xr{display:none;margin-left:6px;font-size:12px;font-weight:400;color:var(--slate)}
-.mx tr:hover .xr,.mx th.ml:focus-within .xr{display:inline}
+/* the places in the other tables appear on mouse hover and on keyboard focus only: on a touch screen the row a finger
+   touches is "hovered" before the click, the line grew the row, the rows below moved, and the click landed a row lower */
+@media (hover:hover) and (pointer:fine){.mx tr:hover .xr{display:inline}}
+.mx th.ml:has(:focus-visible) .xr{display:inline}
 .fb:not(:empty){margin-left:6px;font-size:12px;font-weight:500;color:var(--acc);cursor:help}
 .fb.fw{text-decoration:underline dotted;text-underline-offset:2px}
 .nrb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--slate);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--slate);cursor:help;white-space:nowrap}
@@ -1930,7 +1940,7 @@ i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
 .test.flash{background:var(--mist)}
 footer{border-top:1px solid var(--frost);margin-top:48px}
 footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--slate)}
-#tip{position:absolute;z-index:20;max-width:320px;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font-size:13px;line-height:1.4}
+#tip{position:absolute;z-index:20;max-width:320px;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font-size:13px;line-height:1.4;white-space:pre-line}
 #tip[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 /* touch: below 900px every control is at least 44px tall (a checkbox through its label) */
@@ -1953,11 +1963,10 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .mx :is(thead,.rh) th:has(>a.hl){padding-bottom:0}
   .mx tr.tiemore td{padding-left:8px}
   .mx tr.tiemore .lnk{max-width:calc(100vw - 96px)}
-  /* the small marks that open a tip (+N, «своё место», «вне зачёта», *N, ↑N): a 44px tap area around each; a name cell
-     that holds one is lifted above the next row's, so that the next row does not cut the area */
-  .mx .fb:not(:empty),.mx .nrb,.mx .unf,.mx .rsc{position:relative}
-  .mx .fb:not(:empty)::before,.mx .nrb::before,.mx .unf::before,.mx .rsc::before{content:"";position:absolute;inset:-14px -8px}
-  .mx tbody th.ml:has(.fb:not(:empty)),.mx tbody th.ml:has(.nrb){z-index:2}
+  /* the small marks that open a tip (+N, «своё место», «вне зачёта» in a name cell; *N, ↑N, † after a score) have no tap
+     boxes of their own: a tap opens one tip for the whole cell, which explains every mark in it (and, in a name cell,
+     the places in the other tables), so each cell is one target that overlaps no other. The 44px boxes around the marks
+     overlapped: *N and ↑N side by side, and the rows above and below (the page script, uiCellTip) */
   /* the answer list as cards below 900px: between 600 and 899px its eight columns squeezed the names to 110px */
   .ans thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .axm{display:block;margin:0 0 2px 48px}
@@ -2007,6 +2016,7 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .mx table{font-size:13px}
   .mx td.pos,.mx th.pos{width:56px;min-width:56px;max-width:56px;font-size:12px;padding:0 4px 0 2px}
   .mx th.ml{left:56px;min-width:124px;max-width:124px;font-size:13px}
+  .mx td.sc [tabindex="0"]{scroll-margin-left:188px}
   .wgrid{grid-template-columns:1fr}
   .test .brief,.test details{margin-left:0}
 }
@@ -2201,8 +2211,9 @@ function render(){
       seen.add(m); if(s.okV) fit.add(m); if(s.okQ) shown.add(m);
       return s;
     });
-    // family collapse: which row stays is decided by famReps() (pure, tested under node)
-    const fr=collapse?famReps(st):{rep:{},cnt:{}};
+    // family collapse: which row stays is decided by famReps() (pure, tested under node); with the rows that do not fit
+    // shown, the family's best row stays even when it does not fit
+    const fr=collapse?famReps(st,uiMxAll):{rep:{},cnt:{}};
     // per family: how many rows are visible under the memory filter, and its best row (rows are best-first)
     const vis={},best={};
     st.forEach(s=>{ if(!s.f) return; if(best[s.f]===undefined) best[s.f]=s; if(s.okQ&&(s.okV||uiMxAll)) vis[s.f]=(vis[s.f]||0)+1; });
@@ -2215,15 +2226,16 @@ function render(){
       let fb=s.tr.querySelector('.fb');
       if(!fb&&s.f&&s.tr.cells[1]&&s.tr.cells[1].insertAdjacentHTML){ s.tr.cells[1].insertAdjacentHTML('beforeend','<span class="fb"></span>'); fb=s.tr.querySelector('.fb'); }
       if(fb){ const n=mine?(vis[s.f]||0)-((s.okQ&&(s.okV||uiMxAll))?1:0):0;
-        // a weaker representative: the family's best row is hidden by a filter, so this row stands at the place it would
-        // hold as the family's only row (collapsedPos), which can differ from its neighbours'. The row always says so in
-        // words, "своё место" (own place): after +N, or - when no other row of the family is shown - as
-        // "семейство: своё место"; the tip says why. The rule texts of the page name this exception
-        const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos&&(!bs.okQ||(!bs.okV&&!uiMxAll));
+        // a weaker representative: the row shown is not at the place of the family's best row (famReps() then took it
+        // because a filter hides the best one), so it stands at the place it would hold as the family's only row
+        // (collapsedPos), which can differ from its neighbours'. The row always says so in words, "своё место" (own
+        // place): after +N, or - when no other row of the family is shown - as "семейство: своё место"; the tip says why,
+        // and only a row at the best row's place has the tip "показана лучшая". The rule texts of the page name this
+        const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos;
         s.weaker=!!weaker;
         fb.textContent=n>0?('+'+n+(weaker?tr(uiLang,'fam_own'):'')):(weaker?tr(uiLang,'fam_mark'):'');
         if(fb.classList) fb.classList.toggle('fw',!!weaker);
-        fb.title=n>0?(fmt(tr(uiLang,'fam_title'),{f:FAMN[s.f]||s.f,n:n})+(weaker?tr(uiLang,'fam_weaker'):''))
+        fb.title=n>0?(fmt(tr(uiLang,weaker?'fam_title_w':'fam_title'),{f:FAMN[s.f]||s.f,n:n,rows:plural(uiLang,'n_famrow',n)})+(weaker?tr(uiLang,'fam_weaker'):''))
                     :(weaker?fmt(tr(uiLang,'fam_weaker0'),{f:FAMN[s.f]||s.f}):'');
         uiMark(fb); }
     });
@@ -2272,6 +2284,7 @@ function render(){
   buildIntegral(b,re);
   renderAnswer(b);
   uiFades();
+  uiThh();
   uiSync();
 }
 // the answer at the top: the best places among the models that fit, in the chosen ranking
@@ -2349,17 +2362,20 @@ function computeIntegral(MD,keys,w,collapse,match){
 // Family collapse in ONE matrix: which row stands for each family. PURE (no DOM) for the same reason.
 // rows are best-first: [{f:family id or '', okV:fits the GPU budget, okQ:matches the search,
 //                        pos:position text, base:is the family's base model}]
+// all: the rows that do not fit are shown too (the toolbar's "Показать и не помещающиеся")
 // The representative is the family's first row that matches the search and fits the budget (failing
-// that, its first matching row). Among rows of the SAME position group the family's base model is
-// preferred: a tie is ordered alphabetically, and "Qwen3.8-27B" should not be hidden behind a
-// derivative that merely sorts earlier. -> {rep:{family:row index}, cnt:{family:matching rows}}
-function famReps(rows){
-  const rep={},cnt={};
+// that, its first matching row). With all, the budget does not count: a row that does not fit is shown
+// as well, so the family's first matching row - its best - stands for it, at the family's place. Among
+// rows of the SAME position group the family's base model is preferred: a tie is ordered alphabetically,
+// and "Qwen3.8-27B" should not be hidden behind a derivative that merely sorts earlier.
+// -> {rep:{family:row index}, cnt:{family:matching rows}}
+function famReps(rows,all){
+  const rep={},cnt={},ok=s=>!!all||s.okV;
   rows.forEach((s,i)=>{
     if(!s.f||!s.okQ) return;
     cnt[s.f]=(cnt[s.f]||0)+1;
     const c=rep[s.f]===undefined?null:rows[rep[s.f]];
-    if(!c||(s.okV&&!c.okV)||(s.okV===c.okV&&s.pos===c.pos&&s.pos!=='—'&&s.base&&!c.base)) rep[s.f]=i;
+    if(!c||(ok(s)&&!ok(c))||(ok(s)===ok(c)&&s.pos===c.pos&&s.pos!=='—'&&s.base&&!c.base)) rep[s.f]=i;
   });
   return {rep:rep,cnt:cnt};
 }
@@ -2396,9 +2412,9 @@ function fmtPos(p){ return p[0]===p[1]?String(p[0]):(p[0]+'–'+p[1]); }
 // matrices. That is by design (2.4, 2.10 of the methodology).
 function famNote(collapse,allFit,lang){
   if(!collapse) return '';
-  if(lang==='en') return 'families collapsed: places in every table count each family once'+(allFit?'':'. In the matrices the other rows count a family at its best row even when that row does not fit the chosen memory, and the row that then stands for the family is marked "own place": it stands as if it were the family\'s only row; the overall table counts places only among rows that fit, so places there and in the matrices may differ now');
+  if(lang==='en') return 'families collapsed: places in every table count each family once'+(allFit?'':'. In the matrices the other rows count a family at its best row even when that row does not fit the chosen memory, and a weaker row that then stands for the family is marked "own place": it stands as if it were the family\'s only row; the overall table counts places only among rows that fit, so places there and in the matrices may differ now');
   const base='семейства свёрнуты: места во всех таблицах считают каждое семейство один раз';
-  return allFit?base:base+'. В матрицах остальные строки считают семейство по его лучшей строке, даже если она не помещается в выбранную память, а строка, которая тогда стоит за семейство, помечена «своё место»: она стоит так, будто в семействе она одна; интегральная таблица считает места только среди помещающихся строк, поэтому места в ней и в матрицах сейчас могут различаться';
+  return allFit?base:base+'. В матрицах остальные строки считают семейство по его лучшей строке, даже если она не помещается в выбранную память, а более слабая строка, которая тогда стоит за семейство, помечена «своё место»: она стоит так, будто в семействе она одна; интегральная таблица считает места только среди помещающихся строк, поэтому места в ней и в матрицах сейчас могут различаться';
 }
 // The label of the button next to the family switch. PURE (no DOM).
 //   collapse  the switch is on (the page's default)      all     rows of the page (models)
@@ -2545,7 +2561,7 @@ function buildIntegral(b,re){
     const m=MD[r.k];
     const dv=m.dv?('<span class="dv" title="'+escH(uiTipEn(m.dv[1]))+'">'+escH(uiDvTag(m.dv[0]))+'</span>'):'';
     const pos=r.ranked?(r.pos1===r.pos2?String(r.pos1):(r.pos1+'–'+r.pos2)):'—';
-    const fam=r.hidden?('<span class="fb" role="button" tabindex="0" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden}))+'">+'+r.hidden+'</span>'):'';
+    const fam=r.hidden?('<span class="fb" role="button" tabindex="0" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden,rows:plural(uiLang,'n_famrow',r.hidden)}))+'">+'+r.hidden+'</span>'):'';
     const wtf=m.w?(fmtn(m.w[0])+'/'+m.w[2]+(m.w[1]<m.w[2]?' ('+m.w[1]+')':'')):'·';
     // a row registered as unranked: the same badge as in the matrices, with its conditions in the tooltip
     const nrT=m.nr?((uiLang==='en'&&uiI18n.nr&&uiI18n.nr[r.k])||m.nr[1]):'';
@@ -2600,7 +2616,11 @@ function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w
 // the heights of the sticky header and of the toolbar, for the CSS: the height of a table's box, where a fold lands
 const uiBar=document.getElementById('mxbar'),uiHead=document.querySelector('header.top'),uiWide=matchMedia('(min-width:900px)');
 if(uiWide.addEventListener) uiWide.addEventListener('change',()=>render());
-function uiBars(){ root.style.setProperty('--hh',(uiHead?uiHead.offsetHeight:56)+'px'); root.style.setProperty('--tbh',(uiBar?uiBar.offsetHeight:0)+'px'); }
+function uiBars(){ root.style.setProperty('--hh',(uiHead?uiHead.offsetHeight:56)+'px'); root.style.setProperty('--tbh',(uiBar?uiBar.offsetHeight:0)+'px'); uiThh(); }
+// the height of each open table's head, for the CSS: a focused element of the table lands below the head (a closed table
+// keeps its last value)
+function uiThh(){ document.querySelectorAll('.mx table').forEach(t=>{ const h=t.tHead?t.tHead.offsetHeight:0;
+  if(h&&t.style&&t.style.setProperty) t.style.setProperty('--thh',h+'px'); }); }
 if(typeof ResizeObserver!=='undefined'){ const ro=new ResizeObserver(()=>uiBars()); if(uiBar) ro.observe(uiBar); if(uiHead) ro.observe(uiHead); }
 else addEventListener('resize',uiBars);
 function uiFoldSync(e){
@@ -2640,12 +2660,22 @@ function uiTipShow(el,text){
 function uiXrText(s){ const nm={c:uiT('suite_c'),t:uiT('suite_t'),r:uiT('suite_r')};
   const parts=String(s||'').split(', ').map(x=>{ const m=/^([ctr]):(.+)$/.exec(x); return m?(nm[m[1]]+' '+m[2]):''; }).filter(Boolean);
   return parts.length?fmt(tr(uiLang,'xr_tip'),{list:parts.join(', ')}):''; }
+// A tap (touch, pen) in a cell of a matrix is one target for everything in it: the tip lists the places in the other
+// tables (a name cell) and every mark of the cell with what it means. The small marks have no tap boxes of their own:
+// side by side (*N ↑N) and row above row their boxes overlapped, and a tap on *N opened the tip of ↑N. "" for a cell
+// with nothing to say. The mouse and the keyboard still open each mark's own tip.
+function uiCellTip(c){ const parts=[],xr=c.matches('th.ml')?c.querySelector('.xr'):null;
+  if(xr&&xr.textContent){ const s=uiXrText(xr.textContent); if(s) parts.push(s); }
+  c.querySelectorAll('[role=button][title]').forEach(m=>{ const k=m.textContent,s=m.getAttribute('title');
+    if(k&&s) parts.push(s.indexOf(k)===0?s:(k+' — '+s)); });
+  return parts.join('\n'); }
 const uiRes=document.getElementById('tab-results');
 uiRes.addEventListener('pointerdown',e=>{ uiPtr=e.pointerType||'mouse'; },{passive:true});
 uiRes.addEventListener('click',e=>{
   const t=e.target; if(!t||!t.closest) return;
   let x;
   if((x=t.closest('a.hl'))){ const id=(x.getAttribute('href')||'').slice(1); if(document.getElementById(id)){ e.preventDefault(); gotoDesc(id); } return; }
+  if(uiPtr!=='mouse'&&!t.closest('a,button,input,label,summary')&&(x=t.closest('.mx tbody th.ml,.mx tbody td.sc'))){ const s=uiCellTip(x); if(s){ uiTipShow(x,s); return; } }
   if((x=t.closest('.mx [role=button][title]'))){ uiTipShow(x,x.getAttribute('title')); return; }
   if((x=t.closest('.presets button'))){ sl.value=x.dataset.gb; uiSet('bench-gb',sl.value); render(); return; }
   if((x=t.closest('.ranksw button'))){ uiMode=x.dataset.mode; render(); return; }

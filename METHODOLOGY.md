@@ -662,10 +662,15 @@ and the superscript positions in the same way: a row outside any family is place
 other such rows and one row per family. A row of a family is placed as the one row standing
 for its family. **The one exception** to "by its best row" is the case where the row shown is
 not the family's best, because the best one does not fit the GPU-memory setting or does not
-match the search: then the row shown is placed as if it were the family's only row. Such a
-row carries the mark «своё место» ("own place"; after "+N" when other rows of the family are
+match the search: then the row shown is placed as if it were the family's only row. When
+that place differs from the place of the family's best row (the row shown has a lower score),
+the row carries the mark «своё место» ("own place"; after "+N" when other rows of the family are
 folded, as «семейство: своё место» when none is), its tooltip says that the family's best row
-is hidden by the filter, and every text of the page that states the rule names this
+is hidden by the filter, and only a row at the best row's place has the tooltip «показана
+лучшая» ("the best one is shown"); a stand-in tied with the best row holds the family's place
+and carries no mark. With the button "Показать и не помещающиеся" on, the rows that do not fit
+are shown, so a family stands by its best row also when that row does not fit (in grey
+italics), and only the search can hide it. Every text of the page that states the rule names this
 exception (the tooltip of the position head, the tooltip of the switch, the line attached to
 the switch, the key and "Как считается балл", in both languages). The row stays in the tie
 group of its score, so its place can differ from the place its neighbours with the same
@@ -673,7 +678,10 @@ score print (at 16 GB: 40-58 inside the group 41-58). The number "+N" next to a 
 of the family that the collapse hides, not those hidden by the memory setting or the search.
 (Until 2026-12-11 it counted the whole family, and a stand-in row whose relatives were all
 filtered out showed no mark at all; until the fourth review of 2026-12-11 the mark read only
-"семейство" and the texts of the page stated the rule without its exception.) With one suite at
+"семейство" and the texts of the page stated the rule without its exception; until the fifth
+review of 2026-12-11, with "Показать и не помещающиеся" on, a weaker row that fits stood for
+the family without the mark and under the tooltip «показана лучшая», while the family's best
+row was hidden.) With one suite at
 weight 1 and every row fitting the GPU-memory setting (the slider at its maximum), the
 integral table and that suite's matrix therefore print the same places. With the slider
 lowered they can differ, as they do without the switch (2.4): in the matrices a family still
@@ -738,7 +746,7 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 | `+` in the corner of a cell (`+` after the number in the PDF) | matrices | the scored generation used more tokens than the table's budget for the task, so this cell was generated under a larger budget; the tooltip gives the token count (section 1, 6.2) |
 | the badge "вне зачёта" after a name, a dash for the position (`‡` in the PDF) | matrices, integral table | the row is registered as unranked: shown with its score, without a place and outside every tier; the tooltip gives what differed in its run (2.13) |
 | `54-58` | position columns | a tier of tied models (2.4) |
-| `+N`, «своё место», «семейство: своё место» after a name | matrices (`+N` also in the integral table) | `+N`: N rows of the family are folded under this row; «своё место»: the family's best row is hidden by a filter and this row is placed as the family's only row (2.10) |
+| `+N`, «своё место», «семейство: своё место» after a name | matrices (`+N` also in the integral table) | `+N`: N rows of the family are folded under this row; «своё место»: the family's best row is hidden by a filter and this row, placed as the family's only row, stands at another place than the best row would (2.10) |
 | `ток/с*` with "условия не унифицированы" in the header | speed columns | the speed was not measured under unified conditions; footnote under the table (2.11) |
 | `1к`, `2к`, `1–2к` after a speed | speed columns | GPU placement of the run, where recorded (2.11) |
 | `0.825–0.994` | integral table, column "95% ДИ для I" | the 95% interval of `I` itself at the current weights (2.5) |

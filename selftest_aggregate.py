@@ -3801,8 +3801,12 @@ def test_page(root, data, code, out, meta):
     # row (repair after the review: the place tip, the family tip, the family line and the method said the rule bare)
     import page_strings as PS_
     en_rule = [PS_.EN_OF["tip_th_pos"], PS_.EN_OF["fam_tip"], PS_.STRINGS["k_fam"][1], " ".join(map(str, PS_.METH_EN))]
+    # the method says when the mark appears, as the page script decides it: only when the stand-in's place differs from the
+    # place of the family's best row (fifth review: it said every stand-in carries the mark)
     check(html.count("Особый случай — строка с пометкой «своё место»") >= 2
-          and "с пометкой «своё место»: её место посчитано так, будто в семействе она одна" in html
+          and "её место посчитано так, будто в семействе она одна. Если это место отличается от места лучшей строки, у строки "
+              "пометка «своё место»" in html
+          and "if that place differs from the best row's, the row carries the mark “own place”" in " ".join(map(str, PS_.METH_EN))
           and '"fam_mark": "семейство: своё место"' in html and '"fam_mark": "family: own place"' in html
           and all("own place" in x for x in en_rule),
           "the rule 'each family counts once, by its best row' is stated with its exception - the row marked «своё место» / "
@@ -4215,7 +4219,7 @@ def test_js(root, html):
     harness = pure + """
 const fs=require('fs');const q=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const out=q.cases.map(c=>computeIntegral(q.MD,c.keys,c.w,c.collapse,c.q?(s=>s.toLowerCase().indexOf(c.q)>=0):null).rows);
-console.log(JSON.stringify({rows:out,wil:q.wil.map(x=>wilson(x[0],x[1])),fam:q.fam.map(famReps),
+console.log(JSON.stringify({rows:out,wil:q.wil.map(x=>wilson(x[0],x[1])),fam:q.fam.map(r=>famReps(r)),famAll:q.fam.map(r=>famReps(r,true)),
   ci:q.ci.map(x=>integralCI(x[0],x[1])),cpos:q.cpos.map(x=>collapsedPos(x[0],x[1])),
   fnote:(typeof famNote==='function')?[famNote(false,true),famNote(false,false),famNote(true,true),famNote(true,false)]:null}));
 """
@@ -4281,6 +4285,8 @@ console.log(JSON.stringify({rows:out,wil:q.wil.map(x=>wilson(x[0],x[1])),fam:q.f
          fr("F", True, "9", okQ=False)],
         [fr("F", False, "3"), fr("F", False, "7", base=True)],
         [fr("F", True, "—"), fr("F", True, "—", base=True), fr("G", True, "—")],
+        # the best row is found by no search; of the two tied rows behind it, the base model does not fit
+        [fr("F", False, "3", okQ=False), fr("F", True, "7"), fr("F", False, "7", base=True)],
     ]
     qf = os.path.join(root, "q.json")
     json.dump({"MD": MD, "cases": cases, "wil": wil, "fam": fam_cases, "ci": ci_cases, "cpos": cpos_cases}, open(qf, "w", encoding="utf-8"))
@@ -4429,8 +4435,14 @@ console.log(JSON.stringify({models:keys.length,rows:rows,bad:bad,shown:shown,max
     check("fam" in MD["f1"] and all(k in R for k in ("f1", "f2", "f3")), "default (no collapse) lists every family member")
     check(F["low"]["pos1"] == R["low"]["pos1"] - 2 and abs(F["low"]["I"] - R["low"]["I"]) < 1e-12,
           "collapsing moves the rows below a hidden row up; nobody's I changes")
-    G = got["fam"]
-    check("famReps(st)" in script, "the matrices' family collapse goes through famReps() (the function tested here)")
+    G, GA = got["fam"], got.get("famAll") or []
+    check("famReps(st,uiMxAll)" in script, "the matrices' family collapse goes through famReps() (the function tested here), told whether the "
+                                           "rows that do not fit are shown")
+    check(len(G) == 4 and G[3] == {"rep": {"F": 1}, "cnt": {"F": 2}} and len(GA) == 4 and GA[0] == {"rep": {"F": 0}, "cnt": {"F": 3}}
+          and GA[3] == {"rep": {"F": 2}, "cnt": {"F": 2}} and GA[1] == G[1] and GA[2] == G[2],
+          "matrix collapse with the rows that do not fit shown (\"Показать и не помещающиеся\"): the family's best row stands for it even "
+          "when it does not fit, and inside a tie the base model, whether it fits or not (old: a weaker row that fits stood in for "
+          "the family while its best row was missing from the 'show all' table)")
     check(G[0] == {"rep": {"F": 3}, "cnt": {"F": 3}},
           "matrix collapse: best row that FITS the GPU budget, the base model inside a tie; a search miss is not counted")
     check(G[1] == {"rep": {"F": 0}, "cnt": {"F": 2}},
@@ -4608,6 +4620,85 @@ console.log(JSON.stringify({all:all,one:one,none:none,c0:c0,c1:c1,m0:m0,m1:m1,m2
     check('<span class="dv"' in dv.get("devone", "") and ">1к<" in dv.get("devone", "") and ">1–2к<" in dv.get("devmix", "")
           and '<span class="dv"' not in dv.get("alpha", "x"),
           "the integral table shows the same placement tags next to tok/s (1к, 1–2к; none where nothing was recorded)")
+
+    # ---- H4: the row that stands for a collapsed family, its place and its tip agree in every mode (fifth review): the
+    # published page at 16 GB with "Показать и не помещающиеся" hid the family's best row (17 GB) and showed a weaker row
+    # (29/32) in its place, under the tip "показана лучшая". The whole page script again, on the fixture page with its
+    # family's best row moved above the memory setting, and the toolbar button pressed through the page's own click handler.
+    print("H4 a collapsed family in 'show those that do not fit' and 'only those that fit', families collapsed and open")
+    md4 = json.loads(mdata)
+    cut = max(m["vram"] for m in md4.values())
+    md4["fam-base"]["vram"] = cut + 1                     # the best row of the family no longer fits; its weaker row does
+    tables4 = {x: [dict(r, v=(cut + 1) if r["m"] == "fam-base" else r["v"]) for r in rows] for x, rows in tables.items()}
+    tail4 = r"""
+function snapF(){ const o={}; TABLES.forEach(t=>{ o[t.dataset.suite]=t.rows.filter(r=>r.dataset.f).map(r=>{ const fb=r.querySelector('.fb');
+  return {m:r.dataset.m,pos:r.cells[0].textContent,hid:r._cl.has('hid'),hv:r._cl.has('hv'),dim:r._cl.has('dim'),mark:fb?fb.textContent:'',tip:fb?fb.title:''}; }); }); return o; }
+const mxall={target:{closest:s=>s==='#mxall'?{}:null}};
+els.q.value='';els.fam.checked=true;els.gb.value=String(inp.cut);render();
+const fit=snapF(),stFit=els.mxstat.textContent;
+els['tab-results']._h.click(mxall);
+const all=snapF(),stAll=els.mxstat.textContent;
+els.fam.checked=false;render();
+const allOpen=snapF(),stAllOpen=els.mxstat.textContent;
+els['tab-results']._h.click(mxall);
+const fitOpen=snapF();
+console.log(JSON.stringify({fit:fit,all:all,allOpen:allOpen,fitOpen:fitOpen,stFit:stFit,stAll:stAll,stAllOpen:stAllOpen}));
+"""
+    sf4, inp4 = os.path.join(root, "page_stub4.js"), os.path.join(root, "page_stub4.json")
+    open(sf4, "w", encoding="utf-8").write(stub + script + tail4)
+    json.dump({"mdata": json.dumps(md4), "fdata": fdata, "tables": tables4, "famDefault": True, "cut": cut},
+              open(inp4, "w", encoding="utf-8"))
+    p = subprocess.run([node, sf4, inp4], capture_output=True, text=True, encoding="utf-8")
+    if not check(p.returncode == 0, "the page script runs the four states of the family case against the stub DOM"):
+        print(p.stderr[-2500:])
+        return
+    h4 = json.loads(p.stdout)
+    by = lambda st, x: {r["m"]: r for r in h4[st][x]}
+    server = {x: {r["m"]: r["pos"] for r in tables[x]} for x in "ctr"}
+    fc, ac = by("fit", "c"), by("all", "c")
+    check(want["c"]["fam-base"] != want["c"]["fam-deriv"] and ac["fam-base"]["dim"] and not ac["fam-base"]["hid"] and not ac["fam-base"]["hv"]
+          and ac["fam-base"]["pos"] == want["c"]["fam-base"] and ac["fam-deriv"]["hid"] and ac["fam-base"]["mark"] == "+1"
+          and "показана лучшая" in ac["fam-base"]["tip"] and "ещё 1 строка свёрнута" in ac["fam-base"]["tip"],
+          "'show those that do not fit', families collapsed: the family's best row (%s, grey: it does not fit) stands for the family at "
+          "the family's place %s, with '+1' and the tip «%s»; the weaker row is folded (old: the weaker row stood there under the "
+          "tip «показана лучшая»)" % ("fam-base", want["c"]["fam-base"], ac["fam-base"]["tip"]))
+    check(fc["fam-base"]["hv"] and not fc["fam-deriv"]["hid"] and not fc["fam-deriv"]["hv"] and fc["fam-deriv"]["pos"] == want["c"]["fam-deriv"]
+          and fc["fam-deriv"]["mark"] == "семейство: своё место" and "скрыта фильтром" in fc["fam-deriv"]["tip"]
+          and "показана лучшая" not in fc["fam-deriv"]["tip"],
+          "'only those that fit', families collapsed: the weaker row that fits stands in at its own place %s, marked «семейство: своё "
+          "место», and its tip says the best row is hidden by a filter" % want["c"]["fam-deriv"])
+    ok_inv, why = True, []
+    for st in ("fit", "all", "allOpen", "fitOpen"):
+        for x in "ctr":
+            rows = h4[st][x]
+            best = rows[0]
+            for r in rows:
+                if r["hid"] or r["hv"]:
+                    continue
+                if st.endswith("Open"):
+                    good = r["pos"] == server[x][r["m"]] and not r["mark"] and not r["tip"]
+                else:
+                    at_best = server[x][r["m"]] == server[x][best["m"]]
+                    good = (r["pos"] == want[x][r["m"]]
+                            and (at_best or "своё место" in r["mark"]) and not (at_best and "своё место" in r["mark"])
+                            and not ("показана лучшая" in r["tip"] and not at_best))
+                if not good:
+                    ok_inv = False
+                    why.append((st, x, r["m"], r["pos"], r["mark"]))
+            shown = [r for r in rows if not r["hid"] and not r["hv"]]
+            if st in ("fit", "all") and len(shown) > 1:
+                ok_inv = False
+                why.append((st, x, "two rows of one collapsed family"))
+            if st == "all" and not (shown and server[x][shown[0]["m"]] == server[x][best["m"]]):
+                ok_inv = False
+                why.append((st, x, "the family's best row (or a tie of it) is not the row shown"))
+    check(ok_inv, "in every state (fit / show all, families collapsed / open) and every matrix the shown row, its place and its tip "
+                  "agree: a row at the best row's place carries no «своё место», a row elsewhere carries it, only a row at the best "
+                  "row's place says «показана лучшая», with families open no mark and the server's places%s" % (": NOT %s" % why[:4] if why else ""))
+    check("каждое семейство — один раз" in h4["stAll"] and "каждое семейство" not in h4["stAllOpen"]
+          and h4["stAll"].startswith("Показаны все ") and h4["stFit"].startswith("Показаны помещающиеся"),
+          "the status line of 'show all' says that each family counts once while families are collapsed, and not when they are open: «%s»"
+          % h4["stAll"])
 
 
 # ============================================================================== T (the summary of METHODOLOGY 4.5)
@@ -5476,6 +5567,19 @@ def test_redesign(root, html):
           "every Russian tooltip of the page (%d distinct: cells, the marks next to a score, the 1к / 2к marks, column heads) has an "
           "English twin in the i18n block, packed, with no Cyrillic in it, so the language switch swaps them all (old: they stayed "
           "Russian on the English page)%s" % (len(got), (": missing " + "; ".join(t[:40] for t in miss[:3])) if miss else ""))
+    # the tip of ↑N agrees with its number (fifth review: «ещё 1 потерянных задач проходит»)
+    check("ещё 1 потерянная задача проходит при повторе" in html and "потерянных задач проходит" not in html,
+          "the tip of ↑N agrees with its number: «ещё 1 потерянная задача проходит», «ещё 2 потерянные задачи проходят», "
+          "«ещё 5 потерянных задач проходят»")
+    # a touch must not change the layout before its click (fifth review): the places in the other tables grew the touched row
+    check(html.count(".mx tr:hover .xr") == 1 and "@media (hover:hover) and (pointer:fine){.mx tr:hover .xr{display:inline}}" in html
+          and "focus-within .xr" not in html,
+          "the places in the other tables appear inline on mouse hover and keyboard focus only, not under a finger (the touched row "
+          "grew before the click, and the click landed a row lower)")
+    # a focused element of a matrix is not hidden under the table's sticky head (fifth review, WCAG 2.4.11)
+    check(".mx tbody :is([tabindex=\"0\"],button,a[href]){scroll-margin-top:calc(var(--thh,52px) + 8px)}" in html
+          and "function uiThh()" in html and "setProperty('--thh'" in html,
+          "a focused element of a matrix body keeps the height of its table's sticky head (measured by the script) clear above it")
     plain = sum(len(json.dumps(k, ensure_ascii=False)) + len(json.dumps(v, ensure_ascii=False)) for k, v in got.items() if v)
     packed = len(json.dumps(tips, ensure_ascii=False)) + len(json.dumps(tipx, ensure_ascii=False))
     check(packed < plain, "... and packed they take less room than the plain pairs (%d against %d characters)" % (packed, plain))

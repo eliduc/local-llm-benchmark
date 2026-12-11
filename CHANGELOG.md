@@ -34,6 +34,17 @@ One entry per version of this repository, the newest first.
   and the column heads of a matrix are repeated between tie groups; the first screen uses
   cards up to 899 px; the coding matrix fits a 1366 px window. `selftest_aggregate.py`
   pins the exception and the fold.
+- After a fifth review: with "Показать и не помещающиеся" on and families collapsed, a
+  family stands by its best row (in grey italics when it does not fit), no longer by a
+  weaker row that fits under the tooltip «показана лучшая»; that tooltip is printed only on
+  a row at the best row's place, and the status line of the mode says that each family
+  counts once. On a touch screen a tap on a cell of a matrix opens one tip that explains
+  every mark in it (the marks' own tap boxes overlapped, and a tap on `*N` opened the tip
+  of `↑N`); the places in the other tables no longer appear inline under a finger (the
+  row grew before the click, which then landed a row lower). A focused element inside a
+  table lands below the table's sticky head. The tip of `↑N` agrees with its number. No
+  place, score or tie changes. `selftest_aggregate.py` runs the page script on the family
+  case in all four states.
 
 ## 2026-12-10 - SECURITY.md released; the final guard; the documents brought up to date
 

@@ -142,8 +142,8 @@ STRINGS = {
                "и не помещающихся тоже{fam}.",
                "Showing those that fit in {gb}\u00a0GB: {fit} of the page's {total} models. Places are counted among all models "
                "of the table, including those that do not fit{fam}."),
-    "mxstat_all": ("Показаны все {total} моделей страницы; не помещающиеся в {gb}\u00a0ГБ — серым курсивом.",
-                   "Showing all {total} models of the page; those that do not fit in {gb}\u00a0GB are in grey italics."),
+    "mxstat_all": ("Показаны все {total} моделей страницы, не помещающиеся в {gb}\u00a0ГБ — серым курсивом{fam}.",
+                   "Showing all {total} models of the page; those that do not fit in {gb}\u00a0GB are in grey italics{fam}."),
     "mxstat_fam": ("; каждое семейство — один раз", "; each family counts once"),
     "mxall": ("Показать и не помещающиеся", "Also show models that do not fit"),
     "mxall_on": ("Только помещающиеся", "Only those that fit"),
@@ -159,7 +159,11 @@ STRINGS = {
     "found": ("найдено: {n}", "found: {n}"),
     "tiemore": ("Ещё {n} с тем же баллом ({place}) — показать", "{n} more with the same score ({place}) — show"),
     "xr_tip": ("Места в других таблицах: {list}", "Places in the other tables: {list}"),
-    "fam_title": ("семейство {f}: ещё {n} строк свёрнуто, показана лучшая", "family {f}: {n} more rows folded, the best one is shown"),
+    # the tip of +N: "показана лучшая" only on a row at the place of the family's best row; a weaker row stands in (the best
+    # one is hidden by a filter) -> fam_title_w and fam_weaker. {rows} is n_famrow in the plural that {n} asks for
+    "fam_title": ("семейство {f}: ещё {n} {rows}, показана лучшая", "family {f}: {n} more {rows}, the best one is shown"),
+    "fam_title_w": ("семейство {f}: ещё {n} {rows}", "family {f}: {n} more {rows}"),
+    "n_famrow": ("строка свёрнута|строки свёрнуты|строк свёрнуто", "row folded|rows folded"),
     "fam_weaker": (". Лучшая строка семейства сейчас скрыта фильтром (памятью или поиском); эта строка стоит на месте, "
                    "которое заняла бы, будь она единственной строкой семейства, поэтому её место может отличаться от места "
                    "соседей с тем же баллом",
@@ -404,8 +408,8 @@ METH_EN = [
     "<b>Not finished is not wrong, but it scores nothing.</b> Generations that hit the token limit or were cut by the "
     "engine are marked separately.",
     "<b>Families.</b> A base model with its fine-tunes, merges and quantizations counts once, by its best row, unless all "
-    "rows are shown. When a filter hides that row, another row of the family is shown with the mark “own place”: its "
-    "place is counted as if it were the family's only row. With one generation per cell, 1–3 tasks between a base model "
+    "rows are shown. When a filter hides that row, another row of the family is shown, its place counted as if it were "
+    "the family's only row; if that place differs from the best row's, the row carries the mark “own place”. With one generation per cell, 1–3 tasks between a base model "
     "and a derivative are noise.",
     "<b>Overall score.</b> I = Kc·Fc + Kt·Ft + Kr·Fr, equal weights by default. Its 95% interval combines the three "
     "suites' Wilson intervals (MOVER).",
@@ -422,7 +426,7 @@ JS_KEYS = (
     "a_pos", "a_model", "a_score", "a_ci", "rank_c", "rank_t", "rank_r", "s_c", "s_t", "s_r", "tied", "a_caption",
     "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
     "read_i", "read_c", "read_t", "read_r", "allfit",
-    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_weaker",
+    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_title_w", "n_famrow", "fam_weaker",
     "fam_mark", "fam_own", "fam_weaker0", "lab_task", "lab_answer", "lab_check", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
 )
 
