@@ -104,6 +104,7 @@ machine" below).
 | `LOCKING.md` | the lock that lets only one benchmark run at a time use the GPUs |
 | `scoring.py`, `grader.py`, `grader_text.py`, `grader_reason.py`, `response_norm.py` | the scoring rules and the three graders |
 | `master_table.py`, `build_combined.py`, `summary_table.py`, `study_table.py`, `test_descriptions.py` | from graded answers to the tables, the page and the PDF report |
+| `page_strings.py`, `test_descriptions_en.py` | the texts of the web page: every interface string in Russian and English, the English twins of the data notes and of the tooltips; and the English title and summary of each test (the full task texts stay Russian). `build_combined.py` reads both |
 | `publish.ps1`, `publish_gate.py`, `selftest_publish.ps1` | the one command that publishes: it runs every selftest, builds, runs the gate (`publish_gate.py`) on every file that would be copied, and copies nothing unless all of that passed. It holds no copy target of its own: `-Publish` needs `-Target`, the variable `BENCH_PUBLISH_TARGET` or a local file `publish_target.local.txt`, and stops at once without one |
 | `selftest_*.py` | selftests of the graders, of the tables and of what the documents say |
 | `tests.json` ... `tests5.json`, `tests_all.json`, `tests_longctx.json`, `tests_text.json`, `tests_reason3.json`; `gen_tests_all.py`, `gen_longctx.py`, `build_tests_text.py` | the coding, text and reasoning tasks of the published tables, and the generators of the coding and text files |

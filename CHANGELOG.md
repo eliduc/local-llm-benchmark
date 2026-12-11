@@ -2,6 +2,31 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-11 - the redesigned web page
+
+- `build_combined.py` writes a new web page; the PDF report and the knowledge page are as
+  before, apart from three mean speeds (below) and the title of the PDF, which no longer
+  names the GPU machine ("GPU-стенд" instead). The page opens on the question "which
+  model is best for this much GPU memory": a memory choice, a ranking switch (the
+  integral score at equal weights, or one suite) and the top tie groups among the models
+  that fit. The full tables, the key and the protocol in short follow below it, folded.
+  It is Russian with an English switch and light with a dark switch; both choices are
+  remembered in the browser, and the OS dark setting is not followed.
+- New files: `page_strings.py` (every interface string in both languages, the English
+  twins of the data notes and of the tooltips) and `test_descriptions_en.py` (the English
+  title and summary of each test; the full task texts stay Russian). `README.md` lists
+  them under Layout.
+- Places, ties and families are those of the tables: the page adds no rule of its own.
+  A tie group in a matrix is a run of rows with the same score; a family's stand-in row
+  whose family's best row is filtered out says so with its mark. `METHODOLOGY.md` says
+  what the page shows (the first screen, 2.4, 2.10, the key).
+- `master_table.py`: a speed of 100 000 tokens per second or more is a sentinel, not a
+  measurement (`SPEED_CAP`); it enters no mean speed. Three mean speeds of the tables (one
+  per suite) change from 31 446, 100 254 and 100 063 to 202, 283 and 70 tokens per second.
+- `selftest_aggregate.py` checks the new page: the pure functions of its script, the
+  English twins of the tooltips, the ranks of the first screen against the tables, and
+  the wording it pins.
+
 ## 2026-12-10 - SECURITY.md released; the final guard; the documents brought up to date
 
 - In the repository now, after it was held back: `SECURITY.md` (how the code that models
