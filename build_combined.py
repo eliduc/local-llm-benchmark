@@ -1852,7 +1852,8 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
    column bought nothing there but names broken in two (follow-up check of 9c6257d). From 1355px it takes what the window
    leaves beside its other columns, from 160px to 240px. 100vw counts the page's own scrollbar, and at 24/48 GB or "show
    all" the other columns are a little wider, so 1,203px overflowed by a few pixels at 1366-1459px (second follow-up
-   check); 1,230px keeps the 160px of before up to 1390px and from there at least 24px more room than before */
+   check); 1,230px keeps the 160px of before up to 1390px and from there at least 24px more room than before. At 1355-1365px
+   (Russian) and 1355-1367px (English) the matrix still scrolls inside its box at 24 GB and more, exactly as before */
 @media (min-width:1100px){
   .mx th.ml{min-width:240px;max-width:240px}
 }
@@ -2082,7 +2083,8 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 }
 /* 600-719px: the title takes a line of its own (squeezed beside the tabs it broke into four lines) */
 @media (min-width:600px) and (max-width:719px){.hbar{flex-wrap:wrap;padding-top:8px;padding-bottom:4px;gap:4px 8px}h1{flex:1 1 100%}}
-/* the tabs no longer break, so at 720-819px the Russian title took three lines: less gap and a slightly smaller title */
+/* the tabs no longer break, so at 720-819px the Russian title took three lines: less gap and a slightly smaller title
+   (two lines from 728px; at 720-727px still three, in a lower header than before) */
 @media (min-width:720px) and (max-width:819px){.hbar{column-gap:12px}h1{font-size:18px}}
 @media (max-width:359px){.ranksw{display:grid;grid-template-columns:1fr 1fr}}
 </style>

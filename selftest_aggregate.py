@@ -5671,8 +5671,8 @@ def test_redesign(root, html):
           "keep 16px at the sides on a phone, as the rest of the page; from 1100px the name column is 240px, the coding matrix's "
           "too where it scrolls sideways anyway, and from 1355px the coding matrix's takes as much as still fits the screen "
           "(follow-up check of 9c6257d: 160px at 1100-1354px bought nothing but broken names), with room for the page's scrollbar "
-          "and the wider columns at 24/48 GB (second follow-up check: 1,203px overflowed at 1366-1459px); at 720-819px the header "
-          "keeps the Russian title on two lines")
+          "and the wider columns at 24/48 GB (second follow-up check: 1,203px overflowed at 1366-1459px); at 728-819px the header "
+          "keeps the Russian title on two lines (at 720-727px three, as before)")
     # the family mark is one box that moves to a line of its own when it does not fit beside the name (follow-up check of
     # 9c6257d: held on one line by a nowrap, it ran out of the coding matrix's 160px name column over the GB number)
     css = "".join(re.findall(r"(?s)<style>(.*?)</style>", html))
