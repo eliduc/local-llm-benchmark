@@ -5,6 +5,7 @@ is about to be copied to the public site?
     python -B publish_gate.py FILE [FILE ...] [--public-knowledge FILE] [--require-private-list]
                                               scan the files; exit code 0 = none holds a private item
     python -B publish_gate.py --list          print the kinds of private item, the reason of each, and the allow-list
+    python -B publish_gate.py --help          print this text (also -h); exit code 0
 
 Why it exists (2026-12-09). The selftests check how a published file is built. Until this gate no
 check read what a published file SAYS. This one does. publish.ps1 runs it on every file it
@@ -87,8 +88,9 @@ how many names of each source it searches for.
 names. A review found all six by trying names - a short name does not survive that - so a digest of a
 private name publishes the name. The digests were taken out before the file was ever committed.)
 
-The gate prints the kind and the place of a finding, and of the value only the first two characters
-and the length.
+The gate prints the kind and the place of a finding, and nothing of the value: not a character of
+it, not its length (until 2026-12-10 it printed the first two characters and the length; an
+external audit asked for less). Open the file at the place given to see what was found.
 
 Exit codes: 0 no file holds a private item; 1 at least one does, or the file named with
 --public-knowledge is not the public product of gen_okf.py (nothing may be copied); 2 the gate could not
@@ -150,12 +152,10 @@ class GateError(Exception):
 
 
 def mask(value):
-    """What is printed of a found value: never the value in full."""
-    v = " ".join(str(value).split())
-    n = len(v)
-    if n <= 4:
-        return "%s (%d characters)" % ("*" * n, n)
-    return "%s%s (%d characters)" % (v[:2], "*" * min(n - 2, 12), n)
+    """What is printed of a found value: nothing of it - not a character, not its length. The gate prints the
+    kind and the place of a finding only. (Until 2026-12-10 this gave the first two characters and the length.
+    The function stays because gen_okf.py calls it for its own list of findings.)"""
+    return "(the value is not shown)"
 
 
 # ===================================================================================================
@@ -1302,8 +1302,7 @@ def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, 
         for w in not_public:
             say("      [not-the-public-knowledge-page] " + w)
         for f in findings[:max_lines]:
-            say("      [%s] %s: %s%s" % (f["kind"], f["place"], mask(f["value"]),
-                                         (", %d times" % f["count"]) if f["count"] > 1 else ""))
+            say("      [%s] %s%s" % (f["kind"], f["place"], (", %d times" % f["count"]) if f["count"] > 1 else ""))
         if len(findings) > max_lines:
             rest = {}
             for f in findings[max_lines:]:
@@ -1313,7 +1312,7 @@ def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, 
         say("publish gate: CANNOT CHECK %d of %d file(s). Nothing may be published." % (broken, len(todo)))
         return 2
     if refused:
-        say("publish gate: REFUSED %d of %d file(s). Nothing may be published. A value is never printed in full: "
+        say("publish gate: REFUSED %d of %d file(s). Nothing may be published. No part of a value is printed: "
             "open the file at the place given. If a finding is public by decision of the owner, add its exact "
             "value to ALLOW in publish_gate.py, with the reason." % (refused, len(todo)))
         return 1
@@ -1328,6 +1327,9 @@ def main(argv):
         except (AttributeError, ValueError):
             pass
     args = list(argv)
+    if "--help" in args or "-h" in args:
+        print(__doc__)
+        return 0
     if "--list" in args:
         print("Kinds of private item (RULES):")
         for kind, why, _f in RULES:

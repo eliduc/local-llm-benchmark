@@ -28,16 +28,20 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
     python -B run_public_checks.py            17 checks, half an hour to more than an hour
     python -B run_public_checks.py --quick    10 checks, two to six minutes
 
-**Status on 2026-12-09.**
+**Status on 2026-12-10.**
 
 - The published tables on the site are protocol v4.1. No Benchmark v2.0 score is published.
-- Benchmark v2.0 (`v2/`): a pilot on three models and five suites ran on 2026-12-09. The
-  main run on the model pool started that day with text, reasoning and long-context code;
-  coding and agentic follow. Sentences written before that day say no model has been run.
+- Benchmark v2.0 (`v2/`): a pilot ran on 2026-12-09 - three models, five suites, 347
+  result rows. Its gate (`v2/pilot_check.py`) said NOT OK for every suite, in four of them
+  for the ceiling. The owner decided that the ceiling verdict does not block the main run of
+  the present suites, and approved the main run of a pool of models. That run started on
+  2026-12-09 with text, reasoning and long-context code. It is paused since 2026-12-10: the
+  second video card of the GPU machine was lost. Coding and agentic have not started in it.
 - In these files since 2026-12-09: five coding families widened and two prompt texts
   repaired (the fingerprints of the coding sets changed); agentic tasks ag05 and ag06
   widened; harness 1.8; a privacy gate in front of every publication. Three runner scripts
-  changed in comments: until the next copy the GPU machine holds an older set.
+  changed in comments: until the next copy the GPU machine holds an older set. Since
+  2026-12-10 `SECURITY.md` is in the repository.
 - **The scoring rule is about to change.** Decided on 2026-12-09: an error is only a
   concrete answer that is wrong in substance. Another wording of the right answer is not an
   error. Running into a token or time limit is not an error: the limit is doubled, then
@@ -51,7 +55,7 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
 | the live task sets of Benchmark v2.0, their reference answers, the seed | models are scored on them, and a public set can be trained on |
 | the corpus of model answers (`results*.jsonl`) | about 200 MB; the numbers are on the site |
 | the third-party task set (`tests_wtf.json`, `wtf_oracles/`) | it restates contest problems that belong to AtCoder; it is not published |
-| internal documents: `SECURITY.md`, the replies to the audits, `v2/RUN_PLAN.md`, the receipts of the copies to the GPU machine | working records of the owner's machines and of work in progress |
+| internal documents: the replies to the audits, `v2/RUN_PLAN.md`, the receipts of the copies to the GPU machine | working records of the owner's machines and of work in progress |
 | the reports of the external reviews (`audit_report_*.md`) | the auditor's working documents |
 | `gen_okf.py` and the folder `knowledge/` | the builder of the knowledge pages and its local bundle, which is built from private notes |
 | a helper script of the GPU machine that a runner message names (`install_llamacpp.ps1`) | a one-off script, not part of the benchmark |
@@ -72,16 +76,31 @@ commit with `TZ=UTC git commit ...`. The hooks run `repo_guard.py`, and it refus
 The identity and time-zone rules protect the maintainer's machine, and yours: a commit must
 not tell a personal address or where its machine stands. If a push refuses your last commit
 for its address or its time zone (it was made without the hooks), set the address and run
-`TZ=UTC git commit --amend --reset-author --no-edit`. If your account or computer name is an
-ordinary word of a file you change, the hooks refuse that file ("The names of the machine"
-below): send the change to the maintainer as a patch. The same checks run on GitHub Actions
+`TZ=UTC git commit --amend --reset-author --no-edit`. The same checks run on GitHub Actions
 for every push to the default branch and every pull request ("The check on the server" below).
+
+If your account or computer name is an ordinary word of a file you change - an account
+called `mark`, a computer called `bench` - the hooks refuse that file, and the guard says
+how many of its findings are names of your machine. The way out is one variable, set for
+the command that was refused:
+
+    REPO_GUARD_MACHINE_NAMES=note TZ=UTC git commit ...     (Git Bash; the same for git push)
+    $env:REPO_GUARD_MACHINE_NAMES = "note"                  (PowerShell, before the command; it
+                                                            stays set in that window)
+
+The names of your machine are then still searched for, and each place is counted and
+reported as a note instead of being refused. The guard prints that the variable is set, and
+every other check is made as always. Use it only when the name really is an ordinary word
+of the file: with it a pasted console line that holds your account name is not stopped
+either. On the maintainer's workstation the variable is not followed ("The names of the
+machine" below).
 
 ## Layout
 
 | path | what it is |
 |---|---|
 | `METHODOLOGY.md` | the scoring protocol of the published tables |
+| `SECURITY.md` | how the code that models write is run when it is graded, what limits it, and what is not isolated |
 | `LOCKING.md` | the lock that lets only one benchmark run at a time use the GPUs |
 | `scoring.py`, `grader.py`, `grader_text.py`, `grader_reason.py`, `response_norm.py` | the scoring rules and the three graders |
 | `master_table.py`, `build_combined.py`, `summary_table.py`, `study_table.py`, `test_descriptions.py` | from graded answers to the tables, the page and the PDF report |
@@ -107,6 +126,8 @@ for every push to the default branch and every pull request ("The check on the s
 - `v2/RUN_PLAN.md` - the plan of the first v2.0 run. It is a working document and is not in
   the repository (see below); the documents point to it.
 - `_staging_runners_v2/DEPLOY.md` and `LOCKING.md` - the runner scripts and the GPU lock.
+- `SECURITY.md` - how the code that models write is run when it is graded, and what is not
+  isolated. Read it before you run a grader or a selftest on your own computer.
 
 Two things the documents say and a clone does not explain. They write `bench\<file>` or
 `bench/<file>` for a file of the top folder of this repository: `bench` is the name of the
@@ -177,8 +198,9 @@ folder:
 
 `publish.ps1 -ListSelftests` prints the selftest set of a publication: 20 scripts. What they
 do in a clone was measured on 2026-12-09 (Python 3.14, Windows PowerShell 5.1) in a folder
-that held the files of the repository and nothing else. 14 of the 20 pass there, two of them
-with checks that are skipped and say so:
+that held the files of the repository and nothing else. Three of them were measured again
+on 2026-12-10, in a clone of this version; their rows say so. 14 of the 20 pass there, two
+of them with checks that are skipped and say so:
 
 | selftest | in a clone | what it misses |
 |---|---|---|
@@ -190,25 +212,53 @@ with checks that are skipped and say so:
 | `selftest_coding.py` | passes | |
 | `selftest_coding_tests.py` | passes | |
 | `v2/coding/selftest.py`, `v2/reasoning/selftest.py`, `v2/text/selftest.py`, `v2/longctx_code/selftest.py`, `v2/agentic/selftest.py` | pass; each says that the live set is not there and that the public set was tested | |
-| `selftest_runner_deploy.py` | fails: 19 of the 21 files of the runner set are there and equal to the list, 2 are missing | the two held-back files of the runner set |
-| `selftest_aux_runners.ps1` | fails in 3 of 859 checks | `retrunc_minicpm.ps1` |
+| `selftest_runner_deploy.py` | fails: 19 of the 21 files of the runner set are there and equal to the list, 2 are missing (2026-12-10) | the two held-back files of the runner set |
+| `selftest_aux_runners.ps1` | fails in 3 of 859 checks (2026-12-10) | `retrunc_minicpm.ps1` |
 | `selftest_runners.ps1` | is not in the repository | |
 | `selftest_text.py` | fails in 1 of 328 checks | stored answers of the corpus |
 | `selftest_descriptions.py` | passes: 35 of its 38 checks run, 3 print `SKIP ... the optional external set is not here` | `tests_wtf.json` |
 | `selftest_wtf.py` | passes: the 3 checks that read the descriptions alone run, the other 30 print the same `SKIP` | `tests_wtf.json`, `wtf_oracles/` |
-| `selftest_aggregate.py` | fails in 12 checks and skips 8 | the corpus, the live sets, held-back files |
+| `selftest_aggregate.py` | fails in 12 checks and skips 8 (2026-12-10) | the corpus, the live sets, held-back files, `wtf_oracles/` |
 | `v2/selftest_aggregate_v2.py` | fails: it prints its `FAIL` lines and ends with a traceback (`FileNotFoundError`) | the live seed, the live sets, `v2/RUN_PLAN.md` |
 
 The long ones take several minutes each. `publish.ps1` stops at its first step in a clone,
-because a file of its list is missing, and `selftest_publish.ps1` does not pass there for
-the same reason: one of its sections needs `gen_okf.py`, which is held back. (Measured on
-2026-12-09 in a clone into which `gen_okf.py` had been copied for the run: 169 of its 171
-checks passed. The two that failed compare the selftest list with the files on disk, and
-the held-back files are missing there. Without `gen_okf.py` 17 of 169 checks fail, and the
-script prints a PowerShell error on the way.) Nothing can be built
+because a file of its list is missing: `publish.ps1 -ListSelftests` names
+`selftest_runners.ps1`, which is held back, and ends with exit code 2. `selftest_publish.ps1`
+does not pass in a clone either: one of its sections needs `gen_okf.py`, which is held
+back. Measured on 2026-12-10 in a clone of this version: 17 of its 169 checks fail, and the
+script prints a PowerShell error on the way. 15 of them need `gen_okf.py`. The sixteenth
+wants on disk every file that the script names as not run, and one of them is in
+`wtf_oracles/`, which is not published. The seventeenth wants `publish.ps1 -ListSelftests`
+to end with exit code 0, and `selftest_runners.ps1` is missing. (On
+2026-12-09, in a clone into which `gen_okf.py` had been copied for the run, 169 of 171
+checks passed; the two that failed compared the selftest list with the files on disk.)
+Nothing can be built
 or published from a clone: `master_table.py`,
 `build_combined.py` and `summary_table.py` need the corpus or the graded cells.
 `python -B gen_longctx.py --check` works.
+
+## A smoke run without a GPU
+
+A clone can run the agentic suite of Benchmark v2.0 from end to end without a GPU or a model.
+`v2/agentic/mock_server.py` stands in for the model server. It replays the suite's own files
+of the public set, so the run shows how the harness and the checker work, not how a model
+does. Start the stand-in in one terminal and leave it running. Run the other three commands
+in a second terminal. All four start in the folder `v2/agentic`:
+
+    python -B mock_server.py --public --port 8099
+
+    python -B harness.py --public --isolation none --accept-no-isolation "demo: scripted mock agent, the suite's own files" --base-url http://127.0.0.1:8099/v1 --model ref --samples 1 --out demo.jsonl
+    python -B harness.py --public --isolation none --accept-no-isolation "demo: scripted mock agent, the suite's own files" --base-url http://127.0.0.1:8099/v1 --model noop --samples 1 --out demo.jsonl
+    python -B checker.py --public --isolation none --accept-no-isolation "demo: scripted mock agent, the suite's own files" demo.jsonl
+
+The model `ref` writes the reference solutions and `noop` writes nothing. Each harness
+command ends with a table of the six tasks: the total is 6/6 for `ref` and 0/6 for `noop`.
+The checker runs the hidden tests again on the files of the 12 rows and prints a mean of
+1.00 for `ref` and 0.00 for `noop`. `--isolation none` runs the files on your machine, not in
+a container; here they are the suite's own files. The harness skips a run of the same model,
+task and sample that is already in `demo.jsonl`: delete the file and the folder
+`demo.jsonl.transcripts` before a second run. Stop the stand-in with Ctrl+C. Measured on
+2026-12-10 in a clone on Windows with Python 3.14: each command took less than a minute.
 
 ## What is deliberately not in the repository, and why
 
@@ -230,13 +280,13 @@ or published from a clone: `master_table.py`,
   are here with their expected answers (`tests_reason3.json`), and the published page
   describes each of them with its answer: the set is public, its generator is not.
 - **Files that are part of the benchmark and are held back** until they are cleaned or
-  decided upon. Some hold details of the machines the benchmark runs on: `SECURITY.md` (how
-  model-written code is run and what is not isolated), `gen_okf.py`, two files of the runner
-  set (`selftest_runners.ps1`, `retrunc_minicpm.ps1`), `known_models.txt` and
-  `master_cells.json` (the graded coding cells). Some are working records: the receipt of the
-  last copy of the runner set to the GPU machine, and `v2/RUN_PLAN.md`. One is a generated
-  export, `master_matrix.csv`. Each is a line that begins with `#HELD` in `.gitignore`, with
-  its reason.
+  decided upon. Some hold details of the machines the benchmark runs on: `gen_okf.py`, two
+  files of the runner set (`selftest_runners.ps1`, `retrunc_minicpm.ps1`),
+  `known_models.txt` and `master_cells.json` (the graded coding cells). Some are working
+  records: the receipt of the last copy of the runner set to the GPU machine, and
+  `v2/RUN_PLAN.md`. One is a generated export, `master_matrix.csv`. Each is a line that
+  begins with `#HELD` in `.gitignore`, with its reason. `SECURITY.md` was held back until
+  2026-12-10 and is in the repository since then.
 - **Kept copies, logs, caches, generated pages and reports, one-off helper scripts.**
 
 The documents and the code name some of these files. In a clone such a pointer leads nowhere;
@@ -273,11 +323,17 @@ content as it is in the index. It ends with exit code 1 and names file and line 
 
 - is on the never-list. The list repeats the end of `.gitignore` and the `#HELD` names: a
   live instance set under any name and at any depth below `v2/`, an answer folder of a
-  suite other than the three `*_public` ones, the corpus in any format, a text file named
+  suite other than the three `*_public` ones (`ref/`, `wrong/` or `accept/` at any depth
+  below `v2/`, but not inside a `*_public` folder), the corpus in any format, a text file named
   as a seed file, generated pages, weights and data bases by their extension, files that
   programs keep passwords in (`.netrc`, `.git-credentials`, `credentials*.json` ...), a
-  `.gitignore` below the top folder, every held-back file. Taking the `#HELD` off a line of
-  `.gitignore` is therefore not enough to let a file in;
+  `.gitignore` below the top folder, every held-back file. Two more names: a file or
+  folder whose name begins with `results`, whatever its extension; and, below the folders
+  `ref_public`, `wrong_public` and `accept_public` (which `.gitignore` lets in whole), a
+  file with an extension other than `py`, `md`, `sql`, `txt` and `json`. And the local
+  file that gives `publish.ps1` its copy target (`publish_target*.txt`): it holds the name
+  of a machine, and a line in `.gitignore` that lets it in changes nothing. Taking the
+  `#HELD` off a line of `.gitignore` is therefore not enough to let a file in;
 - is ignored by the `.gitignore` at the top and is there all the same (it was added by
   force). Because `.gitignore` ignores everything and lets files in by name, this one test
   is the net behind every list of names: a copy of the corpus, of a held-back file or of a
@@ -290,39 +346,117 @@ content as it is in the index. It ends with exit code 1 and names file and line 
   this repository and of the user has no say, and upper and lower case are told apart on
   every system, as GitHub tells them apart (`readme.MD` is not let in by the line of
   `README.md`). The build of that file is checked too: its first line must ignore
-  everything, and a line that lets something in must name its top folder or file in full;
+  everything, a line that lets something in must name its top folder or file in full, and
+  a block of released seasons (between the lines `# >>> released seasons` and
+  `# <<< released seasons`) must stand above the never-list at the end of the file, so that
+  the never-list wins over it. The file has no such block yet; it is part of the design of
+  retired seasons;
 - is a symbolic link, or has a name with a backslash or a control character in it. Git for
   Windows reads a backslash as the slash of a path and git on other systems reads it as a
   letter of the name, so no line of `.gitignore` can be said to let such a name in;
-- is not a text file: a zero byte anywhere in it makes it one whose content cannot be
-  checked (an archive behind a page of comments is refused like an archive);
+- is not a text file that can be checked: a zero byte anywhere in it (an archive behind a
+  page of comments is refused like an archive), or a content that is neither valid UTF-8
+  nor UTF-16 or UTF-32 with a byte-order mark (compressed data need not hold a zero byte).
+  A text file in another encoding would need an `ALLOW` entry of the kind `binary`; no
+  file of the repository needs one;
 - holds the value of the live seed, in its content or in its name. The script reads the
   seed file itself when the file is there, and never shows the value. It finds the value
   as it stands, as a hexadecimal number, in UTF-16 text, written with escapes, with digit
   separators (also colons and slashes) or quote-plus-quote joins between its digits, and
   in part: ten or more of its digits in a row are a finding;
 - holds the head of a live instance set (as JSON, or at the start of a line as YAML and
-  TOML write it) or the fingerprint of one, under any file name;
+  TOML write it; also over several lines, with the value on a line of its own; also with
+  letters written as escapes, `\u006c` and the like; also as YAML inside a string, after an
+  escaped line end) or the fingerprint of one, under any file name;
 - holds an absolute path (the drive letter in either case, folder names with spaces or in
   another alphabet, also as Git Bash, WSL and Cygwin write it, and a network path, also
-  written as `smb://host/share`), a user name of the machine or the name of the machine
+  written as `smb://host/share`, or as `//host/share` where a string or a token begins - not
+  the slashes of a URL, not a comment of code, and not a web address that begins with two
+  slashes directly after `src=`, `href=` or `url(` when its host has a dot and a top-level
+  domain), a user name of the machine or the name of the machine
   itself, an e-mail address, a string shaped like a key or token, a user name and a
   password inside a URL, an IPv4 or IPv6 address, a time or a date with a time-zone offset
-  other than `Z` or `+00:00` (also after a timestamp without colons), the name of a time
+  other than `Z` or `+00:00` (also after a timestamp without colons, and also when the
+  time is built and format fields stand in the place of its digits: `%H:%M:%S`,
+  `{:02d}:{:02d}`, `HH:mm:ss` or `%sT%s` with the offset written out behind them), the name
+  of a time
   zone (`Region/City`, or as Windows writes it: words that end in `Standard Time`), a uuid,
-  or a word of the private list - also with digits glued to it;
+  or a word of the private list - also with digits glued to it, and inside a name in
+  camelCase where a word of the name begins or ends (`myNameHere`);
 - holds a value after a name that names a secret. A name does so when it HOLDS one of the
   words `password`, `passwd`, `pwd`, `secret`, `token`, `credential`, `passcode` or the name
-  of a key (`api_key`, `private_key` ...), whatever stands in front of the word and
+  of a key (`api_key`, `private_key`, `secret_key` ...; also with a dot between its two
+  words, as a file of Java properties, a dotted key of TOML, a flattened key of YAML or
+  HOCON writes it: `api.key`, `openai.api.key`, `app.encryption.key`, `secret.key`,
+  `jwt.secret.key`, `play.http.secret.key`), whatever stands in front of the word and
   whatever follows it in the name: `DB_PASSWORD_PROD`, `credentials`, `secret_for_tunnel`,
-  `API_TOKEN_LIVE`. It also does when it ENDS with `pass`, `pw` or `auth` (after these a
-  longer word is the usual thing: `passport`, `author`). The value may have any length:
-  six characters or more in quotes, eight or more without. The name may be a string in a
+  `API_TOKEN_LIVE`. Behind a dot the name may go on with one or two words that name a
+  place, a version or the value itself: `prod`, `production`, `dev`, `development`,
+  `stage`, `staging`, `test`, `testing`, `qa`, `uat`, `live`, `local`, a version (`v2`,
+  `2`: up to three digits),
+  `value`, `val`, `base`, `raw`, `plain`, `current`, `primary`, `secondary`, `default`,
+  `old`, `new` (`db.password.prod`, `api.key.v2`, `app.token.value`, `secret.key.base`).
+  It also does when it ENDS with `pass`, `pw` or `auth` (after these a
+  longer word is the usual thing: `passport`, `author`), when it ends with `_KEY` in
+  capitals (`OPENAI_KEY`), and when it is one of the Russian words for password, token and
+  key. A key named in two words with a space is a name too, when its separator follows
+  directly: `API key: ...`, `**API key:** ...`, `| API key | ... |`, `Encryption key = ...`,
+  `The private key is ...` (the first words: `api`, `access`, `secret`, `private`, `auth`,
+  `session`, `signing`, `encryption`, `master`, `license`, `client`, `consumer`, `hmac`).
+  The value may have any length:
+  six characters or more in quotes, eight or more without. A value between two backticks
+  is a value in quotes, and the marks of Markdown are skipped between a name and its
+  value: `**Password:** ...`, `Password: **...**`, and the row of a table
+  `| password | ... |` (a line that begins with a bar). A match that the script throws
+  away - a harmless name, a placeholder, a call, a bar that belongs to no table - hides
+  nothing that stands inside it: the search goes on directly behind its first character,
+  so the name and the value behind a pipe (`echo $token | NAME=...`), behind a harmless
+  name (`?max_tokens=100&NAME=...`) and inside a call are tried on their own. The name may be a string in a
   subscript (`settings["db_password"] = ...`), the first of two strings (the default in
   `os.getenv("DB_PASSWORD", ...)`), or the field `name` next to a field `value`. Found too:
   a value after an option (`-Password`, `--db-password-prod`), in a netrc line, behind
-  `Basic` or `Bearer`, after the words `password is`, and as XML writes it
-  (`<password>...</password>`, and `key="Password" value="..."`). A few names are let
+  `Basic` or `Bearer`, after the words `password is` or `token is` (the word and the
+  value may stand in bold), after such a word and one to three words or a note in
+  brackets and then a colon, an equals sign, a dash, `is` or the bar of a table row - the
+  way a note is written in prose (`password for the server: ...`, `DB password (prod): ...`,
+  `the token for the tunnel: ...`, `| Password for admin | ... |`, also in Russian), after
+  such a word and the word `to` with a verb that gives the secret its value (`Set the
+  password to ...`, `Change the root password to ...`, `The password was changed to ...`;
+  the verbs `set`, `change`, `reset`, `update`, `rotate`, `switch`, and the Russian verbs
+  for change, set and reset; there the word may be part of a name, and the name may stand
+  in backticks: `Set DB_PASSWORD to ...`, ``Set `DB_PASSWORD` to `...` ``, `Update
+  GITHUB_TOKEN to ...`, `the db_password was set to ...`, `Set the dbPassword to ...`; the
+  name may end in `pass`, `pw` or `auth` after an underscore or a dot, or in `_KEY` in
+  capitals: `Set OPENAI_KEY to ...`, `Set DB_PASS to ...`, `Set BASIC_AUTH to ...`; a
+  password word may be glued to letters: `Set PGPASSWORD to ...`, `Set the adminpassword
+  to ...`; and the signs of a variable may stand around the name: `Set $DB_PASSWORD to
+  ...`, `Set ${DB_PASSWORD} to ...`, `Set %DB_PASSWORD% to ...`, `Set $env:DB_PASSWORD to
+  ...`, `Set config['db_password'] to ...`), in
+  quotes after `ConvertTo-SecureString` when
+  `-AsPlainText` stands on its line, after `?key=` in a
+  URL, in a `Cookie:` line, and as XML writes it
+  (`<password>...</password>`, and `key="Password" value="..."`). A list below such a
+  name, as YAML writes it (`passwords:` and then `- ...` on the lines below), has each item
+  judged as a value after the name; of a list in brackets (`"passwords": ["..."]`) the
+  first item, when it stands in quotes. Such a list is read below a name written in one
+  piece (`api_keys:`), not below a key named in two words (`API keys:`).
+  A placeholder is not reported, and a placeholder is a whole known shape, never a first
+  character: `<...>`, `${NAME}`, `$NAME` in capitals or in letters only, `$env:NAME`,
+  `$(...)`, `%NAME%`, `{{...}}`, `{name}`, a whole value in square or round brackets, a
+  row of stars, hashes, `x` or dots, words such as `changeme`, and the letters that a token
+  of a service begins with followed by nothing but a row of `x`, stars, zeros or dots
+  (`hf_xxxxxxxxxxxxxxxxxxxx`, `sk-proj-xxxx...` - such a placeholder is not reported as a
+  token either; `hf_xxxx7` is). So a hash as crypt
+  writes it (`$2b$12$...`), a stored password with its scheme in front (`{SSHA}...`,
+  `{noop}...` - also between the braces of YAML in flow style) and a
+  password that only begins with `$`, `#`, `*` or a bracket are reported. A value that is
+  wholly the name of a cipher, a hash or a way of signing (`AES-256-GCM`, `argon2id`,
+  `HMAC-SHA256`) is not reported: it says how a secret is made, and it is never random.
+  That holds when the name stands alone. A value without quotes that goes on directly
+  behind such a name and a comma or a semicolon (`AES-256-GCM,...`), or whose next word
+  mixes letters and digits in eight characters or more (`AES-256-GCM ...`), is judged as
+  any other value.
+  A few names are let
   through, because they name no secret:
   what is said about the tokens of a text (`max_tokens`, `tokenizer`, `tokenization`) and
   a name that ends in `hash`, `file` or `path` (`password_hash`, `token_file`). After the
@@ -335,17 +469,68 @@ Nothing that looks like a secret is printed: not the seed, not a listed word, no
 password, not a name of the machine. When the name of a file is itself a finding of any
 kind - it holds an address, a uuid, a listed word - the name is not printed either: the
 file is named by its number in the list of checked files. Every exception is in the
-script, in the list `ALLOW`, with its reason. A harmless line can have the shape of a
+script, in the list `ALLOW`, with its reason. Two of them serve the history: two made-up
+self-test lines of the script as it was in the first commits, which a check of the whole
+history reads (`--rev` of such a commit, a first push to a new place); the script of today
+writes such lines in pieces, so the note about an exception that matched nothing is not
+printed for those two. A harmless line can have the shape of a
 finding - a version number of four parts, a matrix product written with `@`, the user name
 in `https://name@host/...`, the name of a product or of a constant with a digit in it
 after the word `auth` or `api_key` and a colon or an equals sign, a harmless value after a
 name that holds one of the words above (a name such as `token_budget` with a value that
-mixes letters and digits) - and stops a commit all the same: give the line another
-spelling, or add an `ALLOW` entry with the reason. The head of the script says what it
-cannot find: a seed that is the result of arithmetic or is encoded (base64), a password
-with a space in it or after no telling word, a secret in a variable with one of the names
-that are let through, an absolute Unix path outside a home folder, an id of 32 hex digits
-without hyphens, a private fact in plain words.
+mixes letters and digits), a span or a difference of time that is written after a space
+as a sign, two digits, a colon and two digits (hours and minutes with a sign in front: that
+is the shape of a time-zone offset), a shell variable in
+small letters with a digit in it where a password would stand (`$pw2`: only `$NAME` in
+capitals or in letters only is taken for a placeholder), a cell with letters and digits
+next to a cell `token` or `key` in a table, a value that mixes letters and digits after
+such a word and a few words of prose (the words `token for the run:` and a name of a run),
+or after such a word, a verb and `to` (`Set the token to` and the name of a setting with a
+digit in it), a file name with a digit in it after a key named in two words or with a dot
+(`Private key:` or `client.key =` and the name of a key file),
+a web address that begins with two slashes in another place than `src=`, `href=` or `url(`
+(in a string of a script), two slashes directly after code with a word, a slash and no space
+behind them (a comment written without a space, a floor division written without one) -
+and stops a commit all the same: give the
+line another spelling, or add an `ALLOW` entry with the reason. The head of the script
+says what it cannot find: a seed that is the result of arithmetic or is encoded (base64),
+a password with a space in it or after no telling word, a password with more than three
+words between the telling word and its colon, a key named in two words with another first
+word (`Deploy key: ...`, `SSH key: ...`) or with words between it and its colon
+(`Private key for the server: ...`; of the key names only `api key` and `access key` are
+known there), a value behind the word `to` without one of the listed verbs (`the password
+for the box goes to ...`), in that rule a name with more than three pieces in front of
+the secret word, a word with an apostrophe between the pieces (`Reset the admin's password
+to ...`) and more than three words between them (`Set the password for the admin user to
+...`) and a colon behind `to` (`Set DB_PASSWORD to: ...`), and in that rule a name that
+holds the secret word in another way than the ways listed above: a word glued in letters
+of one case to `token`, `secret`, `pwd` or a key name (`githubtoken`, `OLDPWD`; only the
+password words take glued letters, `PGPASSWORD`), a name that ends in `pass`, `pw` or
+`auth` behind a hyphen (`db-pass`) or in `key` in small letters (`openai_key`), a name
+that goes on behind such a short word (`DB_PASS_PROD`), and a dot behind the secret word
+(`Set db.password.prod to ...`); in the other rules of prose a
+name that holds the secret word - there the word must stand alone (`The DB_PASSWORD is
+...`, `DB_PASSWORD for the server: ...`; a name is found before its own colon or equals
+sign, `DB_PASSWORD: ...`), an arrow as the separator (`API key -> ...`), a list in YAML below a key named in
+two words (`API keys:` and `- ...` below it), a key of YAML nested below another key (`api:`
+and `key: ...` on the line below it: only the name on the line of the value counts), a
+name with a dot behind the secret word and another word than those listed above
+(`db.password.admin=...`, `api.key.header=...`, `secret.key.id=...`; also a dot behind
+`pass`, `pw` or `auth`, `db.pass.prod=...`), a value behind `token`, `secret` or a key name and only a space
+(`Use the token ... for the API`, ``Use token `...` ``, `The secret ...`; after a password
+word a space is enough - the word alone, not a name that holds it: so a value behind a name
+and a space is not found either, as in the command lines `setx OPENAI_API_KEY ...`,
+`setx DB_PASSWORD "..."` and `aws configure set aws_secret_access_key ...`, and in Java
+properties written with a space, `db.password ...`), a value behind the name of an
+algorithm and a word that does not mix letters and digits (`Encryption key: AES-256-GCM and
+...`), a password without quotes that
+has a comma, a semicolon or a closing bracket among its first eight characters (`password:
+sha256;...`), a
+password that has the whole shape of a placeholder, a password in a table whose head
+names the column, a secret in a
+variable with one of the names that are let through, a later item of a list in brackets, an
+absolute Unix path outside a home folder, an id of 32 hex digits without hyphens, a listed
+word glued to letters of its own case (`mynamehere`), a private fact in plain words.
 
     python -B repo_guard.py                     every file in the index
     python -B repo_guard.py --staged            only what the next commit adds or changes
@@ -359,9 +544,10 @@ without hyphens, a private fact in plain words.
 
 Without a seed file the search for the seed's value is not made, and the script says so: a
 clone has no seed. On the workstation that holds the live seed the options `--require-seed`
-and `--require-private` turn a missing or unreadable seed file, or a missing private list,
-into a failure (exit code 1). A seed file that is there and cannot be used - it cannot be
-decoded, or it holds no value - is a failure with or without the option.
+and `--require-private` turn a missing or unreadable seed file, a missing private list, or
+a private list without an entry (an emptied one), into a failure (exit code 1). A seed
+file that is there and cannot be used - it cannot be decoded, or it holds no value - is a
+failure with or without the option.
 
 **The names of the machine** - its user names and its own name - are searched for in every
 file, because a pasted console line holds them. They are findings where a commit can be made
@@ -369,7 +555,14 @@ from: when staged files or a push are checked, and in every run on the workstati
 plain run in a clone (`python -B repo_guard.py`, and so in `run_public_checks.py`) they are
 counted and reported as one note: your account name may be an ordinary word of these files,
 and you commit nothing. If you do commit here and your account name is such a word, the
-hook refuses the files that hold it; that is meant for the owner's workstation.
+hook refuses the files that hold it, and one line of the guard names the way out: the
+variable `REPO_GUARD_MACHINE_NAMES=note` in the environment of the git command
+("Contributing safely" above). With it the names are still searched for; a place where one
+stands - in a file, in the name or the address of a commit, in a message, in the name of a
+branch - is counted and reported as a note, and the guard says in every run that the
+variable is set. Nothing else is checked less. On the workstation - the machine that holds
+the seed file or the private word list - the variable is not followed, and the guard says
+so: there a name of the machine is always a finding. The same holds with `--strict`.
 
 **The private list** - names that must not appear - is not in the repository: the script
 reads it from the file `repo_guard_private.txt` in the git directory (`.git`) when it is
@@ -407,10 +600,29 @@ installs there all the same.
   Only then does the hook set `TZ=UTC` for itself and check the staged files
   (`repo_guard.py --staged`). On a machine that has the seed file or the private list - the
   workstation - the hook adds `--require-seed --require-private`, so that neither of the
-  two can go missing without a word.
+  two can go missing without a word. In a linked worktree (`git worktree add`) the hook
+  looks for the seed file in the main working folder too, so a worktree of the workstation
+  is checked as strictly as the main folder.
 - `pre-merge-commit` makes the same two checks for the commit of a merge that needs no
   hand work; git does not call `pre-commit` for such a commit.
-- `pre-push` runs `repo_guard.py --pre-push`. For every branch that is pushed it checks
+- `pre-push` runs `repo_guard.py --pre-push`. First it settles what is new to the remote.
+  For a branch that the remote has already, git names the commit at its remote end. For a
+  branch or tag that the remote calls new, the guard asks the remote itself
+  (`git ls-remote --refs <address>`, 60 seconds at most) and takes as known only the
+  commits that the remote names. It does not take the word of the remote-tracking refs of
+  the clone: after `git remote set-url`, or when the repository at the address was deleted
+  and made anew, those refs still name the old commits. So a first push to a new or empty
+  place - the usual way to move a repository to a public address - is checked whole: every
+  commit of the history, each by its own `.gitignore`. If the remote cannot be asked, the
+  guard ends with exit code 2 and the push is refused: see that
+  `git ls-remote --refs <remote>` answers from this folder, then push again. Two limits
+  of this question. git applies the settings `url.<base>.insteadOf` to the address that is
+  asked: when such settings map the push address to ANOTHER repository that holds the
+  history (two rewrites that someone set on purpose), the guard asks that one, counts its
+  history as known, and checks only the tree at the end and the commits that are new to
+  it. And the line `it names N branch(es) and tag(s)` counts the different commits that
+  the refs of the remote name, not the refs: two refs on one commit count once.
+  For every branch that is pushed the hook then checks
   the whole tree at its end, and every file that a commit new to the remote adds or
   changes: its content and its name, also when the content is an old one under a new name
   (a copy, a rename), and also when a later commit of the same push took the file out
@@ -437,6 +649,13 @@ installs there all the same.
   `git push --dry-run`: git calls the hook and sends nothing. Read the diff of
   `.gitignore` whenever the hook says that the file is changed.
 
+  The hooks run the `repo_guard.py` of the working folder. So a commit that changes the
+  guard itself - a new `ALLOW` entry, a changed rule, a changed hook - is judged by its own
+  new version. `pre-commit` and `pre-push` print one line
+  `note: the guard itself is changed by what was checked here ...` when `repo_guard.py`, a
+  file of `tools_repo/hooks/` or `tools_repo/install_hooks.py` is among the files: read
+  that diff as you read the diff of `.gitignore`.
+
 The hooks are local: `git push --no-verify` skips the last of them, and a machine where
 they were never installed has none.
 
@@ -449,6 +668,10 @@ commit, and `run_public_checks.py --quick` (the short checks; the whole list cos
 minutes of the quota while the repository is private); the four checks that need Windows
 run on a Windows runner when the workflow is started by hand. The guard there has neither
 the private word list nor the live seed: it finds shapes, not the listed names.
+
+On Windows a clone in a deep folder can stop at checkout with `Filename too long` (the
+longest path of the repository has 99 characters): clone into a short path, or run
+`git config --global core.longpaths true` first.
 
 **`.gitattributes`** holds one line, `* -text`: files are stored and checked out byte for
 byte, whatever the line-ending settings of the machine. `selftest_runner_deploy.py`

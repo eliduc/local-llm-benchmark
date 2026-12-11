@@ -1808,16 +1808,27 @@ def test_document():
                and "`_staging_runners_v2\\DEPLOYED_gpu_host.json`" in doc and "`RECEIPT gpu-host:`" in doc
                and "`python -B selftest_runner_deploy.py` prints a line that begins" in flat
                and "`_staging_runners_v2\\DEPLOY.md`, section 0" in flat and os.path.isfile(os.path.join(_rc_dir, "DEPLOY.md")))
+    # Since 2026-12-09 the GPU machine runs Benchmark v2.0 with the set (pilot and main run; their rows are kept apart
+    # from this directory and the receipts were not updated for runs), so the sentence "No model has been run with any
+    # state of the set" became false while the receipts still recorded 0 runs. Since R3 the document says instead that
+    # no row of the CORPUS was made with the set and that the rows it made are rows of Benchmark v2.0. It also says that
+    # the receipt does not count those runs; that sentence stands exactly while every receipt of the chain records 0 runs.
     _no_run_said = "No model has been run with any state of the set" in flat
+    _v2_rows_said = ("No row of the corpus was made with any state of the set" in flat
+                     and "The rows the set has made are rows of Benchmark v2.0" in flat)
+    _receipt_said = "The receipt does not count the runs of Benchmark v2.0" in flat
     check(quoted("Every new row stores") and "very new row stores" not in flat.replace('"Every new row stores', "")
           and "_staging_runners_v2" in doc and _points and not _state_words and _chain >= 1 and "RECEIPT gpu-host:" in _line
-          and _no_run_said == (_runs == 0 and not v2_result_files(BENCH)),
+          and not _no_run_said and _v2_rows_said and _receipt_said == (_runs == 0),
           "the document does not say that new rows are being written with the new fields; about the GPU machine it names no state "
           "of the runner set (state sentences found: %s) and points to the receipt DEPLOYED_gpu_host.json and to the RECEIPT line of "
-          "selftest_runner_deploy.py (%s; the program prints: %s); and it says that no model has been run with any state of the "
-          "set (%s) exactly while the %d receipt(s) of the chain record no run (%s) and no v2 results file exists"
+          "selftest_runner_deploy.py (%s; the program prints: %s); and it says that no row of the corpus was made with the set and "
+          "that the rows the set made are rows of Benchmark v2.0 (%s), not that no model has been run with it (%s; %d receipt(s) "
+          "in the chain, they record %s run(s)); that the receipt does not count the runs of Benchmark v2.0 is said exactly "
+          "while the receipts record 0 runs (%s)"
           % (_state_words or "none", "it does" if _points else "it does NOT", _line.strip()[:60] or "nothing",
-             "said" if _no_run_said else "not said", _chain, "they record %s" % _runs))
+             "said" if _v2_rows_said else "not said", "said" if _no_run_said else "not said", _chain, _runs,
+             "said" if _receipt_said else "not said"))
     check("counts a family once" in flat and "always counts every row" not in flat,
           "section 2.10 says that every table counts a family once while the switch is on")
     check("summary_table.py --update-doc" in doc and "summary_table.py --check-doc" in doc and "### 4.5" in doc
@@ -2726,7 +2737,9 @@ print(json.dumps(out))
             for c in (cards or []) if any(not str(n).lower().startswith("example.invalid/") for n in c.get("models", [])))
         card_rows = 0
         for f6_ in sorted(os.listdir(BENCH)):
-            if f6_.startswith("results") and f6_.endswith(".jsonl"):
+            # the results files of the published tables and of the study; rows of Benchmark v2.0 (results_v2_*) carry the
+            # label by design since its main run of 2026-12-09, and the document says so in another sentence
+            if f6_.startswith("results") and f6_.endswith(".jsonl") and not f6_.startswith("results_v2_"):
                 for ln in open(os.path.join(BENCH, f6_), encoding="utf-8-sig"):
                     if "vendor_card" not in ln:
                         continue
@@ -2737,10 +2750,14 @@ print(json.dumps(out))
                     m6_ = r6_.get("meta") if isinstance(r6_, dict) and isinstance(r6_.get("meta"), dict) else {}
                     card_rows += isinstance(r6_, dict) and "vendor_card" in (r6_.get("sampling"), m6_.get("sampling"), m6_.get("sampling_label"))
         check(("and entries for real models as their cards are read" in flat and "the file itself is the list" in flat) == entries_ok
-              and ("no row labelled `vendor_card` exists in any results file" in flat) == (card_rows == 0),
+              and ("no row of the published tables or of the study is labelled `vendor_card`" in flat) == (card_rows == 0)
+              and "no row labelled `vendor_card` exists in any results file" not in flat
+              and "Rows with that label are rows of Benchmark v2.0" in flat,
               "2.13: the document says that vendor_cards.json holds entries for real models, each with the address its values "
-              "were read at and the day it was read, exactly when that is so (%d name(s) with an entry, %s), and that no row "
-              "labelled vendor_card exists in any results file exactly when none does (%d such row(s) in this directory)"
+              "were read at and the day it was read, exactly when that is so (%d name(s) with an entry, %s), that no row of "
+              "the published tables or of the study is labelled vendor_card exactly when none is (%d such row(s) in the "
+              "results files of this directory that are not results_v2_*), and that rows with that label are rows of "
+              "Benchmark v2.0"
               % (len(real), "each with address and day" if entries_ok else "not so", card_rows))
         # The same sentence dates a count: "(on 2026-12-09: four models of the v2.0 pool". In the night round of 2026-12-09
         # it still read "on 2026-12-08: three models" hours after a fourth entry had been made, and no check saw it. So:
@@ -3397,7 +3414,9 @@ print(json.dumps(out))
               and "*Agentic: no run without an isolation mode.*" in doc and "`--isolation docker`, in a container without network" in flat
               and "`--isolation none` together with a written acceptance that is stored in every row" in flat
               and "the owner decided on 2026-12-07 that the suite runs there in a container only" in flat
-              and "Nothing in the harness enforces that decision" in flat and "has not started a real container yet" in flat,
+              and "Nothing in the harness enforces that decision" in flat and "has not started a real container yet" not in flat
+              and "By 2026-12-08 the container mode had been exercised against a stand-in for the docker program only" in flat
+              and "The agentic rows of the pilot of 2026-12-09 were made in containers on the GPU machine" in flat,
               "section 8, agentic: 20 tool calls per run (harness %s and every task of the live set), and a harness that ends with exit code 2 "
               "before anything is sent when no isolation mode is given (asked: exit code %s); the owner's decision of 2026-12-07 for the GPU "
               "machine is stated as a decision, with the remark that nothing in the harness enforces it" % (h_version, p_gate.returncode))
@@ -3411,8 +3430,29 @@ print(json.dumps(out))
               and all(flag in h_flags for flag in said_flags.values()),
               "section 8, agentic: the container the document describes is the one the harness starts (DOCKER_LIMITS: %s; not "
               "found there: %s)" % (h_flags or "not read", ", ".join(w for w, f_ in said_flags.items() if f_ not in h_flags) or "nothing"))
-        check(not v2_result_files(BENCH) and "No model has been run on any of the five suites" in flat,
-              "section 8: no model has been run on a v2.0 suite - no results_v2_* file with a row is in this directory")
+        # Until R3 (2026-12-10) this pinned "No model has been run on any of the five suites"; the pilot of 2026-12-09 and the
+        # main run made that false while their rows were kept out of this directory. The document now states the runs.
+        # The number of rows it states is held against the pilot's folder where that folder is (the workstation; it is
+        # not in the repository): the non-empty lines of its five suite files.
+        _pilot_dir = os.path.join(BENCH, "_pilot_20261209")
+        _pilot_rows = None
+        if os.path.isdir(_pilot_dir):
+            _pilot_rows = 0
+            for _s in ("coding", "reasoning", "text", "longctx_code", "agentic"):
+                try:
+                    with open(os.path.join(_pilot_dir, "results_v2_%s.jsonl" % _s), encoding="utf-8") as _fh:
+                        _pilot_rows += sum(1 for _ln in _fh if _ln.strip())
+                except OSError:
+                    _pilot_rows = -1
+                    break
+        check("No model has been run on any of the five suites" not in flat and "No model has been run on them" not in flat
+              and "A pilot ran on 2026-12-09: three models, the five suites, 347 result rows" in flat
+              and "The pilot of 2026-12-09 measured them on three models only" in flat
+              and _pilot_rows in (None, 347),
+              "section 8: the document no longer says that no model has been run on a v2.0 suite, and it states the pilot of "
+              "2026-12-09 with its 347 rows (the pilot's five suite files: %s; results_v2_* files with a row in this directory: %d)"
+              % ("not here" if _pilot_rows is None else ("a file is missing" if _pilot_rows < 0 else "%d rows" % _pilot_rows),
+                 len(v2_result_files(BENCH))))
         # ... and the third rule section 8 states: a damaged row (decision 3 of the coordinator). Each of the five
         # checkers is asked, in a process of its own, about a row of its PUBLIC set whose token count is not a whole
         # number; scoring.py is asked about the same row; the corpus is counted.
@@ -4616,8 +4656,10 @@ def test_summary(root, data, code, out, html):
           and any(ln.startswith("WTF (5 tasks counted; never part of a score): 2 models were given it") and "1 pass in total (alpha 1/5)" in ln for ln in blk),
           "--markdown prints the block of METHODOLOGY.md 4.5 between its two marker lines")
     stamp = json.load(open(cells, encoding="utf-8"))
-    check(any(stamp["generated"] in ln for ln in blk) and any(("`%s`" % stamp["grader"][:12]) in ln for ln in blk),
-          "the block says which grading run it describes: the time stamp and grader fingerprint of the cells file")
+    check(any(("written %s under" % stamp["generated"][:10]) in ln for ln in blk)
+          and not any(stamp["generated"][10:] in ln for ln in blk)
+          and any(("`%s`" % stamp["grader"][:12]) in ln for ln in blk),
+          "the block says which grading run it describes: the day (no time of day) and grader fingerprint of the cells file")
     doc = os.path.join(root, "summary_doc.md")
     body = "# doc\n\nbefore\n\n### 4.5\n\n" + "\n".join(blk) + "\n\nafter\n"
 

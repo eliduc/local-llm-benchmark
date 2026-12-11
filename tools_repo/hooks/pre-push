@@ -1,10 +1,21 @@
 #!/bin/sh
 # pre-push hook of this repository.
 #
-# Git calls it before anything is sent, with the name of the remote as the first argument and, on
-# standard input, one line for every branch that is pushed:
+# Git calls it before anything is sent, with the name of the remote as the first argument, its
+# address as the second and, on standard input, one line for every branch that is pushed:
 #     <local ref> <local commit id> <remote ref> <remote commit id>
-# repo_guard.py --pre-push reads those lines. For every branch it checks the whole tree at its end
+# repo_guard.py --pre-push reads those lines. What is new to the remote? For a branch that the
+# remote has already, git names the commit at its remote end. For a branch or tag that the remote
+# calls NEW the guard asks the remote itself (git ls-remote --refs <address>, 60 seconds at most)
+# and takes as known only what the remote names. It does not take the word of the remote-tracking
+# refs of this clone: they go stale when the address of a remote is changed (git remote set-url)
+# or the repository at the address is made anew, and a first push to the new place sends the
+# WHOLE history. If the remote cannot be asked, the guard ends with exit code 2 and the push is
+# refused: see that "git ls-remote --refs <remote>" answers, then push again.
+# (The variable REPO_GUARD_MACHINE_NAMES=note, the way out for a contributor whose account or
+# computer name is an ordinary word of the files, is read here as in pre-commit: the guard prints
+# that it is set, and does not follow it on the workstation.)
+# For every branch it checks the whole tree at its end
 # and every file that a commit new to the remote adds or changes - its content and its name, also
 # when the content is an old one under a new name, and also when a later commit of the same push
 # took the file out again - with every check that the hook pre-commit makes on staged files: the
@@ -53,7 +64,7 @@ if [ -f "$root/v2/seed_live.txt" ] || [ -f "$(dirname "$common")/v2/seed_live.tx
   # the workstation that holds the live seed and the private word list: both must be there and readable
   flags="--require-seed --require-private"
 fi
-"$PY" -B "$root/repo_guard.py" --pre-push --remote "$1" $flags
+"$PY" -B "$root/repo_guard.py" --pre-push --remote "$1" --remote-url "$2" $flags
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "pre-push: repo_guard.py ended with exit code $rc - the push is refused" >&2

@@ -50,10 +50,10 @@ A file is pure ASCII: `{"suite": "reasoning", "benchmark": "v2.0", "seed": ..., 
 - Rotating the season is the owner's step; the procedure is in `bench/v2/README.md`, "Rotating the
   season". Only the retired live `tests.json` files and the rows are published. The old
   `seed_live.txt` and the reference answers are NOT published (the generator rebuilds every
-  reference answer from the seed) until the five narrow task families are widened to at least 12
-  sets of rules and the generators take a list of retired seeds; after both, a rotation publishes
-  everything, the seed included. Results on different instance sets are not comparable cell by
-  cell: score a model on one set.
+  reference answer from the seed) until the generators take a list of retired seeds. The five
+  narrow task families were widened to at least 12 sets of rules on 2026-12-09; the list of
+  retired seeds is not built yet. Once it is, a rotation publishes everything, the seed included.
+  Results on different instance sets are not comparable cell by cell: score a model on one set.
 - `python gen.py --seed N` writes only where it is told (`--out DIR`) or prints (`--print`): the suite
   directory holds the public set and the live set and nothing else. `--out DIR` always writes
   `DIR/tests.json` and `DIR/ref/`, for any seed, so `DIR` may not be the suite directory itself - there
@@ -906,3 +906,17 @@ place in the code and has a case in the selftest.
   cat)` passed until 2026-12-06; without `since` it cannot be told from `Ada (Ben fits better)`.
 - **The header of a live set does not carry its seed** (`"seed": "live-<hash>"`), because the runners
   copy that field into every row.
+
+## Known issues
+
+The audit of the pilot rows of 2026-12-09 confirmed this defect of the present `checker.py`. It
+is open in this version. A stricter reading is to come with the new scoring rule
+(`../README.md`); this version does not change the checker.
+
+- **A digit code is read by position, even when the final line labels its digits.** Say a task
+  asks for the houses of Orrin and of the canoe owner, in this order, and the answer is 42.
+  `Final answer: canoe 4, Orrin 2` passes as 42, although it puts both in the wrong house;
+  `Final answer: canoe 2, Orrin 4` fails as 24, although it is right. So on the three code tasks
+  (`r04`, `r08`, `r26`) a wrong answer can pass and a right one can fail. Words that say who
+  stands ahead of whom are not read either. No verdict of the pilot depends on it: every final
+  line of these tasks there was a plain number.

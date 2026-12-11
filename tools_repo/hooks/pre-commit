@@ -10,6 +10,13 @@
 #   2. repo_guard.py finds nothing in the files that are staged (repo_guard.py --staged): no name
 #      of the never-list, no file that the .gitignore at the top ignores, no finding in a line.
 #
+# The guard also refuses a file that holds a name of THIS machine (an account, the computer). A
+# contributor whose account or computer name is an ordinary word of the files sets the variable
+# REPO_GUARD_MACHINE_NAMES=note for the git command: such names are then counted and reported as a
+# note, and the guard prints that the variable is set - in this hook, in pre-merge-commit and in
+# pre-push. On the workstation that holds the seed file or the private word list the guard does
+# not follow the variable, and says so.
+#
 # "git commit --no-verify" skips this hook, and for a cherry-pick, a rebase or a fast-forward
 # merge git does not call it, or not every time. The hook pre-push makes the same checks on every
 # commit that is sent.

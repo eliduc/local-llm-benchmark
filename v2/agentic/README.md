@@ -374,34 +374,35 @@ What is not offered: a mode through `wsl.exe`. A WSL2 distribution mounts the Wi
 read-write, shares the host's network and can start Windows programs; the namespace and cgroup
 set-up that would make it a sandbox could not be built and verified here.
 
-**The container path has never run a real container.** When the harness asked a real docker
-for one - its start-up check on the GPU box on 2026-12-09 - docker created none ("The
-directories docker mounts", above). What ran there that day was started by hand: the
-coordinator reports that the harness's command line, typed with a directory Docker Desktop
-could open, ran. The harness itself has passed its start-up check with a real docker nowhere
-yet. On the workstation where this was
-written the docker client is installed (29.4.3) but its daemon was not running, and nothing
-may be downloaded there. The selftest exercises the mode against a fake docker program: the
-command line, the refusals, the handling of timeouts and of docker's failures. One thing was
-seen with the real client: what it answers when its daemon is gone (exit code 1, the text
-above, no `--cidfile` written - for `run`, `version`, `exec`, `inspect` and `rm` alike); the
-selftest makes that observation again on every run on a machine in that state, and the fake's
-"daemon gone" answer is a copy of it. Everything else in the table above is the fake's model of
-docker: that the real client writes `--cidfile` when a container is created (if it did not,
-the harness would refuse at its start-up check, since the probe container goes the same
-way), what the client returns when the daemon dies while a container runs, when its wait for
-a container fails or when a created container cannot be started, what `docker exec` and
-`docker inspect` answer for a container that is gone. (One more thing was looked at without
-running anything: the program file of the installed client holds the texts `error waiting
-for container: %v`, `executable file not found`, `system cannot find the file specified` and
-`container ID file found, make sure the other container isn't running or delete` - the
-words, not what the client does with them.) That a container started with these flags
+**Real containers.** Before the pilot of 2026-12-09 the container path had never run a real
+container. When the harness first asked a real docker for one - its start-up check on the GPU
+machine on 2026-12-09 - docker created none ("The directories docker mounts", above). What ran
+there before the repair was started by hand: the coordinator reports that the harness's command
+line, typed with a directory Docker Desktop could open, ran. The agentic rows of the pilot of
+that day were then made with harness 1.8 in containers on the GPU machine: all 53 record
+`docker` as their isolation. What those runs showed about the points below has not been written
+into this file; the rest of this paragraph is in its words of before the pilot. On the
+workstation where this was written the docker client is installed (29.4.3) but its daemon was
+not running, and nothing may be downloaded there. The selftest exercises the mode against a
+fake docker program: the command line, the refusals, the handling of timeouts and of docker's
+failures. One thing was seen with the real client: what it answers when its daemon is gone
+(exit code 1, the text above, no `--cidfile` written - for `run`, `version`, `exec`, `inspect`
+and `rm` alike); the selftest makes that observation again on every run on a machine in that
+state, and the fake's "daemon gone" answer is a copy of it. Everything else in the table above
+is the fake's model of docker: that the real client writes `--cidfile` when a container is
+created (if it did not, the harness would refuse at its start-up check, since the probe
+container goes the same way), what the client returns when the daemon dies while a container
+runs, when its wait for a container fails or when a created container cannot be started, what
+`docker exec` and `docker inspect` answer for a container that is gone. (One more thing was
+looked at without running anything: the program file of the installed client holds the texts
+`error waiting for container: %v`, `executable file not found`, `system cannot find the file
+specified` and `container ID file found, make sure the other container isn't running or
+delete` - the words, not what the client does with them.) That a container started with these flags
 behaves as the probe expects - in particular what a process in a real container reads for the
 size of `/tmp`, for `NoNewPrivs` and for `CapBnd`, the three checks added with harness 1.7 -,
-that the default image runs the tasks, and how long a
-container start takes on the GPU box are unverified too. Before the first real run:
-`docker pull python:3.12-slim` (or name another image), then one of two checks, depending on
-which files the machine holds.
+that the default image runs the tasks, and how long a container start takes on the GPU box are
+unverified too. Before the first real run: `docker pull python:3.12-slim` (or name another
+image), then one of two checks, depending on which files the machine holds.
 
 - Where only `harness.py` and a tests file are there - the GPU box, by the rule of its copy
   (`bench/_staging_runners_v2/DEPLOY.md`, section 1) - the harness's own start-up check:
@@ -1177,8 +1178,9 @@ fingerprints match.)
 Rotation (`bench/v2/README.md`, "Rotating the season", is the procedure for all five
 suites): publish the old live `tests.json` and the old rows; do not publish the old `ref/`
 and the old seed, which rebuilds every reference answer - both are held back until the
-narrow task families, `ag06` among them, are widened to at least 12 sets of rules and the
-generators take a list of retired seeds (decided with the external auditor on 2026-12-09).
+generators take a list of retired seeds. That was decided with the external auditor on
+2026-12-09, together with widening the narrow task families, `ag06` among them, to at least 12
+sets of rules. The families were widened that day; the list of retired seeds is not built yet.
 Move `bench/v2/seed_live.txt` out of the benchmark folder and keep it on the workstation,
 run `python -B gen.py --live` and the selftest. `gen.py` does not move the file: it never
 touches an existing seed file. (With a published seed anyone can rebuild an old live set
@@ -1208,12 +1210,12 @@ published and, for `ag06` with its six answers, one more drawn rule; neither exi
 is why no reference answer and no seed of a retired season is published for now
 ("Rotation", above).
 
-Remark of 2026-12-09, when the widened modules were put into this folder: the two
-paragraphs above, "Rotation" and "What a rotation does not do", are in the words of that
-morning. Since then `ag06` has 40 sets of rules, 27 of them for a seed other than the public
-one, and not six answers ("The tasks"), so the first of the two things "Rotation" waits for is
-done for `ag06`. The second is not: no generator takes a list of retired seeds, and there is
-no record of what has been published. What that list needs for `ag06` now is said in "The
+Remark of 2026-12-09, when the widened modules were put into this folder: the paragraph
+above, "What a rotation does not do", was written before the widening. Since then `ag06` has
+40 sets of rules, 27 of them for a seed other than the public one, and not six answers ("The
+tasks"), so the first of the two things "Rotation" waited for is done for `ag06`. The second
+is not: no generator takes a list of retired seeds, and there is no record of what has been
+published. What that list needs for `ag06` now is said in "The
 tasks": a comparison of whole answers, or one more drawn rule of `stale.py`. What is published
 at a rotation is unchanged.
 
@@ -1682,12 +1684,15 @@ had passed.
   with harness 1.8, on the live set as it then was, before `ag05` and `ag06` were widened: 53
   rows, counted from the pilot's results file on 2026-12-09. What those rows show has
   not been written into this file.)
-* **No real container has run** - see "Isolation". The default image, the time a container
-  needs to start, the cgroup files the probe reads, the `--cidfile` a real client writes for a
-  created container, and what docker answers when its daemon dies while a container runs,
-  when its wait for a container fails or when a created container cannot be started are
-  untried. So are the three flags of harness 1.7 and what the probe reads for them: that a
-  process in a container started with `--tmpfs /tmp:size=256m`, `--security-opt
+* **Real containers** - see "Isolation". By 2026-12-08 no real container had run. The 53
+  agentic rows of the pilot of 2026-12-09 were made in containers (all record `docker` as their
+  isolation), but what they show has not been written into this file. The rest of this item
+  was written before them and has not been checked against them. The default image, the time
+  a container needs to start, the cgroup files the probe reads, the `--cidfile` a real client
+  writes for a created container, and what docker answers when its daemon dies while a
+  container runs, when its wait for a container fails or when a created container cannot be
+  started were untried. So were the three flags of harness 1.7 and what the probe reads for
+  them: that a process in a container started with `--tmpfs /tmp:size=256m`, `--security-opt
   no-new-privileges` and `--cap-drop ALL` sees a `/tmp` of at most 256 MB, `NoNewPrivs: 1` and
   an empty `CapBnd` is the author's understanding of the kernel and of docker, not something
   seen here. Nor has it been seen that a process without capabilities can still write the
@@ -1700,7 +1705,9 @@ had passed.
   start of a container; a container that is not running when its limit ends stops the batch
   (it is not recorded as a slow answer), so on a machine where containers start slowly the
   suite does not run under docker at all until the limits or the stand are changed.
-* **The repair of 2026-12-09 is untried where the defect showed.** The directories docker
+* **The repair of 2026-12-09, as it stood before the pilot of that day.** (The pilot's 53
+  agentic rows were then made with harness 1.8 in containers on the GPU machine, where the
+  defect showed; this item was not written again after them.) The directories docker
   mounts now carry a rule for the account the harness runs as ("Isolation"). On the
   workstation their rules were read, under Python 3.14 and 3.12, in a session without
   elevation. That Docker Desktop, which runs without elevation, opens them when the harness

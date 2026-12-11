@@ -39,9 +39,7 @@
 !/METHODOLOGY.md
 !/LOCKING.md
 !/requirements.txt
-#HELD one line spells a folder path of the grading workstation, three lines point to notes that are
-#HELD not published, and the description of what else the two machines hold waits for the owner.
-#HELD !/SECURITY.md
+!/SECURITY.md
 
 # ---------------------------------------------------------------- scoring, grading, building, publishing
 !/scoring.py
@@ -308,6 +306,9 @@ results*.ndjson
 results*.csv
 results*.tsv
 results*.txt
+# ... and under any other extension: no file and no folder of the repository has a name that begins
+# with "results" (repo_guard.py refuses such a name too)
+results*
 # leftovers of editors, of merges and of the system
 *~
 *.orig
@@ -444,8 +445,8 @@ cookies*.txt
 *.ppk
 *.ovpn
 # ---- the copy target of publish.ps1
-# the local file that gives publish.ps1 its copy target: it holds the name of a machine. (This name
-# is not on the never-list of repo_guard.py. The guard refuses the file all the same: no line above
-# lets it in, and the guard refuses every file that this .gitignore ignores.)
+# the local file that gives publish.ps1 its copy target: it holds the name of a machine. (The name
+# is on the never-list of repo_guard.py too: a line "!/publish_target..." further up would not let
+# the file in.)
 publish_target.local.txt
 publish_target*.txt

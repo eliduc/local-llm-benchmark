@@ -2568,7 +2568,7 @@ def part_files():
                   "or README.md or the head of pilot_check.py no longer names every ending the harness records")
             # README.md, "Rotating the season", and RUN_PLAN.md, section 8, point 16 (check of 2026-12-09, in the wording
             # the external auditor agreed to that day): the procedure sentence ITSELF says what is published at a rotation
-            # until the five narrow families are widened AND the generators take a list of retired seeds - the old
+            # until the generators take a list of retired seeds (the five narrow families were widened on 2026-12-09) - the old
             # tests.json files and the rows, no reference answer of any family, and not the old seed. (It used to begin
             # "publish the old seed_live.txt", with the restriction fifty lines below it, and then held back the answers
             # of the five narrow families only.) When a gen.py takes such a list, the check above fails first, and this
@@ -2580,14 +2580,18 @@ def part_files():
                   and "is open once its seed is published" not in readme_flat
                   and "folders without the reference answers of the five narrow families" not in readme_flat
                   and "the answers of the other families are published" not in readme_flat
-                  and ("This holds until two things are done: the five narrow families (`c01`, `c12`, `c25` and `c26` of coding, `ag06` "
-                       "of agentic) are widened to at least 12 sets of rules, and the generators take a list of retired seeds") in readme_flat
+                  # (the five narrow families were widened on 2026-12-09; since R3 the sentence says so, and names the list of
+                  # retired seeds as the one thing still to be built)
+                  and ("This holds until the generators take a list of retired seeds (\"What a rotation does not do\", below); the "
+                       "five narrow families (`c01`, `c12`, `c25` and `c26` of coding, `ag06` of agentic) were widened to at least "
+                       "12 sets of rules on 2026-12-09") in readme_flat
+                  and "This holds until two things are done" not in readme_flat
                   and ("only the retired live `tests.json` files and the rows are published - not the retired `seed_live.txt` and no "
                        "reference answer at all") in flat_plan
                   and "are not published when a season is rotated" not in flat_plan,
                   "README.md, \"Rotating the season\", and RUN_PLAN.md, section 8, point 16: the documents do not say what is "
                   "published at a rotation today (the old tests.json files and the rows; no reference answer of any family; not the "
-                  "old seed - until c01, c12, c25, c26 and ag06 are widened and the generators take a list of retired seeds), or a "
+                  "old seed - until the generators take a list of retired seeds; c01, c12, c25, c26 and ag06 were widened on 2026-12-09), or a "
                   "sentence again tells the operator to publish the old seed_live.txt or the reference answers of the other families")
             # (g) the seed check, as README.md words it
             check(("has the %d digits or more that a generator draws and occurs, as a whole number, in no other file under `bench/v2`" % SEED_MIN_DIGITS)
@@ -2763,8 +2767,11 @@ def part_files():
                     values = "(%s)" % ", ".join("%s %s" % (k, json.dumps(v)) for k, v in c.get("sampler", {}).items())
                     if not any(("`%s` %s" % (n, values)) in flat_plan for n in c.get("models", [])):
                         missing.append("%s %s" % (c.get("models"), values))
+                # (until R3 this asked for "no row labelled `vendor_card` exists"; the main run of 2026-12-09 made such rows)
+                _rflat = " ".join((_read(readme) if os.path.isfile(readme) else "").split())
                 check(not none_said and not missing and "and entries for real models as their cards are read" in flat_docs
-                      and "no row labelled `vendor_card` exists" in flat_docs,
+                      and "have rows of the main run labelled `vendor_card`" in _rflat
+                      and "no row labelled `vendor_card` exists" not in _rflat,
                       "bench/vendor_cards.json holds %d entr%s for real models: the documents may not say that it holds none (%s), and "
                       "RUN_PLAN.md, section 3a, names each with the values of its card (not named so: %s)"
                       % (len(cards), "y" if len(cards) == 1 else "ies", none_said or "they do not", missing or "none"))

@@ -1204,7 +1204,7 @@ JOB_ACTIVE_PROCESSES = 32
 # token (_restricted_token), and the working directory and the temp directory of its sandbox
 # carry the low-integrity label (_new_sandbox, _child_dir). Windows then refuses the program
 # every WRITE to an object of medium integrity or higher - measured for the corpus directory,
-# other projects, the user profile, the Startup folder, the host's temp directory, the account's
+# a folder outside it, the user profile, the Startup folder, the host's temp directory, the account's
 # Run key in the registry and, since 2026-12-07, the directory of its own sandbox that holds its
 # program and the harness - and lets it write where the label says "low": the working and temp
 # directories of its sandbox, those of every other sandbox that exists at that moment (all

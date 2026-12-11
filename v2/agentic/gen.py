@@ -23,9 +23,10 @@ of the tests file.  (In a ROW of this suite meta.instance_set is something else 
 word "live" / "public" / "custom"; the seed entry is meta.seed and meta.tests_seed.)
 The seed file, tests.json and ref/ (which holds the answers) stay unpublished until the season
 is rotated.  Then only the old tests.json and the rows are published: the old seed, which
-rebuilds every reference answer, and ref/ are NOT published until the five narrow task
-families (ag06 among them) are widened to at least 12 sets of rules and the generators take a
-list of the seeds of former seasons.  After both, everything is published, the seed included, so that anyone
+rebuilds every reference answer, and ref/ are NOT published until the generators take a list
+of the seeds of former seasons.  The five narrow task families (ag06 among them) were widened to
+at least 12 sets of rules on 2026-12-09; that list is not built yet.  Once it is, everything is
+published, the seed included, so that anyone
 can rebuild the old live set and compare it with the instance fingerprints in the rows
 (meta.instance).  A new seed file is made by moving the old one out of the benchmark folder
 and running --live (bench/v2/README.md, "Rotating the season", is the procedure).
