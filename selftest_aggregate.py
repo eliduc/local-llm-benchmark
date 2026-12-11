@@ -5660,13 +5660,26 @@ def test_redesign(root, html):
           and html.count(".ans tr.r:hover") == 1 and html.count(".fam:hover") == 1,
           "the answer list's hover colours apply only where there is a mouse (old: a tapped row stayed grey on a phone)")
     check(".mx :is([tabindex=\"0\"],button,a[href]){scroll-margin-block:8px}" in html
+          and "scroll-margin-block:8px}" in re.search(r"\.folds summary\{[^}]*\}", html).group(0)
           and "white-space:nowrap}" in re.search(r"\.tabs button\{[^}]*\}", html).group(0)
           and ".folds{padding:0 8px}" not in html
-          and "@media (min-width:1100px){\n.mx th.ml{min-width:240px;max-width:240px}" in html
-          and "clamp(160px,100vw - 1203px,240px)" in html,
-          "the focus ring of a mark keeps 8px clear of the box's edge; a tab's name stays on one line; the folds keep 16px at the "
-          "sides on a phone, as the rest of the page; from 1100px the name column is wider (the coding matrix: as much as still "
-          "fits a 1366px screen)")
+          and "@media (min-width:1100px){\n.mx th.ml{min-width:240px;max-width:240px}\n}" in html
+          and "@media (min-width:1355px){\n.mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1203px,240px);" in html
+          and html.count("clamp(160px,100vw - 1203px,240px)") == 2,
+          "the focus ring of a mark and of a fold's heading keeps 8px clear of the edge; a tab's name stays on one line; the folds "
+          "keep 16px at the sides on a phone, as the rest of the page; from 1100px the name column is 240px, the coding matrix's "
+          "too where it scrolls sideways anyway, and from 1355px the coding matrix's takes as much as still fits the screen "
+          "(follow-up check of 9c6257d: 160px at 1100-1354px bought nothing but broken names)")
+    # the family mark is one box that moves to a line of its own when it does not fit beside the name (follow-up check of
+    # 9c6257d: held on one line by a nowrap, it ran out of the coding matrix's 160px name column over the GB number)
+    css = "".join(re.findall(r"(?s)<style>(.*?)</style>", html))
+    check(".fb:not(:empty){display:inline-block;" in css and not re.search(r"\.fb(?![\w-])[^{}]*\{[^}]*white-space:nowrap", css),
+          "the family mark next to a name is one inline box that moves whole to its own line, and nothing holds it on one line "
+          "past the name column's edge")
+    # a row of a matrix is shaded under a mouse only (follow-up check of 9c6257d: a row a finger tapped stayed grey)
+    check(html.count(".mx tbody tr:hover") == 2 and "@media (hover:hover) and (pointer:fine){.mx tbody tr:hover>*{background-color:"
+          "var(--mist)}.mx tbody tr:hover>td.ctr.r{background-color:var(--failbg)}}" in html,
+          "the matrices' row hover shading (and the failed cells' red under it) applies only where there is a mouse")
     # a touch must not change the layout before its click (fifth review): the places in the other tables grew the touched row
     check(html.count(".mx tr:hover .xr") == 1 and "@media (hover:hover) and (pointer:fine){.mx tr:hover .xr{display:inline}}" in html
           and "focus-within .xr" not in html,

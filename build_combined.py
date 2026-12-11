@@ -1783,7 +1783,9 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .folds{margin-top:48px;padding:0 16px}
 .folds>h2,.folds>details,.mx summary,.mx .fbody>:not(.twwrap){max-width:1072px;margin-left:auto;margin-right:auto}
 .fh{margin-bottom:8px;font-size:13px;font-weight:500;color:var(--slate)}
-.folds summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px;padding:12px 0 12px 24px;position:relative;border-top:1px solid var(--rule)}
+/* a fold's heading keeps 8px clear of the window's edge when Tab brings it into view, as the marks of the tables do, so
+   that its focus ring is not cut (follow-up check of 9c6257d) */
+.folds summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px;padding:12px 0 12px 24px;position:relative;border-top:1px solid var(--rule);scroll-margin-block:8px}
 .folds summary::-webkit-details-marker{display:none}
 .folds summary::before{content:"\25B8";position:absolute;left:4px;top:12px;font-size:14px;color:var(--slate);transition:transform .12s}
 .folds details[open]>summary::before{transform:rotate(90deg)}
@@ -1845,13 +1847,15 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .mx th.ml{position:sticky;left:var(--posw,64px);z-index:1;min-width:160px;max-width:160px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
 .mx thead th.pos,.mx thead th.ml{z-index:3}
 /* From 1100px the name column has room, and a model's name no longer breaks at its hyphens into two or three lines (live
-   check of 2026-12-11). The overall, text and reasoning tables are narrow: 240px. The coding matrix takes what the window
-   leaves beside its other columns (1,162px, plus 33px of margins and scrollbar and 8px to spare), from 160px to 240px, so
-   that it still fits a 1366px screen; the family mark keeps its words on one line */
+   check of 2026-12-11): 240px. So the coding matrix too, where it scrolls sideways anyway: below 1355px it does not fit the
+   window even with a 160px name column (its other columns take 1,162px, the margins and the scrollbar 33px), and a narrow
+   column bought nothing there but names broken in two (follow-up check of 9c6257d). From 1355px it takes what the window
+   leaves beside its other columns (with 8px to spare), from 160px to 240px, so that it still fits a 1366px screen */
 @media (min-width:1100px){
   .mx th.ml{min-width:240px;max-width:240px}
+}
+@media (min-width:1355px){
   .mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1203px,240px);max-width:clamp(160px,100vw - 1203px,240px)}
-  .fb:not(:empty){white-space:nowrap}
 }
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
 .mx td.sc{text-align:left;min-width:88px;padding:0 8px}
@@ -1874,7 +1878,9 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 /* rows that do not fit the memory, shown on request: grey and the name in italics (colour, not opacity: 4.5:1 holds) */
 .mx tr.dim>*{color:var(--slate)}
 .mx tr.dim th.ml{font-style:italic}
-.mx tbody tr:hover>*{background-color:var(--mist)}
+/* a row under the mouse is shaded, a failed cell keeps its red; with a mouse only, as in the answer list: on a phone the
+   row a finger tapped (to open a cell's tip) stayed grey (follow-up check of 9c6257d) */
+@media (hover:hover) and (pointer:fine){.mx tbody tr:hover>*{background-color:var(--mist)}.mx tbody tr:hover>td.ctr.r{background-color:var(--failbg)}}
 .mx tr.gs:not(:first-child)>*{border-top:1px solid var(--rule)}
 .mx tr.prep td.pos{color:transparent}
 .xr{display:none;margin-left:6px;font-size:12px;font-weight:400;color:var(--slate)}
@@ -1882,7 +1888,10 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
    touches is "hovered" before the click, the line grew the row, the rows below moved, and the click landed a row lower */
 @media (hover:hover) and (pointer:fine){.mx tr:hover .xr{display:inline}}
 .mx th.ml:has(:focus-visible) .xr{display:inline}
-.fb:not(:empty){margin-left:6px;font-size:12px;font-weight:500;color:var(--acc);cursor:help}
+/* the family mark is one box: where it does not fit beside the name it moves to a line of its own as a whole, and only a
+   mark wider than the whole column breaks inside (follow-up check of 9c6257d: a mark held on one line ran out of the 160px
+   name column of the coding matrix, over the GB number and the cells; without the box there was no break before it) */
+.fb:not(:empty){display:inline-block;margin-left:6px;font-size:12px;font-weight:500;color:var(--acc);cursor:help}
 .fb.fw{text-decoration:underline dotted;text-underline-offset:2px}
 .nrb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--slate);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--slate);cursor:help;white-space:nowrap}
 .mx tr.tiemore td{text-align:left;height:40px;padding-left:72px;white-space:normal}
@@ -1900,7 +1909,6 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .mx td.ctr{width:20px;min-width:20px;max-width:20px;padding:0;border:1px solid var(--paper);font-size:13px;line-height:1;position:relative}
 td.ctr.g::before{content:"\2713";content:"\2713" / "решена";color:var(--pass)}
 td.ctr.r{background-color:var(--failbg);color:var(--fail);font-weight:600}
-.mx tbody tr:hover>td.ctr.r{background-color:var(--failbg)}
 td.ctr.r::before{content:"\2717";content:"\2717" / "не решена"}
 td.ctr.tr.tc::before{content:"\2026";content:"\2026" / "не закончила: лимит токенов"}
 td.ctr.tl::before{content:"\2026";content:"\2026" / "остановлена движком по длине"}
