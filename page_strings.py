@@ -156,8 +156,16 @@ STRINGS = {
     "search_tip": ("* и ? — подстановки; без них ищется вхождение. С «regex» — полноценное регулярное выражение.",
                    "* and ? are wildcards; without them the text is matched anywhere in the name. With \"regex\" the query "
                    "is a full regular expression."),
+    # the search counter: the models the tables show; then how many more match the search but no table shows them now,
+    # because they do not fit the memory (found_mem) or are folded into a family (found_fam)
     "found": ("найдено: {n}", "found: {n}"),
+    "found_more": (" (ещё {parts})", " ({parts})"),
+    "found_mem": ("{k} {k_w} фильтром памяти", "{k} more hidden by the memory filter"),
+    "found_fam": ("{k} — в свёрнутых семействах", "{k} more folded into families"),
+    "n_hid": ("скрыта|скрыты|скрыты", "hidden|hidden"),
     "tiemore": ("Ещё {n} с тем же баллом ({place}) — показать", "{n} more with the same score ({place}) — show"),
+    # said politely to a screen reader when a long tie group of a matrix is opened (the focus moves to its first new row)
+    "tieopen": ("Показаны ещё {n} с тем же баллом ({place})", "Showing {n} more with the same score ({place})"),
     "xr_tip": ("Места в других таблицах: {list}", "Places in the other tables: {list}"),
     # the tip of +N: "показана лучшая" only on a row at the place of the family's best row; a weaker row stands in (the best
     # one is hidden by a filter) -> fam_title_w and fam_weaker. {rows} is n_famrow in the plural that {n} asks for
@@ -426,7 +434,8 @@ JS_KEYS = (
     "a_pos", "a_model", "a_score", "a_ci", "rank_c", "rank_t", "rank_r", "s_c", "s_t", "s_r", "tied", "a_caption",
     "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
     "read_i", "read_c", "read_t", "read_r", "allfit",
-    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_title_w", "n_famrow", "fam_weaker",
+    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "found_more", "found_mem", "found_fam", "n_hid",
+    "tiemore", "tieopen", "xr_tip", "fam_title", "fam_title_w", "n_famrow", "fam_weaker",
     "fam_mark", "fam_own", "fam_weaker0", "lab_task", "lab_answer", "lab_check", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
 )
 

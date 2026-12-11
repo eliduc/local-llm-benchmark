@@ -362,11 +362,24 @@ def kinds_of(cell):
         return []
     return [k for k in (cell.get("sk") or "").split("+") if k in KIND_RU]
 
+# the kind of stop when every unfinished task of a row stopped the same way: after "все N —" / "обе —", and for one task
+KIND_ALL = {"cap": "на лимите токенов", "length": "остановлены движком по длине", "aborted": "прерваны движком"}
+KIND_ONE = {"cap": "на лимите токенов", "length": "остановлена движком по длине", "aborted": "прервана движком"}
+
 def unfin_title(r):
-    """Tooltip of the *N marker: how many lost tasks did not finish, split by kind."""
-    parts = ["%s: %d" % (KIND_SHORT[k], n) for k, n in r["unfin_kinds"].items()]
-    return ("не закончилось само задач: %d (%s). Это не то же самое, что неверный ответ: "
-            "модель не остановилась сама" % (r["unfin"], "; ".join(parts)))
+    """Tooltip of the *N marker: how many lost tasks did not finish, split by kind. The number leads and its words agree
+    with it (ru_n): "5 задач не закончились сами (все 5 — на лимите токенов)"; several kinds are listed with their counts.
+    (Until the live check of 2026-12-11 it read "не закончилось само задач: 5 (на лимите токенов: 5). Это не то же самое,
+    что ..."; "не то же, что" - the words of the method block - keeps the page within its size: a row with a *N mark
+    carries this tip, a few hundred of them.)"""
+    n, kinds = r["unfin"], r["unfin_kinds"]
+    head = ru_n(n, "задача не закончилась сама", "задачи не закончились сами", "задач не закончились сами")
+    if len(kinds) == 1 and list(kinds.values())[0] == n:
+        k = list(kinds)[0]
+        why = KIND_ONE[k] if n == 1 else ("обе — " if n == 2 else "все %d — " % n) + KIND_ALL[k]
+    else:
+        why = "; ".join("%s: %d" % (KIND_SHORT[k], c) for k, c in kinds.items())
+    return "%s (%s). Это не то же, что неверный ответ: модель не остановилась сама" % (head, why)
 
 def dev_tag(by_dev):
     """Speed conditions for one table row. by_dev = {placement: mean tok/s}, placement as recorded
@@ -717,6 +730,20 @@ if _bad:
 
 def attr(s):
     return esc(s).replace('"', "&quot;")
+
+# A number with thousands ("40 960", "20 000") broke across lines at the space between its digit groups (live check of
+# 2026-12-11). In the text the page shows, that space is a no-break space: nb_num_html() is run over the page once it is
+# put together and over the Russian texts of the language switch. Only text between tags: no attribute (a tooltip keeps
+# its exact Russian, by which the language switch finds its English twin), no script, no style sheet. A digit group glued
+# to a letter or a point ("Qwen3 235B", "0.5 100") is not a number with thousands and is left as it is.
+NB_NUM = re.compile(r"(?<![\w.,\u00a0])\d{1,3}(?: \d{3})+(?!\w)")
+
+def nb_num(text):
+    return NB_NUM.sub(lambda m: m.group(0).replace(" ", "\u00a0"), text)
+
+def nb_num_html(h):
+    """nb_num() on the text of an HTML page or fragment, never inside a tag, a script or a style sheet."""
+    return re.sub(r"(?s)(<script\b.*?</script>|<style>.*?</style>|<[^>]*>)|([^<]+)", lambda m: m.group(1) or nb_num(m.group(2)), h)
 
 # ---- JavaScript's number formatting, so that the answer printed by the builder is byte for byte
 #      the answer the page script prints (selftest_aggregate.py compares the two)
@@ -1084,7 +1111,7 @@ def tip2(ru, en):
 # ---- the twins go into the page packed (TIP_EN itself, keyed by the whole Russian text, was 45 KB):
 #   tipx  {h(title): English}                       a title whose twin cannot be a template
 #   tips  {h(title, numbers as '#'): English with {0}, {1} ...}  one entry for all titles that differ only in their
-#         numbers; {i} is the i-th number of the Russian title ("не закончилось само задач: 13 (...: 12)")
+#         numbers; {i} is the i-th number of the Russian title ("13 задач не закончились сами (...: 12; ...: 1)")
 #   none  the tooltip of a task's column head: the page script makes it from the test id and the English summary
 #         (i18n tests), after the English annulment line (i18n annc) when the column is struck through
 # h() is 32-bit FNV-1a over the UTF-16 code units, base 36 - uiH() of the page script. tip_twin() is the page
@@ -1314,7 +1341,8 @@ def html_matrix(letter, lst, base, wtf=()):
             w = r.get("wtf")
             wtds = "".join(html_cell(r["cells"].get(c), letter, c in ann) for c in wtf) + '<td class="wsc">%s</td>' % (wtf_txt(w) or "&middot;")
         et = r["etok"]
-        etd = ('<td class="etk">%s</td>' % ("{:,}".format(et).replace(",", " ") if et else "&middot;"))
+        # the thousands of tokens per task are set off by a no-break space (the page script swaps it for a comma in English)
+        etd = ('<td class="etk">%s</td>' % ("{:,}".format(et).replace(",", "\u00a0") if et else "&middot;"))
         dtag, dtip = dev_tag(r["by_dev"])
         spd = '<td class="etk">%s%s</td>' % (round(r["avg"]) if r["avg"] else "&middot;",
                                              ('<span class="dv" title="%s">%s</span>' % (attr(tip2(dtip, dev_tip_en(r["by_dev"]))), dtag)) if dtag else "")
@@ -1629,6 +1657,10 @@ html{-webkit-text-size-adjust:100%}
    both sides, more than the widest of these elements: what the browser leaves where it is shows in full. --stw is the
    width of the two sticky columns, measured by the page script (uiThh) */
 .mx .tw{scroll-padding-left:calc(var(--stw,224px) + 32px);scroll-padding-right:32px}
+/* ... and above and below, what is focused in a table keeps 8px clear of the box's edge and of the window's, so that its
+   focus ring (2px, 2px off the element) is not cut (live check of 2026-12-11: Tab scrolled just far enough for the element
+   itself). The rule above, more specific, keeps the room for the sticky head at the top of a table's body */
+.mx :is([tabindex="0"],button,a[href]){scroll-margin-block:8px}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-underline-offset:2px}
 button{font:inherit;color:inherit;touch-action:manipulation}
@@ -1645,7 +1677,8 @@ header.top{background:var(--paper);border-bottom:1px solid var(--frost)}
 .hbar{max-width:1120px;margin:0 auto;padding:0 24px;min-height:56px;display:flex;align-items:center;gap:8px 24px}
 h1{margin:0;font-size:20px;font-weight:650;line-height:1.2}
 .tabs{display:flex;gap:4px}
-.tabs button{border:0;background:none;min-height:44px;padding:0 10px;font-size:14px;color:var(--slate);cursor:pointer}
+/* a tab's name stays on one line ("Описание тестов" broke in two at 600-960px) */
+.tabs button{border:0;background:none;min-height:44px;padding:0 10px;font-size:14px;color:var(--slate);cursor:pointer;white-space:nowrap}
 .tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--acc)}
 .tabs button:hover{color:var(--ink)}
 .tools{margin-left:auto;display:flex;align-items:center;gap:8px}
@@ -1695,7 +1728,8 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .ans thead th{height:32px;font-size:13px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost)}
 .ans tbody{border-top:1px solid var(--frost)}
 .ans thead+tbody{border-top:0}
-.ans tr.r:hover>*{background:var(--mist)}
+/* hover only where there is a mouse: on a touch screen a tapped row (or its family button) stayed grey */
+@media (hover:hover) and (pointer:fine){.ans tr.r:hover>*{background:var(--mist)}.fam:hover{background:var(--mist)}}
 .ans .c-pos{width:64px;white-space:nowrap;line-height:1.15}
 .ans .pl{font-weight:600}
 .ans .tl{display:block;font-size:12px;color:var(--slate)}
@@ -1703,7 +1737,6 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .ans th.c-name{font-weight:600}
 .ans .nm{font-size:15px}
 .fam{border:0;background:none;padding:4px 6px;margin-left:6px;font-size:13px;font-weight:500;color:var(--acc);cursor:pointer;border-radius:4px;min-height:32px}
-.fam:hover{background:var(--mist)}
 .ans .c-gb,.ans .c-i,.ans .c-s{text-align:right;white-space:nowrap}
 .ans .c-gb{width:56px;color:var(--slate)}
 .ans .c-i{width:64px}
@@ -1811,6 +1844,15 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
    script (uiThh), so that a wide place ("184–186") is never cut by the name column when the table is scrolled sideways */
 .mx th.ml{position:sticky;left:var(--posw,64px);z-index:1;min-width:160px;max-width:160px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
 .mx thead th.pos,.mx thead th.ml{z-index:3}
+/* From 1100px the name column has room, and a model's name no longer breaks at its hyphens into two or three lines (live
+   check of 2026-12-11). The overall, text and reasoning tables are narrow: 240px. The coding matrix takes what the window
+   leaves beside its other columns (1,162px, plus 33px of margins and scrollbar and 8px to spare), from 160px to 240px, so
+   that it still fits a 1366px screen; the family mark keeps its words on one line */
+@media (min-width:1100px){
+  .mx th.ml{min-width:240px;max-width:240px}
+  .mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1203px,240px);max-width:clamp(160px,100vw - 1203px,240px)}
+  .fb:not(:empty){white-space:nowrap}
+}
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
 .mx td.sc{text-align:left;min-width:88px;padding:0 8px}
 .scn{font-weight:600}
@@ -2018,7 +2060,6 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .ranksw{display:flex;width:100%}
   .ranksw button{flex:1;padding:0 2px;font-size:13px;white-space:nowrap}
   #lead{font-size:16px}
-  .folds{padding:0 8px}
   .control{flex-direction:column;align-items:stretch}
   #q{width:100%;font-size:16px}
   .keycols{grid-template-columns:1fr}
@@ -2072,6 +2113,7 @@ __BANNER__
 </div>
 <div class="folds" id="folds">
 <h2 class="fh" data-i18n="folds_h">@@folds_h@@</h2>
+<span class="sr" id="mxlive" aria-live="polite"></span>
 <section class="control" id="mxbar" aria-label="@@mxbar_aria@@" data-i18n-label="mxbar_aria">
 <div class="cg"><button type="button" id="mxall" class="sbtn" aria-pressed="false" data-i18n="mxall">@@mxall@@</button><button type="button" class="lnk" id="mxgo" data-i18n="mxgo">@@mxgo@@</button></div>
 <div class="cg"><label class="famsw" title="__FAMTIP__"><input type="checkbox" id="fam" checked/> <span data-i18n="fam_sw">@@fam_sw@@</span></label><button type="button" class="info" data-tip-from="famsw" aria-label="@@info_aria@@" data-i18n-label="info_aria">?</button><button type="button" class="fambtn" id="famall" aria-controls="fam">__FAMBTN__</button><span class="famline" id="famnote"></span></div>
@@ -2154,8 +2196,9 @@ document.querySelector('.tabs').addEventListener('keydown',e=>{
 // ---- the reader's choices: the address first, then what this browser remembers, then the defaults
 let uiLang=(function(){ const l=uiParam('lang')||uiGet('bench-lang'); return (l==='en'||l==='ru')?l:'ru'; })();
 let uiMode=(function(){ const r=uiParam('rank'); return (r==='c'||r==='t'||r==='r')?r:'I'; })();
+// an integer is clamped to 6..48, a negative one too (?gb=-3 is 6: live check of 2026-12-11); anything else is ignored
 const uiGbStart=(function(){ let g=uiParam('gb'); if(g===null||g==='') g=uiGet('bench-gb');
-  if(g===null||g===undefined||!/^\d+$/.test(String(g).trim())) return null; return Math.max(6,Math.min(48,parseInt(g,10))); })();
+  if(g===null||g===undefined||!/^-?\d+$/.test(String(g).trim())) return null; return Math.max(6,Math.min(48,parseInt(g,10))); })();
 const uiI18n=(function(){ try{ const o=JSON.parse(document.getElementById('i18n').textContent); return (o&&typeof o==='object')?o:{}; }catch(e){ return {}; } })();
 function uiT(k){ const d=(uiLang==='en'?uiI18n.ui:uiI18n.ru)||{}; return (k in d)?d[k]:tr(uiLang,k); }
 const sl=document.getElementById('gb'),ou=document.getElementById('gbo'),cn=document.getElementById('gcnt');
@@ -2199,7 +2242,8 @@ function uiMark(e){ if(!e||!e.setAttribute) return;
 function render(){
   const b=+sl.value; ou.textContent=b+'\u00a0'+tr(uiLang,'gb');
   const re=buildMatcher(), collapse=famEl.checked;
-  const seen=new Set(),fit=new Set(),shown=new Set();
+  // match: the models the search matches; onM: those of them a table shows now (the search counter counts these)
+  const seen=new Set(),fit=new Set(),match=new Set(),onM=new Set();
   // Families collapsed: the places in the matrices (the № column and the cross-table places) count
   // every family once, as the integral table does - see collapsedPos(). The text the server built
   // (places among all rows) is kept in data-p0 / data-x0 and put back when the switch is turned off.
@@ -2217,7 +2261,7 @@ function render(){
                pos:row.dataset.p0,base:row.dataset.b==='1',sc:sn?sn.textContent:'',weaker:false};
       row.cells[0].textContent=(CP&&CP[suite]&&CP[suite][m])?fmtPos(CP[suite][m]):row.dataset.p0;
       if(xr) xr.textContent=CP?['c','t','r'].filter(l=>l!==suite&&CP[l][m]).map(l=>l+':'+fmtPos(CP[l][m])).join(', '):row.dataset.x0;
-      seen.add(m); if(s.okV) fit.add(m); if(s.okQ) shown.add(m);
+      seen.add(m); if(s.okV) fit.add(m); if(s.okQ) match.add(m);
       return s;
     });
     // family collapse: which row stays is decided by famReps() (pure, tested under node); with the rows that do not fit
@@ -2252,14 +2296,17 @@ function render(){
     // place once; a weaker representative inside it prints its own place. A group of more than 12 visible rows
     // (search empty only) keeps its first 5 and a line that opens the rest.
     const on=st.filter(s=>!s.tr.classList.contains('hid')&&!s.tr.classList.contains('hv'));
+    // a row that is not hidden matches the search (a search miss is 'hid'); while a search is typed no tie group folds
+    on.forEach(s=>onM.add(s.tr.dataset.m));
     mxRuns(on.map(s=>({p:s.tr.cells[0].textContent,s:s.sc,w:s.weaker}))).forEach(g=>{
       const n=g.j-g.i+1,key=suite+'|'+g.p,fold=!re&&g.p!=='—'&&n>12&&!uiTieOpen.has(key);
       let said=false;
       for(let x=g.i;x<=g.j;x++){ const c=on[x].tr.classList,q=on[x].tr.cells[0].textContent;
         c.toggle('tie-x',fold&&x-g.i>=5); c.toggle('gs',x===g.i); c.toggle('prep',x>g.i&&q===g.p&&said);
         if(q===g.p&&!c.contains('tie-x')) said=true; }
+      // the fold line carries how many rows it opens and their place: the words said when it is opened (uiTieFocus)
       if(fold&&on[g.i+4].tr.insertAdjacentHTML)
-        on[g.i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:g.p}))+'</button></td></tr>');
+        on[g.i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'" data-n="'+(n-5)+'" data-p="'+escH(g.p)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:g.p}))+'</button></td></tr>');
     });
     // Below 900px the column heads cannot stick (the table scrolls sideways in its own box while the page scrolls
     // down): the head row is repeated, as a copy that screen readers and the Tab key skip, before the first group
@@ -2284,13 +2331,20 @@ function render(){
   if(famAll) famAll.textContent=famButton(collapse,Object.keys(MD).length,FAMHID,uiLang);
   cn.textContent=fitLine(fit.size,seen.size,uiLang);
   sl.setAttribute('aria-valuetext',b+'\u00a0'+tr(uiLang,'gb')+' — '+fitLine(fit.size,seen.size,uiLang));
-  scEl.textContent = re ? fmt(tr(uiLang,'found'),{n:shown.size}) : '';
   const ms=document.getElementById('mxstat'); if(ms) ms.textContent=fmt(tr(uiLang,uiMxAll?'mxstat_all':'mxstat'),{gb:b,fit:fit.size,total:seen.size,fam:collapse?tr(uiLang,'mxstat_fam'):''});
   const ma=document.getElementById('mxall'); if(ma) ma.setAttribute('aria-pressed',uiMxAll?'true':'false');
   const af=document.getElementById('allfit'); if(af) af.textContent=fmt(tr(uiLang,'allfit'),{fit:fit.size,fit_w:plural(uiLang,'n_model',fit.size),gb:b});
   document.querySelectorAll('.presets button').forEach(x=>x.setAttribute('aria-pressed',(+x.dataset.gb===b)?'true':'false'));
   document.querySelectorAll('.ranksw button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.mode===uiMode?'true':'false'));
-  buildIntegral(b,re);
+  const iOn=buildIntegral(b,re);
+  // The search counter counts the models the tables show: a matching row visible in a matrix, or in the overall table
+  // under its own name (a collapsed family's row shown there for a matching member is not that member). The models the
+  // search matches but no table shows are said apart: those that do not fit the memory, and those folded into a family.
+  // (Live check of 2026-12-11: the counter counted every match - «найдено: 52» over tables of 2 rows.)
+  if(re){ (iOn||[]).forEach(k=>onM.add(k));
+    let mem=0,fam=0; match.forEach(m=>{ if(onM.has(m)) return; if(!fit.has(m)&&!uiMxAll) mem++; else fam++; });
+    scEl.textContent=foundLine(onM.size,mem,fam,uiLang); }
+  else scEl.textContent='';
   renderAnswer(b);
   uiFades();
   uiThh();
@@ -2458,6 +2512,15 @@ function plural(l,k,n){ const f=tr(l,k).split('|'); return l==='en'?enN(n,f[0],f
 function fmtn(x){ return Number.isInteger(x)?String(x):x.toFixed(2).replace(/0+$/,'').replace(/\.$/,''); }
 function escH(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fitLine(fit,total,lang){ const l=lang||'ru'; return fmt(tr(l,'fit_line'),{fit:fit,total:total,total_w:plural(l,'n_model_gen',total),fit_w:plural(l,'n_fits',fit)}); }
+// The search counter. PURE (no DOM).
+//   n    models the tables show that match the search
+//   mem  models that match but no table shows, because they do not fit the memory (and "show those that do not fit" is off)
+//   fam  models that match but no table shows, because they are folded into a family
+// "найдено: 2 (ещё 50 скрыты фильтром памяти)" / "found: 2 (50 more hidden by the memory filter)"
+function foundLine(n,mem,fam,lang){ const l=lang||'ru',parts=[];
+  if(mem) parts.push(fmt(tr(l,'found_mem'),{k:mem,k_w:plural(l,'n_hid',mem)}));
+  if(fam) parts.push(fmt(tr(l,'found_fam'),{k:fam}));
+  return fmt(tr(l,'found'),{n:n})+(parts.length?fmt(tr(l,'found_more'),{parts:parts.join(', ')}):''); }
 // The answer: the tie groups whose first place is 10 or better among the models that fit `gb`,
 // ranked by the overall score at equal weights (mode 'I') or by one suite ('c', 't', 'r').
 // Families are always collapsed here; mem = the family's other rows that fit and are ranked, in the
@@ -2542,8 +2605,9 @@ function nrLine(A,MD,lang,nrEn){
   }).join('<br>');
 }
 const WC=document.getElementById('wc'),WT=document.getElementById('wt'),WR=document.getElementById('wr');
+// -> the keys of the rows it shows whose own name the search matches (for the search counter; [] without a search)
 function buildIntegral(b,re){
-  const body=document.getElementById('ibody'); if(!body) return;
+  const body=document.getElementById('ibody'); if(!body) return [];
   // eligible = fits the VRAM budget. Positions are counted among the eligible rows ("the best models
   // for this much GPU memory"). The name search does NOT take part: it only hides rows, so the place
   // shown next to a found model is the place it holds, exactly as in the three matrices.
@@ -2594,6 +2658,7 @@ function buildIntegral(b,re){
   // ranked + without a place + folded into families = every model that fits (the number on the button above)
   const nr=res.rows.filter(r=>r.ranked).length, nu=res.rows.length-nr, nf=res.rows.reduce((a,r)=>a+(r.hidden||0),0);
   document.getElementById('icount').textContent=fmt(T('i_ranked'),{n:nr})+(nu?fmt(T('i_unranked'),{n:nu}):'')+(nf?fmt(T('i_fam'),{n:nf}):'')+(re?fmt(T('i_shown'),{n:shown.length}):'');
+  return re?shown.filter(r=>re.test(r.label)).map(r=>r.k):[];
 }
 [WC,WT,WR].forEach(w=>w.addEventListener('input',()=>{ buildIntegral(+sl.value,buildMatcher()); }));
 qEl.addEventListener('input',render);
@@ -2669,7 +2734,8 @@ function uiTipHide(){ if(uiTip) uiTip.hidden=true; if(uiTipFor){ uiTipFor.remove
 function uiTipShow(el,text){
   if(!uiTip||!text) return;
   if(uiTipFor===el){ uiTipHide(); return; }
-  uiTipHide(); uiTip.textContent=text; uiTip.hidden=false;
+  // a number's thousands stay on one line in the tip ("20 375" from a title: a no-break space)
+  uiTipHide(); uiTip.textContent=String(text).replace(/(\d) (?=\d{3}(?!\d))/g,'$1\u00a0'); uiTip.hidden=false;
   const r=el.getBoundingClientRect(),w=Math.min(320,innerWidth-16);
   uiTip.style.maxWidth=w+'px';
   const tw=uiTip.offsetWidth,th=uiTip.offsetHeight;
@@ -2691,6 +2757,18 @@ function uiCellTip(c){ const parts=[],xr=c.matches('th.ml')?c.querySelector('.xr
   c.querySelectorAll('[role=button][title]').forEach(m=>{ const k=m.textContent,s=m.getAttribute('title');
     if(k&&s) parts.push(s.indexOf(k)===0?s:(k+' — '+s)); });
   return parts.join('\n'); }
+// A long tie group of a matrix opens by its fold line, which render() then removes: the focus would drop to the page
+// (live check of 2026-12-11). It goes to the first row the group revealed - its name cell, focusable for that moment
+// only - and a polite live region says what was opened, so the keyboard and a screen reader keep their place.
+//   prev  the row above the fold line (the group's fifth row), taken before render()
+function uiTieFocus(prev,n,p){
+  let r=prev?prev.nextElementSibling:null;
+  while(r&&(!r.dataset||r.dataset.v===undefined||r.classList.contains('hid')||r.classList.contains('hv')||r.classList.contains('tie-x'))) r=r.nextElementSibling;
+  const c=r&&r.cells?r.cells[1]:null;
+  if(c&&c.focus){ c.setAttribute('tabindex','-1'); c.addEventListener('blur',()=>c.removeAttribute('tabindex'),{once:true}); c.focus({preventScroll:true}); }
+  const lv=document.getElementById('mxlive');
+  if(lv&&n){ lv.textContent=''; setTimeout(()=>{ lv.textContent=fmt(tr(uiLang,'tieopen'),{n:n,place:p||''}); },60); }
+}
 const uiRes=document.getElementById('tab-results');
 uiRes.addEventListener('pointerdown',e=>{ uiPtr=e.pointerType||'mouse'; },{passive:true});
 uiRes.addEventListener('click',e=>{
@@ -2705,7 +2783,8 @@ uiRes.addEventListener('click',e=>{
     if(m&&m.classList.contains('mem')){ m.hidden=!m.hidden; x.setAttribute('aria-expanded',m.hidden?'false':'true'); } return; }
   if((x=t.closest('[data-more]'))){ const tb=x.closest('tbody'); if(!tb) return; const o=tb.classList.toggle('open');
     x.setAttribute('aria-expanded',o?'true':'false'); x.textContent=o?tr(uiLang,'less'):fmt(tr(uiLang,'more'),{n:x.dataset.n}); return; }
-  if((x=t.closest('[data-tie]'))){ uiTieOpen.add(x.dataset.tie); render(); return; }
+  if((x=t.closest('[data-tie]'))){ const fr=x.closest('tr'),prev=fr?fr.previousElementSibling:null,n=x.dataset.n,p=x.dataset.p;
+    uiTieOpen.add(x.dataset.tie); render(); uiTieFocus(prev,n,p); return; }
   if((x=t.closest('#mxall'))){ uiMxAll=!uiMxAll; render(); return; }
   if((x=t.closest('#mxgo'))){ const h=document.getElementById('pick-h'); if(h&&h.scrollIntoView) h.scrollIntoView({behavior:RM.matches?'auto':'smooth',block:'start'}); sl.focus({preventScroll:true}); return; }
   if((x=t.closest('#allfit'))){ uiOpenAndGo(uiFold('i')); return; }
@@ -2761,10 +2840,10 @@ function uiTips(l){
   });
   document.querySelectorAll('.mx span.nrb').forEach(e=>{ e.textContent=uiT('nr_badge'); });
   document.querySelectorAll('.mx span.dv').forEach(e=>{ if(!e.dataset.ru) e.dataset.ru=e.textContent; e.textContent=uiDvTag(e.dataset.ru); });
-  // tokens per task: the page prints "1 340"; in English the thousands take a comma
+  // tokens per task: the page prints "1 340" (a no-break space); in English the thousands take a comma
   document.querySelectorAll('.mx td.etk').forEach(e=>{ if(e.children.length) return; let t=uiNumRu.get(e);
-    if(t===undefined){ t=e.textContent; if(!/\d \d/.test(t)) return; uiNumRu.set(e,t); }
-    e.textContent=l==='en'?t.replace(/(\d) (?=\d{3}(?!\d))/g,'$1,'):t; });
+    if(t===undefined){ t=e.textContent; if(!/\d[ \u00a0]\d/.test(t)) return; uiNumRu.set(e,t); }
+    e.textContent=l==='en'?t.replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g,'$1,'):t; });
 }
 function applyLang(l,save){
   uiLang=l; root.setAttribute('lang',l); uiTipHide();
@@ -2877,7 +2956,8 @@ _miss = sorted(k for k in _keys if k not in FILLED)
 if _miss:
     die("page template: the language switch names key(s) page_strings.py does not hold: %s" % ", ".join(_miss))
 TIPS, TIPX = tip_pack(TIP_EN)
-I18N = {"ui": {k: FILLED[k][1] for k in sorted(_keys)}, "ru": {k: FILLED[k][0] for k in sorted(_keys)},
+# the texts the switch puts in place keep their thousands on one line, as the page's own text does (nb_num_html)
+I18N = {"ui": {k: nb_num_html(FILLED[k][1]) for k in sorted(_keys)}, "ru": {k: nb_num_html(FILLED[k][0]) for k in sorted(_keys)},
         "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN, "tips": TIPS, "tipx": TIPX}
 I18N["ui"]["fam_tip"] = FILLED["fam_tip"][1]
 # Every Russian tooltip of the page needs an English twin: in TIP_EN, or a data-i18n-title key on its element.
@@ -2923,6 +3003,8 @@ if "`" in re.sub(r"(?m)^\s*//.*$", "", _html[_js_at:_js_end]):
     die("page template: the page script holds a template literal - its comment lines cannot be left out safely")
 _html = _html[:_js_at] + "\n".join(ln.lstrip() for ln in _html[_js_at:_js_end].split("\n") if not ln.lstrip().startswith("//")) + _html[_js_end:]
 _html = _html.replace(_slot, _slot.replace("__I18N__", json.dumps(I18N, ensure_ascii=False).replace("</", "<\\/")))
+# the thousands of a number in the text the page shows: a no-break space (nb_num_html; scripts and attributes untouched)
+_html = nb_num_html(_html)
 # a line longer than this outside the three data blocks makes the page hard to read and to diff
 _long = [i + 1 for i, ln in enumerate(_html.split("\n")) if len(ln) > 20000 and not ln.lstrip().startswith("<script id=")]
 if _long:

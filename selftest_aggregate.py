@@ -3847,11 +3847,24 @@ def test_page(root, data, code, out, meta):
     p = run([bc, "--data-dir", data, "--code-dir", code, "--out-dir", out_c, "--cells", os.path.join(out, MT.CELLS_NAME), "--no-pdf"])
     json.dump(meta, open(os.path.join(data, "models_meta.json"), "w", encoding="utf-8"))
     hc = open(os.path.join(out_c, "benchmark_combined.html"), encoding="utf-8").read() if p.returncode == 0 else ""
-    check("Исключение — <b>Eta</b>: температура 0.6 и бюджет 40 960 токенов. Разница" in hc
+    # (the thousands of a number in the page's text are set off by a no-break space - read here as a space)
+    check("Исключение — <b>Eta</b>: температура 0.6 и бюджет 40 960 токенов. Разница" in hc.replace("\u00a0", " ")
           and "not-on-the-page" not in hc and "<b>zeta</b>" not in hc and hc
           and {k: {f: v for f, v in m.items() if f != "vs"} for k, m in mdata_of(hc).items()} == MD,
           "a row registered in models_meta.json -> run_conditions is named as the exception to that sentence, with what differed; "
           "nothing else on the page changes (old: 'every cell at temperature 0.2', also for the June run made at 0.6)")
+    # A number with thousands does not break across lines (live check of 2026-12-11: «40 / 960» in the method, «20 / 000» in
+    # the key): in the text of the page the space between its digit groups is a no-break space; titles keep theirs
+    hc_text = re.sub(r"(?s)<script\b.*?</script>|<style>.*?</style>|<[^>]*>", "\n", hc)
+    hc_i18n = json.loads(re.search(r'<script id="i18n" type="application/json">(.*?)</script>', hc, re.S).group(1).replace("<\\/", "</")) if hc else {}
+    plain_k = re.findall(r"(?<![\w.,\u00a0])\d{1,3}(?: \d{3})+(?!\w)", hc_text + "\n" + "\n".join(
+        re.sub(r"<[^>]*>", "\n", v) for d in ("ru", "ui") for v in hc_i18n.get(d, {}).values()))
+    check(hc and "бюджет 40\u00a0960 токенов" in hc and not plain_k
+          and "e.textContent=l==='en'?t.replace(/(\\d)[ \\u00a0](?=\\d{3}(?!\\d))/g,'$1,'):t;" in hc,
+          "a number with thousands keeps them on one line: in the text of the page (the method, the tokens per task) and in the "
+          "texts of the language switch the space between its digit groups is a no-break space, which the English page turns "
+          "into a comma in the tokens per task (%s)"
+          % (("left with a plain space: " + ", ".join(plain_k[:4])) if plain_k else "none left with a plain space"))
     hcm = mdata_of(hc) if hc else {}
     check(sorted(k for k, m in hcm.items() if m.get("vs")) == ["alpha"] and not any(m.get("vs") for m in MD.values())
           and re.search(r'<tr data-v="[^"]*" data-m="alpha"[^>]*><td class="pos">[^<]*</td><th[^>]*>.*?</th><td class="num est">', hc) is not None,
@@ -3889,8 +3902,10 @@ def test_page(root, data, code, out, meta):
           "an ABORTED generation (text, no token statistics) is marked 'aborted by the engine' - the words 'token limit' do not appear in its row")
     check(re.search(r'class="ctr r tr tl" title="[^"]*остановлена движком по длине', lrow) is not None and "лимит" not in lrow,
           "a generation the engine stopped for LENGTH is marked so, not as the token limit")
-    check(re.search(r'<span class="unf" title="[^"]*\(на лимите токенов: 1\)[^"]*">\*1</span>', brow) is not None
-          and re.search(r'<span class="unf" title="[^"]*\(прервано движком: 1\)[^"]*">\*1</span>', arow) is not None,
+    # (since the live check of 2026-12-11 the tip leads with its number: «1 задача не закончилась сама (на лимите токенов)»;
+    # several kinds are listed with their counts - unfin_title() is checked for every form in section R)
+    check(re.search(r'<span class="unf" title="1 задача не закончилась сама \(на лимите токенов\)[^"]*">\*1</span>', brow) is not None
+          and re.search(r'<span class="unf" title="1 задача не закончилась сама \(прервана движком\)[^"]*">\*1</span>', arow) is not None,
           "the *N after a score counts all unfinished tasks and its tooltip splits them by kind")
     check('<i class="f tl">' in html and '<i class="f ta">' in html and "td.ctr.tl" in html and "td.ctr.ta" in html,
           "the legend explains the dashed (length) and dotted (aborted) bars, and the page styles them differently from the solid one")
@@ -4512,6 +4527,15 @@ els.q.value='zeta';render();
 const one=els.ibody.innerHTML, c1=els.icount.textContent;
 els.q.value='no-such-model';render();
 const none=els.ibody.innerHTML;
+// the search counter (live check of 2026-12-11): what the tables show, then what else matches and why no table shows it
+const vis=()=>{ const o=new Set(); TABLES.forEach(t=>t.rows.forEach(r=>{ if(!r._cl.has('hid')&&!r._cl.has('hv')) o.add(r.dataset.m); })); return Array.from(o); };
+const scs=[];
+[['fam',false,'48'],['fam',true,'48'],['fam',true,'12'],['fam',false,'20'],['a',false,'12'],['a',true,'12'],['a',true,'48'],['a',false,'48']].forEach(c=>{
+  els.q.value=c[0]; els.fam.checked=c[1]; els.gb.value=c[2]; render();
+  scs.push({q:c[0],fam:c[1],gb:+c[2],text:els.scount.textContent,vis:vis(),integ:els.ibody.innerHTML}); });
+uiLang='en'; els.q.value='fam'; els.fam.checked=true; els.gb.value='48'; render(); const scEn=els.scount.textContent; uiLang='ru';
+els.q.value=''; render(); const scNone=els.scount.textContent;
+els.fam.checked=false; els.gb.value='48';
 // the visible button: one click shows every row, the next collapses again (its handler is what the page registered)
 els.q.value='';els.fam.checked=true;render();
 const hidden=()=>snap().c.filter(r=>r[3]).length;
@@ -4519,7 +4543,8 @@ const clicks=[[els.fam.checked,els.famall.textContent,hidden()]];
 [0,1].forEach(()=>{ els.famall._h.click(); clicks.push([els.fam.checked,els.famall.textContent,hidden()]); });
 console.log(JSON.stringify({all:all,one:one,none:none,c0:c0,c1:c1,m0:m0,m1:m1,m2:m2,note0:note0,note1:note1,note2:note2,integ1:integ1,
   cod48:cod48,cod12:cod12,noteBack:noteBack,noteOff12:noteOff12,
-  famDef:famDef,mDef:mDef,noteDef:noteDef,btnDef:btnDef,btn0:btn0,integDef:integDef,cDef:cDef,clicks:clicks}));
+  famDef:famDef,mDef:mDef,noteDef:noteDef,btnDef:btnDef,btn0:btn0,integDef:integDef,cDef:cDef,clicks:clicks,
+  scs:scs,scEn:scEn,scNone:scNone}));
 """
     sf = os.path.join(root, "page_stub.js")
     open(sf, "w", encoding="utf-8").write(stub + script + tail)
@@ -4543,6 +4568,37 @@ console.log(JSON.stringify({all:all,one:one,none:none,c0:c0,c1:c1,m0:m0,m1:m1,m2
           "searching for 'zeta' leaves its row only, with the SAME place (%s) - the old page renumbered it to 1" % full.get("zeta"))
     check(pg["c1"].startswith(pg["c0"]) and "показано 1" in pg["c1"] and "Ничего не найдено" in pg["none"],
           "the counter keeps the size of the table and adds how many rows the search shows; no match gives the 'nothing found' line")
+    # The search counter of the toolbar (live check of 2026-12-11: «найдено: 52» counted every match while the tables showed
+    # 2 rows). The family 'Fam' is fam-base (20 GB) and fam-deriv (21 GB), and fam-base is its best row in every table.
+    scs = pg.get("scs") or []
+    by = {(s["q"], s["fam"], s["gb"]): s["text"] for s in scs}
+    check(by.get(("fam", False, 48)) == "найдено: 2" and by.get(("fam", True, 48)) == "найдено: 1 (ещё 1 — в свёрнутых семействах)"
+          and by.get(("fam", True, 12)) == "найдено: 0 (ещё 2 скрыты фильтром памяти)"
+          and by.get(("fam", False, 20)) == "найдено: 1 (ещё 1 скрыта фильтром памяти)"
+          and pg.get("scEn") == "found: 1 (1 more folded into families)" and pg.get("scNone") == "",
+          "the search counter counts the models the tables show, and says apart how many more match but are hidden by the memory "
+          "filter or folded into a family; in English too; empty without a search (old: every match, «найдено: 2» over one row): %s"
+          % ([by.get(k) for k in (("fam", False, 48), ("fam", True, 48), ("fam", True, 12), ("fam", False, 20))] + [pg.get("scEn")],))
+    pmd = mdata_of(html)
+    sc_bad = []
+    for s in scs:
+        q = s["q"].lower()
+        match = {r["m"] for t in tables.values() for r in t if q in pmd[r["m"]]["label"].lower()}
+        own = {k for k in re.findall(r'<tr data-v="[^"]*" data-m="([^"]+)"', s["integ"]) if q in pmd[k]["label"].lower()}
+        shown = set(s["vis"]) | own
+        hid = match - shown
+        mem = sum(1 for k in hid if pmd[k]["vram"] > s["gb"])
+        want = "найдено: %d" % len(shown)
+        hw = "скрыта" if mem % 10 == 1 and mem % 100 != 11 else "скрыты"
+        parts = (["%d %s фильтром памяти" % (mem, hw)] if mem else []) + \
+                (["%d — в свёрнутых семействах" % (len(hid) - mem)] if len(hid) - mem else [])
+        want += (" (ещё %s)" % ", ".join(parts)) if parts else ""
+        if not (shown <= match and s["text"] == want):
+            sc_bad.append((s["q"], s["fam"], s["gb"], s["text"], want))
+    check(len(scs) == 8 and not sc_bad and any("фильтром памяти" in s["text"] for s in scs if s["q"] == "a"),
+          "... and in every setting tried (two searches, families collapsed and not, 12, 20 and 48 GB) its numbers are the rows the "
+          "tables show (matrices, and the overall table by a model's own name), the matches that do not fit, and the rest%s"
+          % ((": " + str(sc_bad[:2])) if sc_bad else ""))
     # ---- H2 through render(): the matrices of the fixture page with the family switch off, on, and off again
     PMD = mdata_of(html)
     pfam = {k: m["fam"] for k, m in PMD.items() if m.get("fam")}
@@ -5139,7 +5195,7 @@ def test_round3(root, data, code, html0):
     check(MD["june"].get("c") == [31, 32] and MD["june"].get("nr", [0])[0] == 1 and note in MD["june"]["nr"][1] and "nr" not in MD["alpha"]
           and all("nr" not in m for m in MD0.values()),
           "page data: June keeps its suite scores for display and carries the mark `nr` with the reason; nobody else does")
-    check("Исключение — <b>June</b>: %s. Эта строка показана вне зачёта: без места и вне групп равных." % note in html
+    check("Исключение — <b>June</b>: %s. Эта строка показана вне зачёта: без места и вне групп равных." % note in html.replace("\u00a0", " ")
           and "1 строка измерена в других условиях и показана вне зачёта" in b3,
           "the page names June as the exception to its sentence about sampling and says that the row is shown without a place; the banner says so too")
     node = shutil.which("node")
@@ -5571,6 +5627,46 @@ def test_redesign(root, html):
     check("ещё 1 потерянная задача проходит при повторе" in html and "потерянных задач проходит" not in html,
           "the tip of ↑N agrees with its number: «ещё 1 потерянная задача проходит», «ещё 2 потерянные задачи проходят», "
           "«ещё 5 потерянных задач проходят»")
+    # the tip of *N leads with its number and agrees with it (live check of 2026-12-11: «не закончилось само задач: 5 (на лимите
+    # токенов: 5)»); the fixture's lost cells that did not finish are one per row (beta: token cap, abort, lengthy)
+    unf_t = [unescape(t) for t in re.findall(r'<span class="unf" title="([^"]*)">\*\d+</span>', html)]
+    check(unf_t and "не закончилось само задач" not in html
+          and all(re.match(r"\d+ (задача не закончилась сама|задачи не закончились сами|задач не закончились сами) \(", t) for t in unf_t)
+          and "1 задача не закончилась сама (на лимите токенов). Это не то же, что неверный ответ: модель не остановилась сама" in unf_t,
+          "the tip of *N reads «1 задача не закончилась сама (на лимите токенов)», «5 задач не закончились сами (все 5 — на лимите "
+          "токенов)»: the number first, its words agreeing with it (%s)" % (unf_t[:2],))
+    src = open(os.path.join(BENCH, "build_combined.py"), encoding="utf-8").read()
+    cut = lambda a, b: src[src.index(a):src.index(b, src.index(a))]
+    ns = {}
+    exec(cut("def ru_n(", "\n\n") + "\n" + cut("KIND_SHORT = ", "\n") + "\n" + cut("KIND_ALL = ", "def dev_tag("), ns)
+    ut = {(n, tuple(k.items())): ns["unfin_title"]({"unfin": n, "unfin_kinds": k}).split(". Это")[0] for n, k in
+          ((1, {"cap": 1}), (2, {"cap": 2}), (5, {"cap": 5}), (21, {"length": 21}), (3, {"aborted": 3}), (13, {"cap": 12, "aborted": 1}))}
+    check(list(ut.values()) == ["1 задача не закончилась сама (на лимите токенов)", "2 задачи не закончились сами (обе — на лимите токенов)",
+                                "5 задач не закончились сами (все 5 — на лимите токенов)",
+                                "21 задача не закончилась сама (все 21 — остановлены движком по длине)",
+                                "3 задачи не закончились сами (все 3 — прерваны движком)",
+                                "13 задач не закончились сами (на лимите токенов: 12; прервано движком: 1)"],
+          "... for one task, two, five, 21, every kind of stop, and several kinds at once: %s" % (list(ut.values()),))
+    # the fold line of a long tie group in a matrix: opening it moves the focus to the first row it revealed and says so
+    # politely (live check of 2026-12-11: render() removed the line and the focus fell to the page)
+    check("function uiTieFocus(prev,n,p){" in html and "render(); uiTieFocus(prev,n,p); return;" in html
+          and "c.focus({preventScroll:true})" in html and '<span class="sr" id="mxlive" aria-live="polite"></span>' in html
+          and "data-n=\"'+(n-5)+'\" data-p=\"'+escH(g.p)+'\"" in html,
+          "opening a long tie group of a matrix moves the keyboard focus to the first row it revealed and a polite live region "
+          "says what was opened (old: the fold line was removed and the focus fell to the page)")
+    check("!/^-?\\d+$/.test(String(g).trim())" in html,
+          "?gb=-3 is clamped to the smallest memory like any integer out of range (old: ignored)")
+    check("@media (hover:hover) and (pointer:fine){.ans tr.r:hover>*{background:var(--mist)}.fam:hover{background:var(--mist)}}" in html
+          and html.count(".ans tr.r:hover") == 1 and html.count(".fam:hover") == 1,
+          "the answer list's hover colours apply only where there is a mouse (old: a tapped row stayed grey on a phone)")
+    check(".mx :is([tabindex=\"0\"],button,a[href]){scroll-margin-block:8px}" in html
+          and "white-space:nowrap}" in re.search(r"\.tabs button\{[^}]*\}", html).group(0)
+          and ".folds{padding:0 8px}" not in html
+          and "@media (min-width:1100px){\n.mx th.ml{min-width:240px;max-width:240px}" in html
+          and "clamp(160px,100vw - 1203px,240px)" in html,
+          "the focus ring of a mark keeps 8px clear of the box's edge; a tab's name stays on one line; the folds keep 16px at the "
+          "sides on a phone, as the rest of the page; from 1100px the name column is wider (the coding matrix: as much as still "
+          "fits a 1366px screen)")
     # a touch must not change the layout before its click (fifth review): the places in the other tables grew the touched row
     check(html.count(".mx tr:hover .xr") == 1 and "@media (hover:hover) and (pointer:fine){.mx tr:hover .xr{display:inline}}" in html
           and "focus-within .xr" not in html,
@@ -5604,7 +5700,7 @@ def test_redesign(root, html):
     check(packed < plain, "... and packed they take less room than the plain pairs (%d against %d characters)" % (packed, plain))
     MD = mdata_of(html)
     check(all(m.get("spd", 0) < MT.SPEED_CAP for m in MD.values())
-          and not any(int(x.replace(" ", "")) >= MT.SPEED_CAP for x in re.findall(r'<td class="etk">([\d ]+)<', html)),
+          and not any(int(re.sub(r"[ \u00a0]", "", x)) >= MT.SPEED_CAP for x in re.findall(r'<td class="etk">([\d \u00a0]+)<', html)),
           "no speed on the page reaches the sentinel of %s tok/s, in the page data or in a matrix" % MT.SPEED_CAP)
     node = shutil.which("node")
     if not node:
