@@ -3796,6 +3796,17 @@ def test_page(root, data, code, out, meta):
           "(old: 'cells passed and the Wilson interval of that rate', an interval for the pooled count out of 52)")
     check("каждое семейство считается один раз" in html and "остаются посчитанными по всем строкам" not in html,
           "the family switch says that places are recounted in every table (old: 'the matrices keep places among all rows')")
+    # "each family counts once, by its best row" has one exception, and every text that states the rule names it: the
+    # row that stands for a family whose best row a filter hides is marked «своё место» and placed as the family's only
+    # row (repair after the review: the place tip, the family tip, the family line and the method said the rule bare)
+    import page_strings as PS_
+    en_rule = [PS_.EN_OF["tip_th_pos"], PS_.EN_OF["fam_tip"], PS_.STRINGS["k_fam"][1], " ".join(map(str, PS_.METH_EN))]
+    check(html.count("Особый случай — строка с пометкой «своё место»") >= 2
+          and "с пометкой «своё место»: её место посчитано так, будто в семействе она одна" in html
+          and '"fam_mark": "семейство: своё место"' in html and '"fam_mark": "family: own place"' in html
+          and all("own place" in x for x in en_rule),
+          "the rule 'each family counts once, by its best row' is stated with its exception - the row marked «своё место» / "
+          "'own place' - in the place tip, the family tip, the key and the method, in Russian and in English")
     # ---- G2: where the 1к / 2к tag comes from (repair after the review: finding 2 outside METHODOLOGY.md)
     mats = re.findall(r"<h3>(?:Кодинг|Текст|Ризонинг)</h3>.*?</section>", html, re.S)
     n_rows = sum(len(re.findall(r'<tr data-v="', sec)) for sec in mats)
@@ -5499,6 +5510,23 @@ console.log(JSON.stringify(q.cases.map(c=>{ const A=answerModel(q.MD,c[0],c[1]);
     check(len(js) == len(cases) and not bad,
           "the answer the page script writes (answerModel, leadText, answerHTML, nrLine) is byte for byte the builder's Python port, "
           "for %d settings of memory, ranking and language%s" % (len(cases), (" - differs at " + str(bad[:3])) if bad else ""))
+    # the answer list folds a tie group only from 7 rows on: 6 rows are all shown; of 7, the first 5 and a line for the
+    # other 2 (old: from 6 rows on, a line that opened one hidden row) - the builder's port and the page script alike
+    def _rows(a, n):
+        return [{"k": "m%d" % (a + i), "label": "M%d" % (a + i), "mem": [], "vram": 8, "I": 0.9, "lo": 0.8, "hi": 0.95} for i in range(n)]
+    A67 = {"mode": "I", "gb": 16, "K": 13, "groups": [{"p1": 1, "p2": 6, "rows": _rows(0, 6)}, {"p1": 7, "p2": 13, "rows": _rows(6, 7)}]}
+    MD67 = {"m%d" % i: {"c": [1, 2], "t": [1, 2], "r": [1, 2]} for i in range(13)}
+    hp = ns["answer_html_py"](A67, MD67, "ru")
+    ff = os.path.join(root, "fold_harness.js")
+    open(ff, "w", encoding="utf-8").write(pure_js(html) + "\nconsole.log(JSON.stringify(answerHTML(%s,%s,'ru')));\n"
+                                          % (json.dumps(A67), json.dumps(MD67)))
+    p = subprocess.run([node, ff], capture_output=True, text=True, encoding="utf-8")
+    hj = json.loads(p.stdout) if p.returncode == 0 else None
+    bodies = re.findall(r"<tbody.*?</tbody>", hp, re.S)
+    check(len(bodies) == 2 and ' tx"' not in bodies[0] and "data-more=" not in bodies[0]
+          and bodies[1].count('<tr class="r tx"') == 2 and bodies[1].count("data-more=") == 1 and 'data-n="2"' in bodies[1] and hj == hp,
+          "the answer list folds a tie group from 7 rows on: a group of 6 shows every row, a group of 7 shows 5 and a line "
+          "for the other 2, in the builder's port and in the page script (old: from 6 rows on)")
     # the groups of a matrix as drawn (mxRuns): a family's weaker representative, whose place is one off its
     # neighbours', stays inside their group instead of splitting it in three (41-58 | 40-58 | 41-58 at 16 GB)
     runs_in = [[{"p": "41–58", "s": "29/32", "w": False}, {"p": "40–58", "s": "29/32", "w": True}, {"p": "41–58", "s": "29/32", "w": False},

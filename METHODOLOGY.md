@@ -222,7 +222,11 @@ not recount: there the rows that do not fit are hidden (the button "Показа
 помещающиеся" of the toolbar above the tables shows them, in grey italics), and every row
 keeps its place among all rows. A tie group in a matrix is a run of rows with the same score;
 a run of more than twelve shows its first five and a line that opens the rest: that hides
-rows, never a place.
+rows, never a place. The list of the first screen does the same from seven rows on (a group
+of six shows every row). Below 900 px the column heads of a matrix cannot stick, because the
+table scrolls sideways in its own box; the head row is repeated, as a copy that screen
+readers skip, before the first tie group that starts after twenty rows shown (inside a long
+open group after forty), so that it never splits a group.
 
 ### 2.5 The 95% interval
 
@@ -656,14 +660,20 @@ With the switch on, every table of the page counts a family once, by its best ro
 integral table ranks the rows that remain. The three matrices recompute their position column
 and the superscript positions in the same way: a row outside any family is placed among the
 other such rows and one row per family. A row of a family is placed as the one row standing
-for its family; this matters when the row shown is not the family's best, because the best
-one does not fit the GPU-memory setting or does not match the search. Such a row carries the
-mark "семейство", and its tooltip says that the family's best row is hidden by the filter;
-the row stays in the tie group of its score, so its place can differ from the place its
-neighbours with the same score print. The number "+N" next to a family's row counts the rows
+for its family. **The one exception** to "by its best row" is the case where the row shown is
+not the family's best, because the best one does not fit the GPU-memory setting or does not
+match the search: then the row shown is placed as if it were the family's only row. Such a
+row carries the mark «своё место» ("own place"; after "+N" when other rows of the family are
+folded, as «семейство: своё место» when none is), its tooltip says that the family's best row
+is hidden by the filter, and every text of the page that states the rule names this
+exception (the tooltip of the position head, the tooltip of the switch, the line attached to
+the switch, the key and "Как считается балл", in both languages). The row stays in the tie
+group of its score, so its place can differ from the place its neighbours with the same
+score print (at 16 GB: 40-58 inside the group 41-58). The number "+N" next to a family's row counts the rows
 of the family that the collapse hides, not those hidden by the memory setting or the search.
 (Until 2026-12-11 it counted the whole family, and a stand-in row whose relatives were all
-filtered out showed no mark at all.) With one suite at
+filtered out showed no mark at all; until the fourth review of 2026-12-11 the mark read only
+"семейство" and the texts of the page stated the rule without its exception.) With one suite at
 weight 1 and every row fitting the GPU-memory setting (the slider at its maximum), the
 integral table and that suite's matrix therefore print the same places. With the slider
 lowered they can differ, as they do without the switch (2.4): in the matrices a family still
@@ -700,7 +710,8 @@ measured on both, with the speed of each placement in the tooltip.
 
 A speed of 100 000 tokens per second or more is not a measurement but a sentinel (a runner
 that divided by a near-zero duration): `master_table.SPEED_CAP`. Such a cell keeps its
-verdict and enters no mean speed, in the tables or in the per-placement means. Until
+verdict and enters no mean speed, in the tables or in the per-placement means; the
+tooltip of the speed column says so. Until
 2026-12-11 such cells turned the mean speed of three rows - one in coding, one in text, one
 in reasoning - from 202, 283 and 70 tokens per second into 31 446, 100 254 and 100 063.
 
@@ -727,6 +738,7 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 | `+` in the corner of a cell (`+` after the number in the PDF) | matrices | the scored generation used more tokens than the table's budget for the task, so this cell was generated under a larger budget; the tooltip gives the token count (section 1, 6.2) |
 | the badge "вне зачёта" after a name, a dash for the position (`‡` in the PDF) | matrices, integral table | the row is registered as unranked: shown with its score, without a place and outside every tier; the tooltip gives what differed in its run (2.13) |
 | `54-58` | position columns | a tier of tied models (2.4) |
+| `+N`, «своё место», «семейство: своё место» after a name | matrices (`+N` also in the integral table) | `+N`: N rows of the family are folded under this row; «своё место»: the family's best row is hidden by a filter and this row is placed as the family's only row (2.10) |
 | `ток/с*` with "условия не унифицированы" in the header | speed columns | the speed was not measured under unified conditions; footnote under the table (2.11) |
 | `1к`, `2к`, `1–2к` after a speed | speed columns | GPU placement of the run, where recorded (2.11) |
 | `0.825–0.994` | integral table, column "95% ДИ для I" | the 95% interval of `I` itself at the current weights (2.5) |

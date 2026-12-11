@@ -26,6 +26,14 @@ One entry per version of this repository, the newest first.
 - `selftest_aggregate.py` checks the new page: the pure functions of its script, the
   English twins of the tooltips, the ranks of the first screen against the tables, and
   the wording it pins.
+- After a fourth review: the rule "each family counts once, by its best row" is stated with
+  its one exception wherever the page states it (the row marked «своё место» / "own place"
+  stands as if it were its family's only row; `METHODOLOGY.md` 2.10); the speed tooltips
+  say that the sentinel speed is left out; the small marks open their tip by tap or
+  keyboard; on phones a long tie group of the first screen folds again (from seven rows),
+  and the column heads of a matrix are repeated between tie groups; the first screen uses
+  cards up to 899 px; the coding matrix fits a 1366 px window. `selftest_aggregate.py`
+  pins the exception and the fold.
 
 ## 2026-12-10 - SECURITY.md released; the final guard; the documents brought up to date
 

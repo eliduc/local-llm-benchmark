@@ -55,12 +55,12 @@ STRINGS = {
     "sfx_c": ("балл по кодингу", "coding score"),
     "sfx_t": ("балл по тексту", "text score"),
     "sfx_r": ("балл по ризонингу", "reasoning score"),
-    "lead_one": ("Наивысший {sfx} для {gb} ГБ: <b>{name}</b>, {s}.", "Highest {sfx} for {gb} GB: <b>{name}</b>, {s}."),
-    "lead_needs": (" Ей хватает {v} ГБ.", " It needs only {v} GB."),
-    "lead_few": ("Наивысший {sfx} для {gb} ГБ, {s}, делят {n} {n_w}: {names}.",
-                 "{n} {n_w} share the highest {sfx} for {gb} GB, {s}: {names}."),
-    "lead_many": ("Наивысший {sfx} для {gb} ГБ, {s}, делят {n} {n_w}: {sat}.",
-                  "{n} {n_w} share the highest {sfx} for {gb} GB, {s}: {sat}."),
+    "lead_one": ("Наивысший {sfx} для {gb}\u00a0ГБ: <b>{name}</b>, {s}.", "Highest {sfx} for {gb}\u00a0GB: <b>{name}</b>, {s}."),
+    "lead_needs": (" Ей хватает {v}\u00a0ГБ.", " It needs only {v}\u00a0GB."),
+    "lead_few": ("Наивысший {sfx} для {gb}\u00a0ГБ, {s}, делят {n} {n_w}: {names}.",
+                 "{n} {n_w} share the highest {sfx} for {gb}\u00a0GB, {s}: {names}."),
+    "lead_many": ("Наивысший {sfx} для {gb}\u00a0ГБ, {s}, делят {n} {n_w}: {sat}.",
+                  "{n} {n_w} share the highest {sfx} for {gb}\u00a0GB, {s}: {sat}."),
     "and_w": (" и ", " and "),
     "sat_i": ("общий балл не различает лидеров", "the overall score does not separate the leaders"),
     "sat_c": ("задачи кодинга не различают лидеров", "the coding tasks do not separate the leaders"),
@@ -71,9 +71,9 @@ STRINGS = {
     "n_overlap": ("перекрывает|перекрывают|перекрывают", "overlaps|overlap"),
     "whose_one": ("её интервал", "its"),
     "whose_many": ("интервал лидеров", "the leaders'"),
-    "lead_none": ("Ни одна модель не помещается в {gb} ГБ.", "No model fits in {gb} GB."),
-    "lead_noranked": ("Для {gb} ГБ нет моделей с полным прогоном: {suite}.",
-                      "No model that fits in {gb} GB ran the whole suite: {suite}."),
+    "lead_none": ("Ни одна модель не помещается в {gb}\u00a0ГБ.", "No model fits in {gb}\u00a0GB."),
+    "lead_noranked": ("Для {gb}\u00a0ГБ нет моделей с полным прогоном: {suite}.",
+                      "No model that fits in {gb}\u00a0GB ran the whole suite: {suite}."),
     "suite_i": ("кодинг, текст и ризонинг", "coding, text and reasoning"),
     "suite_c": ("кодинг", "coding"),
     "suite_t": ("текст", "text"),
@@ -88,7 +88,7 @@ STRINGS = {
     "s_t": ("Текст", "Text"),
     "s_r": ("Риз", "Reas."),
     "tied": ("равны", "tied"),
-    "a_caption": ("Лучшие модели для {gb} ГБ: {sfx}", "Best models for {gb} GB: {sfx}"),
+    "a_caption": ("Лучшие модели для {gb}\u00a0ГБ: {sfx}", "Best models for {gb}\u00a0GB: {sfx}"),
     "n_deriv": ("строка семейства|строки семейства|строк семейства", "family row|family rows"),
     "fam_aria": ("Показать остальные строки семейства {label}: {n}", "Show the {n} other family rows of {label}"),
     "more": ("ещё {n} с тем же баллом", "{n} more with the same score"),
@@ -104,7 +104,7 @@ STRINGS = {
     "read_ci": ("Черта — 95% интервал: где черты перекрываются, разница может быть случайной.",
                 "The line is the 95% interval: where lines overlap, the difference may be chance."),
     "how": ("Как считается балл", "How the score works"),
-    "allfit": ("Все {fit} {fit_w} для {gb} ГБ — полная таблица", "All {fit} {fit_w} for {gb} GB — full table"),
+    "allfit": ("Все {fit} {fit_w} для {gb}\u00a0ГБ — полная таблица", "All {fit} {fit_w} for {gb}\u00a0GB — full table"),
 
     # ---- the status line (the numbers come from the build)
     "status_aria": ("Состояние данных", "Data status"),
@@ -117,8 +117,10 @@ STRINGS = {
     # ---- the folds
     "folds_h": ("Полные таблицы и пояснения", "Full tables and notes"),
     "mx_i_t": ("Общий балл: все модели", "Overall score: all models"),
-    "mx_i_sub": ("при равных весах и свёрнутых семействах — те же места, что в списке наверху; веса настраиваются",
-                 "at equal weights with families collapsed, the same places as the list above; the weights can be adjusted"),
+    "mx_i_sub": ("при равных весах и свёрнутых семействах — те же места, что в списке наверху в режиме «Общий балл»; веса "
+                 "настраиваются",
+                 "at equal weights with families collapsed, the same places as the list above in its Overall mode; the weights "
+                 "can be adjusted"),
     "mx_c_sub": ("{nc} · финал AtCoder (WTF) — отдельный счёт", "{nc} tasks · the AtCoder final (WTF) is scored separately"),
     "mx_t_sub": ("{nt}", "{nt} tests"),
     "mx_r_sub": ("{nr}", "{nr} tasks"),
@@ -136,19 +138,19 @@ STRINGS = {
 
     # ---- the toolbar of the tables
     "mxbar_aria": ("Фильтры таблиц", "Table filters"),
-    "mxstat": ("Показаны помещающиеся в {gb} ГБ: {fit} из {total} моделей страницы. Места — среди всех моделей таблицы, "
+    "mxstat": ("Показаны помещающиеся в {gb}\u00a0ГБ: {fit} из {total} моделей страницы. Места — среди всех моделей таблицы, "
                "и не помещающихся тоже{fam}.",
-               "Showing those that fit in {gb} GB: {fit} of the page's {total} models. Places count every model of the table, "
-               "those that do not fit too{fam}."),
-    "mxstat_all": ("Показаны все {total} моделей страницы; не помещающиеся в {gb} ГБ — серым курсивом.",
-                   "Showing all {total} models of the page; those that do not fit in {gb} GB are in grey italics."),
-    "mxstat_fam": ("; каждое семейство — один раз", "; each family once"),
+               "Showing those that fit in {gb}\u00a0GB: {fit} of the page's {total} models. Places are counted among all models "
+               "of the table, including those that do not fit{fam}."),
+    "mxstat_all": ("Показаны все {total} моделей страницы; не помещающиеся в {gb}\u00a0ГБ — серым курсивом.",
+                   "Showing all {total} models of the page; those that do not fit in {gb}\u00a0GB are in grey italics."),
+    "mxstat_fam": ("; каждое семейство — один раз", "; each family counts once"),
     "mxall": ("Показать и не помещающиеся", "Also show models that do not fit"),
     "mxall_on": ("Только помещающиеся", "Only those that fit"),
     "mxgo": ("изменить память", "change memory"),
     "fam_sw": ("свернуть семейства", "collapse families"),
     "info_aria": ("Что это", "What is this"),
-    "q_ph": ("Поиск модели: qwen*, *coder*", "Find a model: qwen*, *coder*"),
+    "q_ph": ("Поиск: qwen*, *coder*", "Search: qwen*, *coder*"),
     "q_aria": ("Поиск модели по имени", "Search models by name"),
     "search_info": ("Как искать", "How to search"),
     "search_tip": ("* и ? — подстановки; без них ищется вхождение. С «regex» — полноценное регулярное выражение.",
@@ -163,8 +165,10 @@ STRINGS = {
                    "соседей с тем же баллом",
                    ". The family's best row is hidden by a filter now (memory or search); this row stands where it would "
                    "stand as the family's only row, so its place can differ from that of its neighbours with the same score"),
-    # the mark next to a family's row when its best row is hidden by a filter and no other row of it is shown
-    "fam_mark": ("семейство", "family"),
+    # the words next to a family's row when its best row is hidden by a filter, so that the row stands at its own place:
+    # after +N (fam_own), or alone when no other row of the family is shown (fam_mark)
+    "fam_mark": ("семейство: своё место", "family: own place"),
+    "fam_own": (", своё место", ", own place"),
     "fam_weaker0": ("семейство {f}: его лучшая строка сейчас скрыта фильтром (памятью или поиском). Эта строка стоит на "
                     "месте, которое заняла бы, будь она единственной строкой семейства, поэтому её место может отличаться "
                     "от места соседей с тем же баллом",
@@ -214,6 +218,10 @@ STRINGS = {
     "tsn_r": ("{nr_orig} (процедурно сгенерированы)", "{nr_orig} original tests (procedurally generated)"),
     "more_ru": ("Подробнее…", "Details (in Russian)"),
     "ru_note": ("Полное описание — на русском.", "Full description in Russian."),
+    # the three labels of an opened test card (the texts under them stay Russian)
+    "lab_task": ("Задача", "Task"),
+    "lab_answer": ("Правильный ответ", "Correct answer"),
+    "lab_check": ("Проверка", "How it is checked"),
     "ann_card": ("Задача аннулирована {date} и не засчитывается ни в один счёт: {reason}.",
                  "Task annulled on {date} and counted nowhere: {reason}."),
 
@@ -252,10 +260,12 @@ STRINGS = {
                 "проходит при повторе, в балл не входит; <code>†</code> — сюита пройдена не полностью: без места",
                 "<code>*3</code> — three lost tasks did not finish by themselves; <code>↑1</code> — one more passes on a "
                 "retry, not counted; <code>†</code> — the suite was not run in full: no place"),
-    "k_fam": ("свёрнутые строки той же модели (семейство). Пометка «семейство» без числа: лучшая строка семейства скрыта "
-              "фильтром, и место этой строки посчитано так, будто она в семействе одна (подробнее — в подсказке)",
-              "folded rows of the same model (a family). The mark “family” without a number: the family's best row is "
-              "hidden by a filter, and this row's place is counted as if it were the family's only row (details in its tip)"),
+    "k_fam": ("свёрнутые строки той же модели (семейство). Пометка «своё место»: лучшая строка семейства скрыта фильтром "
+              "(памятью или поиском), и место этой строки посчитано так, будто она в семействе одна, поэтому оно может "
+              "отличаться от места соседей с тем же баллом; без числа пометка читается «семейство: своё место»",
+              "folded rows of the same model (a family). The mark “own place”: the family's best row is hidden by a filter "
+              "(memory or search), and this row's place is counted as if it were the family's only row, so it can differ "
+              "from that of its neighbours with the same score; without a number the mark reads “family: own place”"),
     "k_nr": ("строка показана с баллом, но без места и вне групп равных: её условия прогона отличались (в подсказке у пометки)",
              "shown with its score but without a place and outside tie groups: its run conditions differed (see the mark's tip)"),
     "k_gb_t": ("ГБ / ≈", "GB / ≈"),
@@ -268,10 +278,11 @@ STRINGS = {
               "conditions not unified: for reference, never affects places; the mark <code>1 GPU</code> / <code>2 GPUs</code> "
               "— on how many GPUs the run went (only where recorded)"),
     "k_tpt": ("медиана выходных токенов на задачу: меньше — экономичнее", "median output tokens per task: fewer is cheaper"),
-    "k_hover": ("наведите на строку — рядом с именем появятся её места в других таблицах (c — кодинг, t — текст, "
-                "r — ризонинг)",
-                "hover a row to see its places in the other tables (c — coding, t — text, r — reasoning)"),
-    "k_hover_t": ("наведение", "hover"),
+    "k_hover": ("наведите на строку или коснитесь имени модели — появятся её места в других таблицах (c — кодинг, "
+                "t — текст, r — ризонинг)",
+                "hover a row or tap a model's name to see its places in the other tables (c — coding, t — text, "
+                "r — reasoning)"),
+    "k_hover_t": ("наведение, касание", "hover, tap"),
     "k_ci": ("балл и его 95% интервал (в списке наверху)", "the score and its 95% interval (in the list at the top)"),
 }
 
@@ -284,7 +295,9 @@ EN_OF = {
                 "table keeps one row per family, the best one (on equal scores, the upstream model itself). No score "
                 "changes. Places are recounted in every table: each family counts once, by its best row, in the overall "
                 "table as well as in the place column and the cross-table places of the three matrices. In the matrices "
-                "a family stands at its best row even when that row does not fit the chosen memory; the overall table "
+                "the other rows count a family at its best row even when that row does not fit the chosen memory. The "
+                "exception is a row marked “own place”: its family's best row is hidden by a filter (memory or search), "
+                "and its own place is counted as if it were the family's only row. The overall table "
                 "counts places only among the rows that fit, so with the memory slider lowered the places there and in "
                 "the matrices can differ. With all rows shown, places count every row."),
     # the speed footnote (SPEED_FOOT)
@@ -322,10 +335,13 @@ EN_OF = {
     # the column heads of the three matrices
     "tip_th_pos": ("Place. Models with an equal score share a place range (54–58); alphabetical inside the range. While "
                    "families are collapsed (the default), each family counts once, by its best row — also when that row "
-                   "does not fit the chosen memory or is hidden by the search. The overall table counts families the same "
-                   "way, but only among the rows that fit the chosen memory. A row \"off the record\" has no place and "
-                   "belongs to no group"),
-    "tip_th_spd": ("Mean generation speed over all graded tasks of the suite, passed or not. For reference: it never "
+                   "does not fit the chosen memory or is hidden by the search. The exception is a row marked “own place”: "
+                   "its family's best row is hidden by a filter, and its place is counted as if it were the family's only "
+                   "row. The overall table counts "
+                   "families the same way, but only among the rows that fit the chosen memory. A row \"off the record\" "
+                   "has no place and belongs to no group"),
+    "tip_th_spd": ("Mean generation speed over all graded tasks of the suite, passed or not; a speed of {cap} tok/s or "
+                   "more is a failed measurement and is left out. For reference: it never "
                    "affects a place and never breaks a tie. It was measured under different conditions (one GPU or two "
                    "over OCuLink, with and without MTP speculative decoding, different engines), so across models it "
                    "compares only roughly. The mark 1 GPU / 2 GPUs tells on how many GPUs the run went: {placement}"),
@@ -354,7 +370,8 @@ EN_OF = {
                  "this task set does not tell the models apart"),
     "tip_i_wtf": ("WTF: passed out of {n} AtCoder final tasks that count{ann}; in brackets — how many of them were run, if "
                   "not all. Not part of I or of the place"),
-    "tip_i_spd": ("Mean generation speed over all graded tasks of the suite, passed or not. For reference: it never affects "
+    "tip_i_spd": ("Mean generation speed over all graded tasks of the suite, passed or not; a speed of {cap} tok/s or more "
+                  "is a failed measurement and is left out. For reference: it never affects "
                   "a place and never breaks a tie. The mark 1 GPU / 2 GPUs tells on how many GPUs the run went, if the "
                   "runner recorded it; without the mark the placement is not recorded"),
 }
@@ -387,7 +404,9 @@ METH_EN = [
     "<b>Not finished is not wrong, but it scores nothing.</b> Generations that hit the token limit or were cut by the "
     "engine are marked separately.",
     "<b>Families.</b> A base model with its fine-tunes, merges and quantizations counts once, by its best row, unless all "
-    "rows are shown. With one generation per cell, 1–3 tasks between a base model and a derivative are noise.",
+    "rows are shown. When a filter hides that row, another row of the family is shown with the mark “own place”: its "
+    "place is counted as if it were the family's only row. With one generation per cell, 1–3 tasks between a base model "
+    "and a derivative are noise.",
     "<b>Overall score.</b> I = Kc·Fc + Kt·Ft + Kr·Fr, equal weights by default. Its 95% interval combines the three "
     "suites' Wilson intervals (MOVER).",
     "<b>Speed and tokens per task are for reference.</b> They were measured under different conditions and never affect "
@@ -404,7 +423,7 @@ JS_KEYS = (
     "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
     "read_i", "read_c", "read_t", "read_r", "allfit",
     "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_weaker",
-    "fam_mark", "fam_weaker0", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
+    "fam_mark", "fam_own", "fam_weaker0", "lab_task", "lab_answer", "lab_check", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
 )
 
 # words the privacy gate reads as the name of a secret when they stand in a key

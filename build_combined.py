@@ -771,7 +771,7 @@ SINCE_EN = en_date(MT.protocol_date())
 
 def wtf_what_en():
     n_ann = len(w_cols) - NW
-    return "%d count" % NW + (" (%d more annulled)" % n_ann if n_ann else "")
+    return "%d %s" % (NW, "task counts" if NW == 1 else "tasks count") + (" (%d more annulled)" % n_ann if n_ann else "")
 
 def _ann_en():
     """The English twins of the annulment notes ("WE annulled on 6 Dec 2026: reason"); a reason whose
@@ -999,7 +999,7 @@ def answer_html_py(A, MDP, l):
          '<th scope="col" class="c-s' + on("c") + '">' + T("rank_c") + '</th><th scope="col" class="c-s' + on("t") + '">' + T("rank_t") + '</th>'
          '<th scope="col" class="c-s' + on("r") + '">' + T("rank_r") + '</th></tr></thead>')
     for gi, g in enumerate(A["groups"]):
-        tie = len(g["rows"]) > 1
+        tie, big = len(g["rows"]) > 1, len(g["rows"]) > 6
         pl = str(g["p1"]) if g["p1"] == g["p2"] else "%d–%d" % (g["p1"], g["p2"])
         h += '<tbody class="g' + (" tie" if tie else "") + '">'
         for i, r in enumerate(g["rows"]):
@@ -1010,7 +1010,7 @@ def answer_html_py(A, MDP, l):
                             + ((fmtn(m[s][0]) + "/" + jsnum(m[s][1])) if m.get(s) else "—") + "</td>")
             pos = ('<span class="pl">' + pl + '</span>' + ('<span class="tl">' + T("tied") + '</span>' if tie else "")) if i == 0 \
                 else '<span class="sr">' + pl + '</span>'
-            h += ('\n<tr class="r' + (" tx" if i >= 5 else "") + '" data-k="' + esc_h(r["k"]) + '"><td class="c-pos">' + pos + '</td>'
+            h += ('\n<tr class="r' + (" tx" if big and i >= 5 else "") + '" data-k="' + esc_h(r["k"]) + '"><td class="c-pos">' + pos + '</td>'
                   '<th scope="row" class="c-name"><span class="nm" translate="no">' + esc_h(r["label"]) + '</span>' + fam + '</th>'
                   '<td class="c-gb' + (" est" if m.get("vs") else "") + '" data-l="' + T("gb") + '">' + jsnum(r["vram"]) + '</td>'
                   '<td class="c-i">' + to_fixed(r["I"], 3) + '</td>'
@@ -1020,9 +1020,9 @@ def answer_html_py(A, MDP, l):
             if n:
                 h += ('\n<tr class="mem" hidden><td></td><td colspan="7"><ul>' + "".join(
                     '<li><span translate="no">' + esc_h(x["label"]) + '</span> <b>' + to_fixed(x["I"], 3) + '</b> <span class="gbm'
-                    + (" est" if MDP[x["k"]].get("vs") else "") + '">' + jsnum(x["vram"]) + " " + T("gb") + '</span></li>' for x in r["mem"])
+                    + (" est" if MDP[x["k"]].get("vs") else "") + '">' + jsnum(x["vram"]) + "\u00a0" + T("gb") + '</span></li>' for x in r["mem"])
                       + '</ul></td></tr>')
-        if len(g["rows"]) > 5:
+        if big:
             n = len(g["rows"]) - 5
             h += ('\n<tr class="more"><td></td><td colspan="7"><button type="button" class="lnk" data-more="%d" data-n="%d" aria-expanded="false">%s</button></td></tr>'
                   % (gi, n, fmt(T("more"), n=n)))
@@ -1249,10 +1249,14 @@ MX_TITLE = {"c": "Кодинг", "t": "Текст", "r": "Ризонинг"}
 # the tooltips of three column heads of a matrix (their English twins: page_strings.EN_OF tip_th_*)
 TH_POS_TIP = ("Место. Модели с равным баллом делят группу мест (54–58); внутри группы порядок алфавитный. Пока семейства "
               "свёрнуты (так по умолчанию), каждое семейство считается один раз, своей лучшей строкой — также когда эта "
-              "строка не помещается в выбранную память или скрыта поиском. Интегральная таблица считает семейства так же, "
+              "строка не помещается в выбранную память или скрыта поиском. Особый случай — строка с пометкой «своё место»: "
+              "лучшая строка её семейства скрыта фильтром, и её место посчитано так, будто в семействе она одна. "
+              "Интегральная таблица считает семейства так же, "
               "но только среди строк, помещающихся в выбранную память. Строка «вне зачёта» места не имеет и ни в одну "
               "группу не входит")
-TH_SPD_TIP = ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет "
+# the sentence on the speed sentinel (master_table.SPEED_CAP) in the speed tips of the matrices and of the overall table
+SPD_CAP_RU = "скорость %s ток/с и выше — сбой замера, в среднее она не входит" % _sp(MT.SPEED_CAP)
+TH_SPD_TIP = ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет; " + SPD_CAP_RU + ". Справочно: на место не влияет "
               "и ничью не разбивает. Замерялась в разных условиях (одна карта или две через OCuLink, с ускоренным "
               "декодированием MTP и без, разные движки), поэтому между моделями сравнима лишь приблизительно. Метка 1к / 2к "
               "— на скольких видеокартах шёл прогон: %s")
@@ -1318,11 +1322,11 @@ def html_matrix(letter, lst, base, wtf=()):
         # data-v is the SAME number the page data carries (json), so the matrices and the integral
         # table cannot disagree about a fractional VRAM value.
         # data-nr marks a row shown without a place (UNRANKED): the page script ranks it nowhere
-        rows.append('<tr data-v="%s" data-m="%s"%s%s><td class="pos">%s</td><th scope="row" class="ml">%s%s%s%s</th>'
+        rows.append('<tr data-v="%s" data-m="%s"%s%s><td class="pos">%s</td><th scope="row" class="ml">%s%s%s</th>'
                     '<td class="num%s">%s</td><td class="sc"><span class="scn">%s</span>%s%s%s</td>%s%s%s%s</tr>'
                     % (json.dumps(vr), attr(r["k"]), (' data-f="%s"%s' % (attr(fam), ' data-b="1"' if r["k"] in FAM_BASE else "")) if fam else "",
                        ' data-nr="1"' if r["nr"] else "", pos_str(r["pos"]),
-                       esc(r["label"]), nrb, sup, '<span class="fb"></span>' if fam else "",
+                       esc(r["label"]), nrb, sup,
                        " est" if r["k"] in VS else "", json.dumps(vr), score_txt(r), ufm, rsm, inc, tds, wtds, spd, etd))
     wth = (heads(wtf) + '<th scope="col" class="wtfh" title="%s">WTF</th>' % attr(tip2(
         "WTF: пройдено из %s финала AtCoder, которые идут в счёт%s; в скобках — сколько из них было запущено, если не все. В балл, в место и в интегральную оценку не входит"
@@ -1339,7 +1343,7 @@ def html_matrix(letter, lst, base, wtf=()):
             '<p class="foot">%s</p>\n</div></details></section>'
             % (letter, letter, title, MX_SUB[letter], TX(MX_SUB[letter]), HX("keyline"), letter, attr(title), letter,
                attr(tip2(TH_POS_TIP, E["tip_th_pos"])), heads(base), wth,
-               attr(tip2(TH_SPD_TIP % PLACEMENT_NOTE, fmt(E["tip_th_spd"], placement=placement_note_en()))), HX("th_spd"),
+               attr(tip2(TH_SPD_TIP % PLACEMENT_NOTE, fmt(E["tip_th_spd"], placement=placement_note_en(), cap="{:,}".format(MT.SPEED_CAP)))), HX("th_spd"),
                attr(tip2(TH_TPT_TIP, E["tip_th_tpt"])), "\n".join(rows), HX("foot")))
 
 mats = "\n".join(html_matrix(l, lst, o, w) for l, lst, o, w in
@@ -1430,12 +1434,12 @@ for key, lab_k, note_k, order, ann in DTAB:
             '<div class="thd"><span class="colbadge">%s</span><span class="ttl">%s</span><span class="tid">%s</span></div>'
             '%s<p class="brief">%s</p>'
             '<details><summary data-i18n="more_ru">%s</summary><div class="detail" lang="ru"><p class="ru-note" lang="en">%s</p>'
-            '<div class="row"><span class="lab">Задача</span>%s</div>'
-            '<div class="row"><span class="lab">Правильный ответ</span>%s</div>'
-            '<div class="row"><span class="lab">Проверка</span>%s</div>'
+            '<div class="row"><span class="lab">%s</span>%s</div>'
+            '<div class="row"><span class="lab">%s</span>%s</div>'
+            '<div class="row"><span class="lab">%s</span>%s</div>'
             '</div></details></article>'
             % (key, tid, badge, esc(d["title"]), esc(tid), annp, esc(d["brief"]), TX("more_ru"), attr(FILLED["ru_note"][1]),
-               esc(d["full"]), esc(d["answer"]), esc(d["grading"])))
+               TX("lab_task"), esc(d["full"]), TX("lab_answer"), esc(d["answer"]), TX("lab_check"), esc(d["grading"])))
     dparts.append('</section>')
 descs_html = "\n".join(dparts)
 ANNC_EN = {tid: fmt(tr("en", "ann_card"), date=en_date(dt), reason=r.rstrip(".")) for tid, _, dt, r in ANN_EN_LIST}
@@ -1487,15 +1491,19 @@ FAM_TIP = ("Семейство — одна исходная модель и е�
            "не подтверждена, остаётся отдельной строкой. Пока семейства свёрнуты (так по умолчанию), в каждой таблице от семейства "
            "остаётся одна строка — лучшая (при равном балле — сама исходная модель). Баллы от этого не меняются. Места "
            "пересчитываются во всех таблицах: каждое семейство считается один раз, своей лучшей строкой — и в интегральной "
-           "таблице, и в номере места (№) и надстрочных местах трёх матриц. В матрицах семейство стоит по лучшей строке, даже "
-           "если она не помещается в выбранную память; интегральная таблица считает места только среди помещающихся строк, "
+           "таблице, и в номере места (№) и надстрочных местах трёх матриц. В матрицах остальные строки считают семейство по "
+           "его лучшей строке, даже если она не помещается в выбранную память. Особый случай — строка с пометкой «своё место»: "
+           "лучшая строка её семейства скрыта фильтром (памятью или поиском), и место самой этой строки посчитано так, будто "
+           "в семействе она одна. Интегральная таблица считает места только среди помещающихся строк, "
            "поэтому при уменьшенном ползунке памяти места в ней и в матрицах могут различаться. Если показать все строки, "
            "места считаются по всем строкам.")
 FILLED["fam_tip"] = [FAM_TIP, PSTR.EN_OF["fam_tip"]]
 FAM_TXT = ("Свёрнуты только семейства с базой, подтверждённой в реестре: от каждого показана одна, лучшая строка. "
            "При одной генерации на ячейку разница в 1–3 задачи между базовой моделью и её производной — шум: "
            "вывода о пользе или вреде дообучения из неё не следует.")
-_meth = ["<li><b>Семейства свёрнуты по умолчанию.</b> " + FAM_TXT + " Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
+_meth = ["<li><b>Семейства свёрнуты по умолчанию.</b> " + FAM_TXT + " Если лучшую строку семейства скрывает фильтр памяти или "
+         "поиск, семейство представляет другая его строка с пометкой «своё место»: её место посчитано так, будто в семействе "
+         "она одна. Кнопка «Показать все строки» возвращает каждую производную отдельной строкой.</li>"]
 if any(ANN.values()):
     _meth.append("<li><b>Аннулированная задача не считается.</b> %s. Её столбец оставлен в таблице серым: ответы на неё оценены, "
                  "но ни в балл, ни в отдельный счёт, ни в знаменатель они не входят.</li>" % esc(_ann_all))
@@ -1594,22 +1602,27 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="bench-build" content="__BUILD__">
 <title>@@title@@</title>
-<script id="boot">(function(){var d=document.documentElement,q=null,s=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};try{q=new URLSearchParams(location.search);}catch(e){}var g=function(k){return q?q.get(k):null;};var t=g('theme')||s('bench-theme');if(t==='dark'||t==='light')d.setAttribute('data-theme',t);var l=g('lang')||s('bench-lang');if(l==='en'||l==='ru')d.setAttribute('lang',l);})();</script>
+<script id="boot">(function(){var d=document.documentElement,q=null,s=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};try{q=new URLSearchParams(location.search);}catch(e){}var g=function(k){return q?q.get(k):null;};var t=g('theme')||s('bench-theme');if(t==='dark'||t==='light')d.setAttribute('data-theme',t);if(t==='dark'){var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#0F1419');}var l=g('lang')||s('bench-lang');if(l==='en'||l==='ru')d.setAttribute('lang',l);})();</script>
 <style>
-:root{--paper:#FFFFFF;--mist:#F4F6F8;--frost:#DDE2E8;--rule:#C3CAD2;--ink:#16202A;--slate:#56626E;--acc:#3B49C9;--on-acc:#FFFFFF;
+:root{--paper:#FFFFFF;--mist:#F4F6F8;--frost:#DDE2E8;--rule:#C3CAD2;--edge:#8592A0;--ink:#16202A;--slate:#56626E;--acc:#3B49C9;--on-acc:#FFFFFF;
   --pass:#5F6B77;--failbg:#EFB5B5;--fail:#7A1C1C;color-scheme:light;
   --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}
-:root[data-theme=dark]{--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--ink:#E6EBF0;
+:root[data-theme=dark]{--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--edge:#66727E;--ink:#E6EBF0;
   --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}
+/* --edge: the boundary of a field and of a slider's track, 3:1 against the paper (WCAG 1.4.11) */
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
+/* on a wide screen the sticky header and the toolbar of the tables cover the top of the page: what is focused or
+   jumped to lands below them (the elements themselves keep a small margin) */
+@media (min-width:900px){html{scroll-padding-top:calc(var(--hh,56px) + var(--tbh,0px))}}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-underline-offset:2px}
 button{font:inherit;color:inherit;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-[id]{scroll-margin-top:72px}
+[id]{scroll-margin-top:8px}
 ::placeholder{color:var(--slate);opacity:1}
 h1,h2,h3,h4{text-wrap:balance}
 span.sr,caption.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
@@ -1650,9 +1663,9 @@ main{padding-bottom:16px}
 .unit{font-size:13px;color:var(--slate);margin-left:-8px}
 .slide{display:flex;align-items:center;gap:12px;flex:1 1 220px;min-width:200px;max-width:340px}
 input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:pointer;flex:1;min-width:0}
-input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--frost)}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--edge)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--acc);border:2px solid var(--paper)}
-input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--frost)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--edge)}
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--paper)}
 #gbo{font-size:13px;font-weight:600;min-width:48px;font-variant-numeric:tabular-nums}
 #gcnt{font-size:13px;font-weight:500;color:var(--slate);font-variant-numeric:tabular-nums}
@@ -1663,9 +1676,11 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 /* the answer */
 .answer{margin-top:24px}
 #lead{font-size:17px;line-height:1.45;margin:0 0 16px;max-width:80ch}
-#lead b{font-weight:600}
+/* a model name moves to the next line whole instead of breaking at a hyphen (a name longer than the line still wraps) */
+#lead b{font-weight:600;display:inline-block;max-width:100%}
 table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.ans th,.ans td{padding:0 8px;height:44px;text-align:left;vertical-align:middle}
+/* a name that wraps (narrow windows) keeps 6px above and below, so that the names of a tie group do not run together */
+.ans th,.ans td{padding:6px 8px;height:44px;text-align:left;vertical-align:middle}
 .ans thead th{height:32px;font-size:13px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost)}
 .ans tbody{border-top:1px solid var(--frost)}
 .ans thead+tbody{border-top:0}
@@ -1740,8 +1755,7 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .folds.anyopen .control{display:flex}
 .mxstat{display:none;margin:0 auto 12px;max-width:1072px;font-size:13px;color:var(--slate)}
 .folds.anyopen .mxstat{display:block}
-@media (min-width:900px){.control{position:sticky;top:var(--hh,56px);z-index:4}.folds [id]{scroll-margin-top:calc(var(--hh,56px) + var(--tbh,0px) + 8px)}}
-@media (max-width:899px){.folds [id]{scroll-margin-top:8px}}
+@media (min-width:900px){.control{position:sticky;top:var(--hh,56px);z-index:4}}
 .cg{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
 .sbtn{border:1px solid var(--frost);border-radius:6px;background:var(--paper);min-height:32px;padding:0 12px;font-size:13px;font-weight:600;cursor:pointer}
 .sbtn[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
@@ -1749,45 +1763,54 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .famsw input,.rex input{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .fambtn{border:0;background:none;padding:6px 0;color:var(--acc);font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .famline{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#q{height:32px;width:220px;padding:0 10px;border:1px solid var(--frost);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+#q{height:32px;width:220px;padding:0 10px;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
 #q.bad{border-color:var(--fail)}
 .rex{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--slate);cursor:pointer}
 .scount{font-size:13px;color:var(--slate);font-variant-numeric:tabular-nums}
 /* the tables */
 .twwrap{position:relative}
-/* Vertically only the page scrolls. A table that fits the width (class fit, set by the page script: every table at
-   1440px) has no box at all, and on a wide screen its column heads stick under the header and the toolbar. A table
+/* Vertically only the page scrolls. A table that fits the width (class fit, set by the page script: every table from
+   1366px on) has no box at all, and on a wide screen its column heads stick under the header and the toolbar. A table
    wider than the screen scrolls sideways in its box: on a phone the box is as tall as the table; on a wide screen it is
    as tall as the space under the header and the toolbar, so that its heads and its sideways scrollbar stay in view,
    and scrolling past its end goes on to the page (no overscroll-behavior) */
 .tw{display:flex;overflow:auto;border-top:1px solid var(--frost);border-bottom:1px solid var(--frost)}
 @media (min-width:900px){
+  /* the matrices take 8px more on each side than the text column, so that the coding matrix (1,321px) fits a
+     1366px screen with its scrollbar */
+  .mx .twwrap{margin-left:-8px;margin-right:-8px}
   .tw{max-height:calc(100dvh - var(--hh,56px) - var(--tbh,0px) - 8px)}
   .twwrap.fit>.tw{overflow:visible;max-height:none}
   .mx .twwrap.fit thead th{top:calc(var(--hh,56px) + var(--tbh,0px))}
 }
 .tw>table{flex:none;margin:0 auto}
+/* the overall table is narrower than the column of the text: it starts where its weights and its count line start */
+#integral .twwrap{max-width:1072px;margin:0 auto}
+#integral .tw>table{margin:0}
 .twwrap::after{content:"";position:absolute;top:0;right:0;bottom:0;width:32px;background:linear-gradient(to right,transparent,var(--paper));pointer-events:none;opacity:0;transition:opacity .12s}
 .twwrap.fr::after{opacity:1}
 .mx table{border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
 .mx th,.mx td{height:28px;padding:0 6px;white-space:nowrap;text-align:center;background-color:var(--paper)}
-.mx thead th{position:sticky;top:0;z-index:2;height:34px;font-size:12px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost);vertical-align:bottom;padding-bottom:5px}
+.mx thead th{position:sticky;top:0;z-index:2}
+/* the head row, and its copies that a narrow screen repeats every 20 rows (tr.rh) */
+.mx thead th,.mx tr.rh>th{height:34px;font-size:12px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost);vertical-align:bottom;padding-bottom:5px}
+.mx tr.rh>th{border-top:1px solid var(--frost)}
 .mx td.pos,.mx th.pos{position:sticky;left:0;z-index:1;width:64px;min-width:64px;max-width:64px;text-align:right;color:var(--slate);font-size:13px;padding:0 8px 0 4px}
-.mx th.ml{position:sticky;left:64px;z-index:1;min-width:176px;max-width:176px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
+.mx th.ml{position:sticky;left:64px;z-index:1;min-width:160px;max-width:160px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
 .mx thead th.pos,.mx thead th.ml{z-index:3}
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
-.mx td.sc{text-align:left;min-width:96px;padding:0 8px}
+.mx td.sc{text-align:left;min-width:88px;padding:0 8px}
 .scn{font-weight:600}
 .unf,.rsc{font-size:12px;color:var(--slate);margin-left:3px;cursor:help}
 .rsc{color:var(--acc)}
 .mx a.hl{display:block;min-width:18px;color:var(--slate);text-decoration:none;line-height:24px}
-.mx thead th:has(>a.hl){padding-left:0;padding-right:0}
+.mx :is(thead,.rh) th:has(>a.hl){padding-left:0;padding-right:0}
 .mx thead th.wtfh:has(>a.hl){min-width:26px}
 .mx a.hl:hover{color:var(--acc);text-decoration:underline}
-.mx thead th.wtfh,.mx thead th.wtfh a.hl{color:var(--acc)}
-.mx thead th.annh,.mx thead th.annh a.hl{text-decoration:line-through;color:var(--slate)}
+.mx :is(thead,.rh) th.wtfh,.mx :is(thead,.rh) th.wtfh a.hl{color:var(--acc)}
+.mx :is(thead,.rh) th.annh,.mx :is(thead,.rh) th.annh a.hl{text-decoration:line-through;color:var(--slate)}
 .mx td.na{color:var(--slate);padding:0}
-.mx td.wsc{min-width:48px}
+.mx td.wsc{min-width:40px}
 .mx td.etk,.mx th.etk{min-width:48px;text-align:right;color:var(--slate);padding-right:8px}
 .cav{display:block;font-size:12px;line-height:1.15;white-space:normal;max-width:88px;margin-left:auto}
 .star{color:var(--slate)}
@@ -1812,7 +1835,7 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .icount{margin-top:0;margin-bottom:8px}
 /* the task cells: one glyph per state; the fill is the second channel */
 /* a task column is 20px with its border (the head's link has no side padding; a WTF column 26px, for its two-letter
-   head), so that the 45 columns of the coding matrix fit a 1440px screen with its scrollbar */
+   head), so that the 45 columns of the coding matrix fit a 1366px screen with its scrollbar */
 .mx td.ctr{width:20px;min-width:20px;max-width:20px;padding:0;border:1px solid var(--paper);font-size:13px;line-height:1;position:relative}
 td.ctr.g::before{content:"\2713";content:"\2713" / "решена";color:var(--pass)}
 td.ctr.r{background-color:var(--failbg);color:var(--fail);font-weight:600}
@@ -1822,7 +1845,10 @@ td.ctr.tr.tc::before{content:"\2026";content:"\2026" / "не закончила:
 td.ctr.tl::before{content:"\2026";content:"\2026" / "остановлена движком по длине"}
 td.ctr.tl,i.f.tl{background-image:repeating-linear-gradient(90deg,var(--fail) 0 3px,transparent 3px 5px);background-size:100% 2px;background-position:left bottom;background-repeat:no-repeat}
 td.ctr.ta::before{content:"\2298";content:"\2298" / "оборвана движком"}
-td.ctr.rp::after,td.ctr.ob::after,i.f.rp::after,i.p.ob::after{position:absolute;top:1px;right:1px;font-size:9px;line-height:1;font-weight:700;color:var(--acc)}
+/* the corner marks: accent on a passed cell, the cell's own glyph colour on a failed one (accent on the red fill would
+   be 4:1 in the light theme and 3.6:1 in the dark one; the fail colour is 5.9:1 and 7.6:1) */
+td.ctr.rp::after,td.ctr.ob::after,i.f.rp::after,i.p.ob::after{position:absolute;top:1px;right:1px;font-size:10px;line-height:1;font-weight:700;color:var(--acc)}
+td.ctr.r::after,i.f.rp::after{color:var(--fail)}
 td.ctr.rp::after{content:"\2191";content:"\2191" / "повтор прошёл"}
 td.ctr.ob::after{content:"+";content:"+" / "бюджет выше табличного"}
 td.ctr.rp.ob::after{content:"\2191+";content:"\2191+" / "повтор прошёл; бюджет выше табличного"}
@@ -1860,7 +1886,8 @@ i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
 .meth ul{margin:0;padding-left:20px}
 .meth li{max-width:76ch}
 .meth li{margin:8px 0}
-.meth code{font-size:13px}
+/* no monospace on the page: a code sample in the key or the method is set in the page's own type */
+.key code,.meth code{font:inherit;font-variant-numeric:tabular-nums}
 .meth-ru{font-size:13px;color:var(--slate);margin:16px 0 0}
 :root:not(:lang(en)) .meth-en,:root:not(:lang(en)) .ru-note{display:none}
 /* the overall table */
@@ -1915,14 +1942,50 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .fam{display:inline-flex;align-items:center;min-height:44px}
   #q{height:44px}
   input[type=range]{height:44px}
-  .read .lnk,footer .wrap a{display:inline-flex;align-items:center;min-height:44px;vertical-align:middle}
+  footer .wrap a{display:inline-flex;align-items:center;min-height:44px;vertical-align:middle}
+  /* the link inside a sentence gets its 44px through an invisible box, so that it does not open a gap between lines */
+  .read .lnk{position:relative}
+  .read .lnk::before{content:"";position:absolute;inset:-12px -4px}
   /* a column head opens its test's description: 24 x 44 on a phone (the columns grow from 20 to 24); the same
      descriptions are a 44px tap away under the tab "Описание тестов" */
   .mx td.ctr{width:22px;min-width:22px;max-width:22px}
-  .mx thead th a.hl{line-height:44px;min-width:24px}
-  .mx thead th:has(>a.hl){padding-bottom:0}
+  .mx :is(thead,.rh) th a.hl{line-height:44px;min-width:24px}
+  .mx :is(thead,.rh) th:has(>a.hl){padding-bottom:0}
   .mx tr.tiemore td{padding-left:8px}
   .mx tr.tiemore .lnk{max-width:calc(100vw - 96px)}
+  /* the small marks that open a tip (+N, «своё место», «вне зачёта», *N, ↑N): a 44px tap area around each; a name cell
+     that holds one is lifted above the next row's, so that the next row does not cut the area */
+  .mx .fb:not(:empty),.mx .nrb,.mx .unf,.mx .rsc{position:relative}
+  .mx .fb:not(:empty)::before,.mx .nrb::before,.mx .unf::before,.mx .rsc::before{content:"";position:absolute;inset:-14px -8px}
+  .mx tbody th.ml:has(.fb:not(:empty)),.mx tbody th.ml:has(.nrb){z-index:2}
+  /* the answer list as cards below 900px: between 600 and 899px its eight columns squeezed the names to 110px */
+  .ans thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .axm{display:block;margin:0 0 2px 48px}
+  table.ans,.ans tbody{display:block}
+  .ans tr.r{display:flex;flex-wrap:wrap;align-items:baseline;padding:8px 0}
+  .ans tr.r::before{content:"";order:4;flex-basis:100%;height:0}
+  .ans tr.r>*{height:auto;padding:0}
+  .ans tr.r .c-pos{order:1;flex:none;width:48px;white-space:nowrap}
+  .ans tr.r .c-name{order:2;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .ans tr.r .fam{display:flex;margin:0;padding:0}
+  .ans tr.r .c-i{order:3;width:auto;padding-left:8px}
+  .ans tr.r .c-gb{order:5;width:auto;margin-left:48px;font-size:13px}
+  .ans tr.r .c-gb::after{content:"\00a0" attr(data-l)}
+  .ans tr.r .c-s{order:6;width:auto;margin-left:12px;font-size:13px}
+  .ans tr.r .c-s::before{content:attr(data-l) "\00a0";color:var(--slate);font-weight:400}
+  .ans tr.r .c-ci{order:8;flex:1 1 100%;margin:6px 0 0 48px;min-width:0;width:auto}
+  .ans tr.r .trk{height:12px}
+  .ans tr.r .trk::before,.ans tr.r .trk .wk{top:5px}
+  .ans tr.r .trk .dt{top:2px}
+  .ans tbody.tie td.c-pos{box-shadow:none}
+  .ans tr.more,.ans tr.mem{display:block;padding-left:48px}
+  .ans tr.more td,.ans tr.mem td{display:block;padding:0;height:auto}
+  .ans tr.more td:first-child,.ans tr.mem td:first-child{display:none}
+  .ans tr.mem[hidden]{display:none}
+  /* the rows past the fifth of a long tie group stay folded until the link under them is pressed (the card rule
+     above would show them: it is as specific and comes later than the rule that hides them) */
+  .ans tr.r.tx{display:none}
+  .ans tbody.open tr.r.tx{display:flex}
 }
 @media (max-width:599px){
   .wrap,.hbar{padding-left:16px;padding-right:16px}
@@ -1937,30 +2000,6 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .ranksw{display:flex;width:100%}
   .ranksw button{flex:1;padding:0 2px;font-size:13px;white-space:nowrap}
   #lead{font-size:16px}
-  .ans thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .axm{display:block;margin:0 0 2px 48px}
-  table.ans,.ans tbody{display:block}
-  .ans tr.r{display:flex;flex-wrap:wrap;align-items:baseline;padding:8px 0}
-  .ans tr.r::before{content:"";order:4;flex-basis:100%;height:0}
-  .ans tr.r>*{height:auto;padding:0}
-  .ans tr.r .c-pos{order:1;flex:none;width:48px;white-space:nowrap}
-  .ans tr.r .c-name{order:2;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-  .ans tr.r .fam{display:flex;margin:0;padding:0}
-  .ans tr.r .c-i{order:3;width:auto;padding-left:8px}
-  .ans tr.r .c-gb{order:5;width:auto;margin-left:48px;font-size:13px}
-  .ans tr.r .c-gb::after{content:" " attr(data-l)}
-  .ans tr.r .c-s{order:6;width:auto;margin-left:12px;font-size:13px}
-  .ans tr.r .c-s::before{content:attr(data-l) " ";color:var(--slate);font-weight:400}
-  .ans tr.r .c-ci{order:8;flex:1 1 100%;margin:6px 0 0 48px;min-width:0;width:auto}
-  .ans tr.r .trk{height:12px}
-  .ans tr.r .trk::before,.ans tr.r .trk .wk{top:5px}
-  .ans tr.r .trk .dt{top:2px}
-  .ans tbody.tie td.c-pos{box-shadow:none}
-  .ans tr.more,.ans tr.mem{display:block;padding-left:48px}
-  .ans tr.more td,.ans tr.mem td{display:block;padding:0;height:auto}
-  .ans tr.more td:first-child,.ans tr.mem td:first-child{display:none}
-  .ans tr.mem[hidden]{display:none}
-  .ans tbody.open tr.tx{display:flex}
   .folds{padding:0 8px}
   .control{flex-direction:column;align-items:stretch}
   #q{width:100%;font-size:16px}
@@ -1971,6 +2010,8 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .wgrid{grid-template-columns:1fr}
   .test .brief,.test details{margin-left:0}
 }
+/* 600-719px: the title takes a line of its own (squeezed beside the tabs it broke into four lines) */
+@media (min-width:600px) and (max-width:719px){.hbar{flex-wrap:wrap;padding-top:8px;padding-bottom:4px;gap:4px 8px}h1{flex:1 1 100%}}
 @media (max-width:359px){.ranksw{display:grid;grid-template-columns:1fr 1fr}}
 </style>
 </head>
@@ -2018,7 +2059,7 @@ __BANNER__
 <div class="cg"><input id="q" type="search" placeholder="@@q_ph@@" data-i18n-ph="q_ph" autocomplete="off" spellcheck="false" aria-label="@@q_aria@@" data-i18n-label="q_aria"/><label class="rex"><input type="checkbox" id="rex"/> regex</label><button type="button" class="info" data-tip-key="search_tip" aria-label="@@search_info@@" data-i18n-label="search_info">?</button><span class="scount" id="scount"></span></div>
 </section>
 <p class="mxstat" id="mxstat" role="status"></p>
-<section class="mx" id="integral"><details class="fold mxd" id="mx-i"><summary><span class="ft" data-i18n="mx_i_t">@@mx_i_t@@</span> <span class="sub" data-i18n="mx_i_sub">@@mx_i_sub@@</span></summary>
+<section class="mx" id="integral"><details class="fold mxd" id="mx-i"><summary><h3 class="ft" data-i18n="mx_i_t">@@mx_i_t@@</h3> <span class="sub" data-i18n="mx_i_sub">@@mx_i_sub@@</span></summary>
 <div class="fbody">
 <details class="wts"><summary data-i18n="wts">@@wts@@</summary>
 <div class="wgrid">
@@ -2042,11 +2083,11 @@ __BANNER__
 <p class="foot">@@!foot@@</p>
 </div></details></section>
 __MATS__
-<details class="fold" id="key"><summary><span class="ft" data-i18n="key_t">@@key_t@@</span> <span class="sub" data-i18n="key_sub">@@key_sub@@</span></summary>
+<details class="fold" id="key"><summary><h3 class="ft" data-i18n="key_t">@@key_t@@</h3> <span class="sub" data-i18n="key_sub">@@key_sub@@</span></summary>
 <div class="fbody key">
 __KEY__
 </div></details>
-<details class="meth"><summary data-i18n="meth_t">@@meth_t@@</summary>
+<details class="meth"><summary><h3 class="ft" data-i18n="meth_t">@@meth_t@@</h3></summary>
 <div class="fbody">
 __METH_EN__
 <ul lang="ru">
@@ -2076,7 +2117,9 @@ function uiParam(n){ try{ if(typeof location.search!=='string') return null; ret
 // Light unless the reader chose dark: the system setting is not followed (the owner's decision)
 const uiTt=document.getElementById('tt');
 function uiDark(){ return root.getAttribute('data-theme')==='dark'; }
-function uiThemeSync(){ if(uiTt) uiTt.setAttribute('aria-pressed',uiDark()?'true':'false'); }
+function uiThemeSync(){ if(uiTt) uiTt.setAttribute('aria-pressed',uiDark()?'true':'false');
+  // the colour of the browser's own bar follows the page's theme (the boot script sets it for a stored dark choice)
+  const m=document.querySelector('meta[name=theme-color]'); if(m&&m.setAttribute) m.setAttribute('content',uiDark()?'#0F1419':'#FFFFFF'); }
 uiTt.addEventListener('click',()=>{ const t=uiDark()?'light':'dark'; root.setAttribute('data-theme',t); uiSet('bench-theme',t); uiThemeSync(); });
 // ---- tabs
 const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
@@ -2128,9 +2171,14 @@ function buildMatcher(){
   }catch(e){ qEl.classList.add('bad'); return null; }
 }
 function nameOf(k){ return (MD[k]&&MD[k].label)?MD[k].label:k; }
+// A small mark of a matrix that opens a tip (+N, «вне зачёта», *N, ↑N) is a button: the Tab key reaches it, Enter or a
+// click opens its tip, and a screen reader reads the tip as its description. An empty mark is none.
+function uiMark(e){ if(!e||!e.setAttribute) return;
+  if(e.textContent&&e.getAttribute('title')){ e.setAttribute('role','button'); e.setAttribute('tabindex','0'); }
+  else { e.removeAttribute('role'); e.removeAttribute('tabindex'); } }
 
 function render(){
-  const b=+sl.value; ou.textContent=b+' '+tr(uiLang,'gb');
+  const b=+sl.value; ou.textContent=b+'\u00a0'+tr(uiLang,'gb');
   const re=buildMatcher(), collapse=famEl.checked;
   const seen=new Set(),fit=new Set(),shown=new Set();
   // Families collapsed: the places in the matrices (the № column and the cross-table places) count
@@ -2139,8 +2187,8 @@ function render(){
   const CP=collapse?{c:collapsedPos(SC.c,FAMK),t:collapsedPos(SC.t,FAMK),r:collapsedPos(SC.r,FAMK)}:null;
   document.querySelectorAll('table[data-suite]').forEach(tbl=>{
     const suite=tbl.dataset.suite;
-    // the fold rows of long tie groups are built by the previous render: drop them first
-    tbl.querySelectorAll('tr.tiemore').forEach(x=>{ if(x.classList.contains('tiemore')&&x.parentNode) x.parentNode.removeChild(x); });
+    // the fold rows of long tie groups and the repeated head rows are built by the previous render: drop them first
+    tbl.querySelectorAll('tr.tiemore,tr.rh').forEach(x=>{ if((x.classList.contains('tiemore')||x.classList.contains('rh'))&&x.parentNode) x.parentNode.removeChild(x); });
     const st=Array.prototype.map.call(tbl.querySelectorAll('tr[data-v]'),row=>{
       const m=row.dataset.m,xr=row.querySelector('.xr');
       if(row.dataset.p0===undefined){ row.dataset.p0=row.cells[0].textContent; if(xr) row.dataset.x0=xr.textContent; }
@@ -2163,17 +2211,21 @@ function render(){
       s.tr.classList.toggle('dim',!s.okV);
       s.tr.classList.toggle('hv',!s.okV&&!uiMxAll);
       s.tr.classList.toggle('hid',!s.okQ||(collapse&&!!s.f&&!mine));
-      const fb=s.tr.querySelector('.fb');
+      // the mark of a family's row (+N, «своё место»): its span is made here, at the end of the name cell
+      let fb=s.tr.querySelector('.fb');
+      if(!fb&&s.f&&s.tr.cells[1]&&s.tr.cells[1].insertAdjacentHTML){ s.tr.cells[1].insertAdjacentHTML('beforeend','<span class="fb"></span>'); fb=s.tr.querySelector('.fb'); }
       if(fb){ const n=mine?(vis[s.f]||0)-((s.okQ&&(s.okV||uiMxAll))?1:0):0;
         // a weaker representative: the family's best row is hidden by a filter, so this row stands at the place it would
-        // hold as the family's only row (collapsedPos), which can differ from its neighbours'. The row always says so:
-        // in the tip of +N, or - when no other row of the family is shown - with the mark "семейство" and its own tip
+        // hold as the family's only row (collapsedPos), which can differ from its neighbours'. The row always says so in
+        // words, "своё место" (own place): after +N, or - when no other row of the family is shown - as
+        // "семейство: своё место"; the tip says why. The rule texts of the page name this exception
         const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos&&(!bs.okQ||(!bs.okV&&!uiMxAll));
         s.weaker=!!weaker;
-        fb.textContent=n>0?('+'+n):(weaker?tr(uiLang,'fam_mark'):'');
-        if(fb.classList) fb.classList.toggle('fw',!!weaker&&!(n>0));
+        fb.textContent=n>0?('+'+n+(weaker?tr(uiLang,'fam_own'):'')):(weaker?tr(uiLang,'fam_mark'):'');
+        if(fb.classList) fb.classList.toggle('fw',!!weaker);
         fb.title=n>0?(fmt(tr(uiLang,'fam_title'),{f:FAMN[s.f]||s.f,n:n})+(weaker?tr(uiLang,'fam_weaker'):''))
-                    :(weaker?fmt(tr(uiLang,'fam_weaker0'),{f:FAMN[s.f]||s.f}):''); }
+                    :(weaker?fmt(tr(uiLang,'fam_weaker0'),{f:FAMN[s.f]||s.f}):'');
+        uiMark(fb); }
     });
     // the groups as drawn: a run of visible rows with one score (mxRuns). A group starts with a rule and prints its
     // place once; a weaker representative inside it prints its own place. A group of more than 12 visible rows
@@ -2188,6 +2240,20 @@ function render(){
       if(fold&&on[g.i+4].tr.insertAdjacentHTML)
         on[g.i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:g.p}))+'</button></td></tr>');
     });
+    // Below 900px the column heads cannot stick (the table scrolls sideways in its own box while the page scrolls
+    // down): the head row is repeated, as a copy that screen readers and the Tab key skip, before the first group
+    // that starts after 20 rows shown - so that it never splits a tie group - or inside a long open group after 40
+    const hr=tbl.tHead&&tbl.tHead.rows&&tbl.tHead.rows[0];
+    if(hr&&hr.cloneNode&&!uiWide.matches){
+      const vr=on.filter(s=>!s.tr.classList.contains('tie-x'));
+      let since=0;
+      vr.forEach((s,x)=>{
+        if(x>0&&x<vr.length-1&&((since>=20&&s.tr.classList.contains('gs'))||since>=40)){
+          const c=hr.cloneNode(true); c.className='rh'; c.setAttribute('aria-hidden','true');
+          c.querySelectorAll('[title],[data-i18n],[data-i18n-html],a').forEach(e=>{ ['title','data-i18n','data-i18n-html'].forEach(a=>e.removeAttribute(a)); if(e.tagName==='A') e.setAttribute('tabindex','-1'); });
+          s.tr.before(c); since=0; }
+        since++; });
+    }
   });
   // the line for the family switch: what "collapsed" means for the places, and - when some rows do not
   // fit the GPU-memory setting - where the matrices and the integral table then count differently
@@ -2196,7 +2262,7 @@ function render(){
   // the switch is a visible button as well: it says what a click will do, with the numbers
   if(famAll) famAll.textContent=famButton(collapse,Object.keys(MD).length,FAMHID,uiLang);
   cn.textContent=fitLine(fit.size,seen.size,uiLang);
-  sl.setAttribute('aria-valuetext',b+' '+tr(uiLang,'gb')+' — '+fitLine(fit.size,seen.size,uiLang));
+  sl.setAttribute('aria-valuetext',b+'\u00a0'+tr(uiLang,'gb')+' — '+fitLine(fit.size,seen.size,uiLang));
   scEl.textContent = re ? fmt(tr(uiLang,'found'),{n:shown.size}) : '';
   const ms=document.getElementById('mxstat'); if(ms) ms.textContent=fmt(tr(uiLang,uiMxAll?'mxstat_all':'mxstat'),{gb:b,fit:fit.size,total:seen.size,fam:collapse?tr(uiLang,'mxstat_fam'):''});
   const ma=document.getElementById('mxall'); if(ma) ma.setAttribute('aria-pressed',uiMxAll?'true':'false');
@@ -2330,9 +2396,9 @@ function fmtPos(p){ return p[0]===p[1]?String(p[0]):(p[0]+'–'+p[1]); }
 // matrices. That is by design (2.4, 2.10 of the methodology).
 function famNote(collapse,allFit,lang){
   if(!collapse) return '';
-  if(lang==='en') return 'families collapsed: places in every table count each family once'+(allFit?'':'. In the matrices a family stands at its best row even when that row does not fit the chosen memory; the overall table counts places only among rows that fit, so places there and in the matrices may differ now');
+  if(lang==='en') return 'families collapsed: places in every table count each family once'+(allFit?'':'. In the matrices the other rows count a family at its best row even when that row does not fit the chosen memory, and the row that then stands for the family is marked "own place": it stands as if it were the family\'s only row; the overall table counts places only among rows that fit, so places there and in the matrices may differ now');
   const base='семейства свёрнуты: места во всех таблицах считают каждое семейство один раз';
-  return allFit?base:base+'. В матрицах семейство стоит по своей лучшей строке, даже если она не помещается в выбранную память; интегральная таблица считает места только среди помещающихся строк, поэтому места в ней и в матрицах сейчас могут различаться';
+  return allFit?base:base+'. В матрицах остальные строки считают семейство по его лучшей строке, даже если она не помещается в выбранную память, а строка, которая тогда стоит за семейство, помечена «своё место»: она стоит так, будто в семействе она одна; интегральная таблица считает места только среди помещающихся строк, поэтому места в ней и в матрицах сейчас могут различаться';
 }
 // The label of the button next to the family switch. PURE (no DOM).
 //   collapse  the switch is on (the page's default)      all     rows of the page (models)
@@ -2418,22 +2484,24 @@ function answerHTML(A,MD,lang){
     '<th scope="col" class="c-s'+on('c')+'">'+T('rank_c')+'</th><th scope="col" class="c-s'+on('t')+'">'+T('rank_t')+'</th>'+
     '<th scope="col" class="c-s'+on('r')+'">'+T('rank_r')+'</th></tr></thead>';
   A.groups.forEach((g,gi)=>{
-    const tie=g.rows.length>1,pl=g.p1===g.p2?String(g.p1):(g.p1+'–'+g.p2);
+    // a long tie group shows its first 5 rows and a line that opens the rest; from 7 rows on, so that the line never
+    // takes the place of the one row it would hide
+    const tie=g.rows.length>1,big=g.rows.length>6,pl=g.p1===g.p2?String(g.p1):(g.p1+'–'+g.p2);
     h+='<tbody class="g'+(tie?' tie':'')+'">';
     g.rows.forEach((r,i)=>{
       const m=MD[r.k],n=r.mem.length;
       const fam=n?('<button type="button" class="fam" aria-expanded="false" data-fam="'+gi+'-'+i+'" aria-label="'+escH(fmt(T('fam_aria'),{label:r.label,n:n}))+'">+'+n+' '+plural(l,'n_deriv',n)+'</button>'):'';
       const sc=s=>'<td class="c-s'+on(s)+'" data-l="'+T('s_'+s)+'">'+(m[s]?(fmtn(m[s][0])+'/'+m[s][1]):'—')+'</td>';
       const pos=i===0?('<span class="pl">'+pl+'</span>'+(tie?'<span class="tl">'+T('tied')+'</span>':'')):('<span class="sr">'+pl+'</span>');
-      h+='\n<tr class="r'+(i>=5?' tx':'')+'" data-k="'+escH(r.k)+'"><td class="c-pos">'+pos+'</td>'+
+      h+='\n<tr class="r'+(big&&i>=5?' tx':'')+'" data-k="'+escH(r.k)+'"><td class="c-pos">'+pos+'</td>'+
         '<th scope="row" class="c-name"><span class="nm" translate="no">'+escH(r.label)+'</span>'+fam+'</th>'+
         '<td class="c-gb'+(m.vs?' est':'')+'" data-l="'+T('gb')+'">'+r.vram+'</td>'+
         '<td class="c-i">'+r.I.toFixed(3)+'</td>'+
         '<td class="c-ci"><span class="trk" role="img" aria-label="'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'" title="'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'">'+whisker(r)+'</span></td>'+
         sc('c')+sc('t')+sc('r')+'</tr>';
-      if(n) h+='\n<tr class="mem" hidden><td></td><td colspan="7"><ul>'+r.mem.map(x=>'<li><span translate="no">'+escH(x.label)+'</span> <b>'+x.I.toFixed(3)+'</b> <span class="gbm'+(MD[x.k].vs?' est':'')+'">'+x.vram+' '+T('gb')+'</span></li>').join('')+'</ul></td></tr>';
+      if(n) h+='\n<tr class="mem" hidden><td></td><td colspan="7"><ul>'+r.mem.map(x=>'<li><span translate="no">'+escH(x.label)+'</span> <b>'+x.I.toFixed(3)+'</b> <span class="gbm'+(MD[x.k].vs?' est':'')+'">'+x.vram+'\u00a0'+T('gb')+'</span></li>').join('')+'</ul></td></tr>';
     });
-    if(g.rows.length>5){ const n=g.rows.length-5;
+    if(big){ const n=g.rows.length-5;
       h+='\n<tr class="more"><td></td><td colspan="7"><button type="button" class="lnk" data-more="'+gi+'" data-n="'+n+'" aria-expanded="false">'+fmt(T('more'),{n:n})+'</button></td></tr>'; }
     h+='</tbody>';
   });
@@ -2472,17 +2540,21 @@ function buildIntegral(b,re){
   const T=k=>tr(uiLang,k);
   const sc=(m,s)=>m[s]?('<td class="num mval'+(res.K[s]>0?'':' off')+'">'+fmtn(m[s][0])+'/'+m[s][1]+'</td>')
                       :'<td class="num miss" title="'+T('miss_title')+'">—</td>';
-  body.innerHTML = shown.length ? shown.map(r=>{
+  let prev=null;
+  body.innerHTML = shown.length ? shown.map((r,i)=>{
     const m=MD[r.k];
     const dv=m.dv?('<span class="dv" title="'+escH(uiTipEn(m.dv[1]))+'">'+escH(uiDvTag(m.dv[0]))+'</span>'):'';
     const pos=r.ranked?(r.pos1===r.pos2?String(r.pos1):(r.pos1+'–'+r.pos2)):'—';
-    const fam=r.hidden?('<span class="fb" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden}))+'">+'+r.hidden+'</span>'):'';
+    const fam=r.hidden?('<span class="fb" role="button" tabindex="0" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden}))+'">+'+r.hidden+'</span>'):'';
     const wtf=m.w?(fmtn(m.w[0])+'/'+m.w[2]+(m.w[1]<m.w[2]?' ('+m.w[1]+')':'')):'·';
     // a row registered as unranked: the same badge as in the matrices, with its conditions in the tooltip
     const nrT=m.nr?((uiLang==='en'&&uiI18n.nr&&uiI18n.nr[r.k])||m.nr[1]):'';
-    const nrb=m.nr?('<span class="nrb" title="'+escH(nrT)+'">'+T('nr_badge')+'</span>'):'';
+    const nrb=m.nr?('<span class="nrb" role="button" tabindex="0" title="'+escH(nrT)+'">'+T('nr_badge')+'</span>'):'';
     const why=m.nr?escH(nrT):T('no_place');
-    return '<tr data-v="'+r.vram+'" data-m="'+escH(r.k)+'"'+(r.ranked?'':' class="unr"')+'>'+
+    // as in the matrices, a tie group prints its place once, on its first row, and a rule sets it apart
+    const tie=x=>!!x&&x.indexOf('–')>0, cl=[r.ranked?'':'unr', i&&pos!==prev&&(tie(pos)||tie(prev))?'gs':'', i&&pos===prev&&pos!=='—'?'prep':''].filter(Boolean).join(' ');
+    prev=pos;
+    return '<tr data-v="'+r.vram+'" data-m="'+escH(r.k)+'"'+(cl?' class="'+cl+'"':'')+'>'+
       '<td class="pos">'+pos+'</td>'+
       '<th scope="row" class="ml">'+escH(r.label)+nrb+fam+'</th>'+
       '<td class="num'+(m.vs?' est':'')+'">'+r.vram+'</td>'+
@@ -2527,6 +2599,7 @@ function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w
   w.classList.toggle('fr',over&&tw.scrollLeft+tw.clientWidth<tw.scrollWidth-4); }); }
 // the heights of the sticky header and of the toolbar, for the CSS: the height of a table's box, where a fold lands
 const uiBar=document.getElementById('mxbar'),uiHead=document.querySelector('header.top'),uiWide=matchMedia('(min-width:900px)');
+if(uiWide.addEventListener) uiWide.addEventListener('change',()=>render());
 function uiBars(){ root.style.setProperty('--hh',(uiHead?uiHead.offsetHeight:56)+'px'); root.style.setProperty('--tbh',(uiBar?uiBar.offsetHeight:0)+'px'); }
 if(typeof ResizeObserver!=='undefined'){ const ro=new ResizeObserver(()=>uiBars()); if(uiBar) ro.observe(uiBar); if(uiHead) ro.observe(uiHead); }
 else addEventListener('resize',uiBars);
@@ -2572,6 +2645,8 @@ uiRes.addEventListener('pointerdown',e=>{ uiPtr=e.pointerType||'mouse'; },{passi
 uiRes.addEventListener('click',e=>{
   const t=e.target; if(!t||!t.closest) return;
   let x;
+  if((x=t.closest('a.hl'))){ const id=(x.getAttribute('href')||'').slice(1); if(document.getElementById(id)){ e.preventDefault(); gotoDesc(id); } return; }
+  if((x=t.closest('.mx [role=button][title]'))){ uiTipShow(x,x.getAttribute('title')); return; }
   if((x=t.closest('.presets button'))){ sl.value=x.dataset.gb; uiSet('bench-gb',sl.value); render(); return; }
   if((x=t.closest('.ranksw button'))){ uiMode=x.dataset.mode; render(); return; }
   if((x=t.closest('button.fam'))){ const row=x.closest('tr'),m=row&&row.nextElementSibling;
@@ -2597,7 +2672,8 @@ uiRes.addEventListener('click',e=>{
   }
   uiTipHide();
 });
-addEventListener('keydown',e=>{ if(e.key==='Escape') uiTipHide(); });
+addEventListener('keydown',e=>{ if(e.key==='Escape'){ uiTipHide(); return; }
+  const t=e.target; if((e.key==='Enter'||e.key===' ')&&t&&t.matches&&t.matches('.mx [role=button][title]')){ e.preventDefault(); uiTipShow(t,t.getAttribute('title')); } });
 // the tip is placed in page coordinates and moves with its target; it closes once the page has really scrolled away
 // (not on the few pixels of a layout adjustment or of a phone's address bar)
 addEventListener('scroll',()=>{ if(uiTipFor&&Math.abs(scrollY-uiTipY)>48) uiTipHide(); },{passive:true});
@@ -2659,6 +2735,10 @@ function applyLang(l,save){
     if(b) b.textContent=(l==='en'&&en)?en.b:ru[1];
     if(an) an.textContent=(l==='en'&&AN[m[2]])?AN[m[2]]:ru[2];
   });
+  // the three labels of an opened test card are the page's own words; the texts under them stay Russian
+  const LAB=['lab_task','lab_answer','lab_check'];
+  document.querySelectorAll('.detail').forEach(d=>{ Array.prototype.forEach.call(d.querySelectorAll('.lab'),(e,i)=>{ if(i>2) return;
+    e.textContent=uiT(LAB[i]); if(l==='en') e.setAttribute('lang','en'); else e.removeAttribute('lang'); }); });
   uiTips(l);
   document.querySelectorAll('#langsw button').forEach(x=>x.setAttribute('aria-pressed',x.getAttribute('data-lang')===l?'true':'false'));
   if(save) uiSet('bench-lang',l);   // only the reader's click is remembered, not a ?lang= in a shared link
@@ -2669,10 +2749,10 @@ function gotoDesc(id){const el=document.getElementById(id);if(!el)return;showTab
   requestAnimationFrame(()=>{el.scrollIntoView({behavior:RM.matches?'auto':'smooth',block:'center'});
     if(!el.hasAttribute('tabindex'))el.setAttribute('tabindex','-1');el.focus({preventScroll:true});
     el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');});}
-document.querySelectorAll('a.hl').forEach(a=>a.addEventListener('click',function(e){const id=this.getAttribute('href').slice(1);if(document.getElementById(id)){e.preventDefault();gotoDesc(id);}}));
 if(location.hash.length>1){const id=location.hash.slice(1);if(/^d-/.test(id)&&document.getElementById(id))setTimeout(()=>gotoDesc(id),60);}
 // ---- start: the address or the stored memory size, the folds named in the address, then the first render
 if(uiGbStart!==null) sl.value=uiGbStart;
+document.querySelectorAll('.mx .unf,.mx .rsc,.mx .nrb').forEach(uiMark);
 (function(){ const o=uiParam('open'); if(!o) return; o.split(',').forEach(n=>{ const d=uiFold(n.trim()); if(d) d.open=true; }); uiFoldSync(); })();
 uiThemeSync();
 render();
@@ -2703,9 +2783,9 @@ TIPI = {
            "набором задач не различаются", E["tip_i_ci"]),
     "WTF": (WTF_TIP + " В I и в место не входит",
             fmt(E["tip_i_wtf"], n=NW, ann=(" (" + ann_note_en("c") + ")") if c_ann else "")),
-    "SPD": ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет. Справочно: на место не влияет и "
-            "ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это записал; без метки "
-            "размещение не записано", E["tip_i_spd"]),
+    "SPD": ("Средняя скорость генерации по всем оценённым задачам набора, зачтённым и нет; " + SPD_CAP_RU + ". Справочно: на "
+            "место не влияет и ничью не разбивает. Метка 1к / 2к — на скольких видеокартах шёл прогон, если раннер это "
+            "записал; без метки размещение не записано", fmt(E["tip_i_spd"], cap="{:,}".format(MT.SPEED_CAP))),
 }
 
 _sub = {
@@ -2780,15 +2860,16 @@ _slot = '<script id="i18n" type="application/json">__I18N__</script>'
 if _html.count(_slot) != 1:
     die("page template: the i18n block must appear once")
 # The page must stay no larger than the page before the redesign (1.2 MB), so its style sheet and script go out
-# without their comments (about 12 KB; they stay here, in the template): /* ... */ in the style sheet, and in the
-# script every line that is a // comment as a whole. The script has no template literal and no string that spans
-# lines, so a line that begins with // is always a comment.
-_html = re.sub(r"(?s)(<style>)(.*?)(</style>)", lambda m: m.group(1) + re.sub(r"(?s)/\*.*?\*/\n?", "", m.group(2)) + m.group(3), _html, count=1)
+# without their comments and their indentation (about 14 KB; both stay here, in the template): /* ... */ in the style
+# sheet, and in the script every line that is a // comment as a whole. The script has no template literal and no
+# string that spans lines, so a line that begins with // is always a comment and the spaces that begin a line are
+# never part of a string.
+_html = re.sub(r"(?s)(<style>)(.*?)(</style>)", lambda m: m.group(1) + "\n".join(ln.lstrip() for ln in re.sub(r"(?s)/\*.*?\*/\n?", "", m.group(2)).split("\n")) + m.group(3), _html, count=1)
 _js_at = _html.rindex("<script>")
 _js_end = _html.index("</script>", _js_at)
 if "`" in re.sub(r"(?m)^\s*//.*$", "", _html[_js_at:_js_end]):
     die("page template: the page script holds a template literal - its comment lines cannot be left out safely")
-_html = _html[:_js_at] + "\n".join(ln for ln in _html[_js_at:_js_end].split("\n") if not ln.lstrip().startswith("//")) + _html[_js_end:]
+_html = _html[:_js_at] + "\n".join(ln.lstrip() for ln in _html[_js_at:_js_end].split("\n") if not ln.lstrip().startswith("//")) + _html[_js_end:]
 _html = _html.replace(_slot, _slot.replace("__I18N__", json.dumps(I18N, ensure_ascii=False).replace("</", "<\\/")))
 # a line longer than this outside the three data blocks makes the page hard to read and to diff
 _long = [i + 1 for i, ln in enumerate(_html.split("\n")) if len(ln) > 20000 and not ln.lstrip().startswith("<script id=")]
