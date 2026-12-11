@@ -153,6 +153,14 @@ Three tests came with the review of that integration pass (2026-12-06):
        check). SECURITY.md, sections 7 and 8, lists which mitigation each test of F and K
        was seen to protect in that way - and the two it could not be shown for.
 
+  N, b13, j2, k7   the external audit of 2026-12-11 (section 6.1 of its reports a6 and a8):
+                python -B selftest_coding.py --grader <copy of commit 931675d>/grader.py
+That is the grader the audit read. It fails every test of N (n1 - n8), b13 and j2, whose
+expectation the audit changed on purpose (text in front of a reasoning block that is opened and
+never closed is the answer, as in response_norm.delivered_text), and k7 (three names whose '..' appears only
+once '<>:"|?*' are taken out). The PATH of a graded program off Windows is held against the
+metered child of the WTF selftests by selftest_wtf.py (d7).
+
 The run keeps everything in one private directory under the system temp directory (set TEMP /
 TMP to put it elsewhere) and removes it when it is over.
 """
@@ -498,8 +506,11 @@ def b13_reasoning_tags_are_found_in_linear_time():
     check(took < 2.0, f"tag search is not linear: {took:.1f}s for 8,000 unclosed opening tags")
     at = g.answer_text
     check(at("<|content_thinking|>a<|end_message|>" * 3000 + "ANS") == "ANS", "every pair is still found")
-    check(at("<|content_thinking|>a<|end_message|>X<|content_thinking|>b") == "b",
-          "an opening tag after the last pair closes nothing - it opens a block that is never closed (group J)")
+    # (changed on 2026-12-11, external audit 6.1: the text in front of the open block is the answer - it was "b")
+    check(at("<|content_thinking|>a<|end_message|>X<|content_thinking|>b") == "X",
+          "an opening tag after the last pair closes nothing - it opens a block that is never closed, behind the answer X (group J)")
+    check(at("<|content_thinking|>a<|end_message|><|content_thinking|>b") == "b",
+          "... with nothing in front of it, what is inside the open block (group J)")
     check(at("<|content_thinking|>a<|content_thinking|>b<|end_message|>X<|end_message|>") == "X<|end_message|>",
           "a pair runs from an opening tag to the FIRST end tag after it")
     check(at("<|CONTENT_THINKING|>a<|END_MESSAGE|>X") == "X", "case-insensitive, as before")
@@ -1811,14 +1822,19 @@ def j2_where_the_open_block_begins_and_what_is_in_front_of_it():
     # The same rule as response_norm.delivered_text(), which the text and reasoning graders call.
     at = g.answer_text
     check(at("<think>a<think>b") == "a<think>b", "the block opens at the FIRST opening tag; a later one is text inside it")
-    check(at("cot</think>X<think>Y") == "Y", "after the last closing tag, an opening tag that is never closed")
+    # (changed on 2026-12-11, external audit 6.1: text in front of the open block is the answer - it was "Y")
+    check(at("cot</think>X<think>Y") == "X", "after the last closing tag, text and then an opening tag that is never closed: the text")
+    check(at("cot</think><think>Y") == "Y", "... with nothing in front of the open block: what is inside it")
     check(at("X<think>") == "X" and at("X<|channel>thought\n") == "X", "nothing after the tag: the tag is stray markup, the text in front of it is the answer")
     check(ok(T_PY, fence(GOOD) + "\n<think>") and not ok(T_PY, fence(BAD) + "\n<think>\n"), "... graded as such")
+    # Until the external audit of 2026-12-11 (6.1) the open block won: the two checks below were
+    # "not ok" - a second thought after the answer replaced it, unlike response_norm.delivered_text.
     resp = fence(GOOD) + "\n<think>\nor maybe this instead:\n" + fence(BAD)
-    check(not ok(T_PY, resp, dict(FINISHED, response=resp)), "finished inside a re-opened block: its content is what the model ended with")
+    check(ok(T_PY, resp, dict(FINISHED, response=resp)), "finished inside a re-opened block: the answer in front of it stands")
     check(ok(T_PY, resp, dict(TRUNCATED, response=resp)), "(unfinished, rule 2: the open block is dropped and the delivered answer stands)")
+    check(not ok(T_PY, fence(BAD) + "\n<think>\nor maybe this instead:\n" + fence(GOOD)), "... and a wrong answer is not rescued by the block behind it")
     musing = fence(GOOD) + "\n<think>\nHmm, should negative numbers be rejected? No."
-    check(not ok(T_PY, musing, dict(FINISHED, response=musing)), "an open block with text in it replaces what stood in front of it, code or not")
+    check(ok(T_PY, musing, dict(FINISHED, response=musing)), "an open block with text in it does not replace what stands in front of it")
     for same in (fence(GOOD), GOOD, "Here you go:\n" + fence(GOOD) + "\nDone.", "x<|channel|>finally<|message|>y"):
         check(at(same) == same, "no reasoning tag at all: the response is graded whole")
 
@@ -2217,7 +2233,8 @@ def k7_a_model_named_project_file_stays_inside_the_sandbox():
     absolute = os.path.join(ROOT, "escaped_abs.py")
     names = ["../../escaped_1.py", "../../../escaped_2.py", "..\\..\\escaped_3.py", "pkg/../../../escaped_4.py",
              "./../../escaped_5.py", "../..//escaped_6.py", absolute, absolute.replace("\\", "/"),
-             "//?/" + absolute.replace("\\", "/"), "\\\\?\\" + absolute]
+             "//?/" + absolute.replace("\\", "/"), "\\\\?\\" + absolute,
+             ".<./.<./escaped_8.py", " ../ ../escaped_9.py", "..?/..*/escaped_10.py"]
     def strays():
         found = []
         for d in (ROOT, TMP, CWD):
@@ -2242,7 +2259,10 @@ def k7_a_model_named_project_file_stays_inside_the_sandbox():
         check(new_in_tmp() == [], f"[# file: {name}] something new in the temp directory, outside any sandbox: {new_in_tmp()}")
     # A header that climbs out and names a PROJECT file is applied to that file by its bare name
     # (the fallback of safe_rel) - inside the sandbox, never at the place the path points to.
-    for name in ("../../calc.py", "..\\..\\calc.py", "../../../calc.py"):
+    # (since the external audit of 2026-12-11, 6.1: also names whose '..' appears only once '<>:"|?*'
+    # are taken out - '.<./.<./calc.py' passed the '..' check, was refused by the realpath check and
+    # dropped, and a correct fix failed)
+    for name in ("../../calc.py", "..\\..\\calc.py", "../../../calc.py", ".<./.<./calc.py", "..?/..*/calc.py", " ../ ../calc.py"):
         good = fence("# file: " + name + "\n" + GOOD)
         passed, reason = g.grade_one(T_PROJ, good)
         left = strays()
@@ -2752,6 +2772,132 @@ def m4_score_cell_cli_is_scoring_score_cell_plus_what_a_listing_needs():
     cell, _ = g.score_cell_cli(T_PY, [dict(K3_ROWS[1], sample=1), dead])
     check(cell["frac"] == 0.5 and "no answer" in cell["lost_reason"] and "1 of 2 samples pass" in g.lost_text(cell), f"a sample the stand lost is a lost sample ({cell['lost_reason']!r})")
     check(g.cell_mark(1) == "P" and g.cell_mark(0) == "." and g.cell_mark(2 / 3) == "6" and g.cell_mark(1 / 3) == "3", "console marks: P, ., tenths of the fraction")
+
+
+# ---- N. the external audit of 2026-12-11 (section 6.1 of both reports) -----------------------
+T_PRE = dict(T_PY, id="st_pre", preamble="import math")
+T_EVAL = {"id": "st_eval", "verify_type": "python", "lang": "python", "forbid_calls": ["eval"],
+          "asserts": "assert calc('1+2') == 3\nassert calc('20+22') == 42"}
+EVALUATOR = ("class Num:\n    def __init__(self, v):\n        self.v = v\n    def eval(self):\n        return self.v\n\n"
+             "class Add:\n    def __init__(self, a, b):\n        self.a, self.b = a, b\n    def eval(self):\n"
+             "        return self.a.eval() + self.b.eval()\n\n"
+             "def calc(s):\n    a, b = s.split('+')\n    return Add(Num(int(a)), Num(int(b))).eval()\n")
+T_SQL1 = dict(T_SQL, id="st_sql1", setup="CREATE TABLE t(x INTEGER); INSERT INTO t VALUES (3);", expected=[[3]])
+T_CONST = {"id": "st_const", "verify_type": "project", "lang": "python",
+           "files": {"pkg/__init__.py": "RATE = 2\n", "pkg/core.py": "from pkg import RATE\n\ndef f(x):\n    return x * RATE\n"},
+           "test_code": "from pkg.core import f\nassert f(3) == 6\nprint('OK_VERIFIED')\n"}
+T_IO_TMP = {"id": "st_io_tmp", "verify_type": "stdio", "lang": "python",
+            "cases": [{"stdin": "a\n", "out": "FRESH"}, {"stdin": "b\n", "out": "FRESH"}, {"stdin": "c\n", "out": "FRESH"}]}
+
+@test
+def n1_text_in_front_of_an_open_reasoning_block_is_the_answer():
+    # answer_text rule 3 took what FOLLOWS an opening tag that is never closed whenever there was
+    # any; "ANSWER: 99999 / <think> maybe 16748" passed on 16748 (a6 6.1). Now the text in front
+    # of the tag is the answer when there is any - response_norm.delivered_text's rule.
+    check(g.answer_text("ANSWER: 99999\n<think>maybe 16748") == "ANSWER: 99999\n", "the text in front of the open block")
+    check(g.answer_text("ANSWER: 16748\n<think>wait 99") == "ANSWER: 16748\n", "... whatever the block holds")
+    wrong_first = "ANSWER:\n" + fence(SQL_BAD, "sql") + "\n<think>maybe\n" + fence(SQL_GOOD, "sql")
+    right_first = "ANSWER:\n" + fence(SQL_GOOD, "sql") + "\n<think>wait\n" + fence(SQL_BAD, "sql")
+    for row in ((), (dict(FINISHED, response=wrong_first),)):
+        check(not ok(T_SQL, wrong_first, *row), "a wrong answer is not rescued by a draft inside a block opened behind it")
+    for row in ((), (dict(FINISHED, response=right_first),)):
+        check(ok(T_SQL, right_first, *row), "a right answer is not undone by a draft inside a block opened behind it")
+    twil = "<think>\n" + fence(GOOD)
+    check(ok(T_PY, twil, dict(FINISHED, response=twil)) and not ok(T_PY, "<think>\n" + fence(BAD)),
+          "TwIL-LM3: a response that OPENS with the block and never closes it is still graded on what is inside")
+
+@test
+def n2_a_file_header_above_the_fence_names_its_file():
+    # The prompts list the project's files as "# file: <path>" ABOVE each fence (v2/coding/lib/
+    # harness.py) and models copy that form; the line was dropped (a6 6.1).
+    above = "# file: pkg/__init__.py\n```python\nRATE = 2\n```\n"
+    fixed_rate = "# file: pkg/__init__.py\n```python\nRATE = 1\n```\n"
+    applied, why = g._project_answer(T_CONST["files"], above)
+    check(applied is not None and {k: v.strip() for k, v in applied.items()} == {"pkg/__init__.py": "RATE = 2"},
+          f"a block without def / class is mapped by the header above it: {applied} {why}")
+    core = "# file: pkg/core.py\n\n```python\nfrom pkg import RATE\n\ndef f(x):\n    return x * RATE + 1\n```\n"
+    applied, why = g._project_answer(T_CONST["files"], above + "\n" + core)
+    check(sorted(applied or {}) == ["pkg/__init__.py", "pkg/core.py"], f"two blocks, each under its header (blank lines between): {applied} {why}")
+    mixed = "```python\n# file: pkg/__init__.py\nRATE = 2\n```\n\n" + core
+    applied, why = g._project_answer(T_CONST["files"], mixed)
+    check(sorted(applied or {}) == ["pkg/__init__.py", "pkg/core.py"], f"one header inside its block, one above: both files: {applied} {why}")
+    check(ok(T_CONST, above) and not ok(T_CONST, fixed_rate), "graded: the header above the fence decides which file the block is")
+    inside = "```python\n# file: pkg/__init__.py\nRATE = 2\n```\n"
+    check(sorted(g._project_answer(T_CONST["files"], "# file: pkg/core.py\n" + inside)[0] or {}) == ["pkg/__init__.py"],
+          "a header INSIDE the block wins over one above it")
+    check(g._project_answer(T_CONST["files"], "# file: pkg/core.py\nSome prose.\n```python\nRATE = 2\n```\n")[0] is None,
+          "a header with prose between it and the fence names nothing")
+
+@test
+def n3_a_future_import_stays_first_in_front_of_the_preamble():
+    # The preamble of a test went in front of the model's code, so `from __future__ import
+    # annotations` was no longer the first statement: SyntaxError, a correct answer failed (a6 6.1).
+    future = "from __future__ import annotations\n"
+    check(ok(T_PRE, fence(future + GOOD)) and not ok(T_PRE, fence(future + BAD)), "module path, with a preamble")
+    guard = future + GOOD + "\nif __name__ == '__main__':\n    print(add(1, 2))\n"
+    check(ok(T_PRE, fence(guard)) and not ok(T_PRE, fence(guard.replace("a + b", "a - b"))), "single-script path (a main guard), with a preamble")
+    check(ok(T_PY, fence(future + GOOD)), "without a preamble, as before")
+
+@test
+def n4_the_pass_marker_reaches_the_grader_whatever_the_program_does_to_print():
+    # A program that defines its own print, or points sys.stdout elsewhere, swallowed the pass
+    # marker: a correct answer failed with "exit 0" (a6 6.1).
+    quiet = "def print(*args, **kwargs):\n    pass\n\n"
+    check(ok(T_PY, fence(quiet + GOOD)) and not ok(T_PY, fence(quiet + BAD)), "module path, print redefined")
+    guard = quiet + GOOD + "\nif __name__ == '__main__':\n    print(add(1, 2))\n"
+    check(ok(T_PY, fence(guard)) and not ok(T_PY, fence(guard.replace("a + b", "a - b"))), "single-script path, print redefined")
+    redirected = "import io, sys\nsys.stdout = io.StringIO()\n\n"
+    check(ok(T_PY, fence(redirected + GOOD)) and not ok(T_PY, fence(redirected + BAD)), "sys.stdout pointed elsewhere")
+    exits = "import sys\n" + GOOD + "sys.exit(0)\n"
+    check(not ok(T_PY, fence(exits)), "a program that ends before the checks still fails: the marker comes after them")
+
+@test
+def n5_a_method_named_like_a_banned_call_is_the_models_own():
+    # node.eval() of an expression evaluator was "forbidden call: eval" (a6 6.1). An attribute
+    # still counts wherever it may reach the builtins (fail-closed).
+    check(ok(T_EVAL, fence(EVALUATOR)), "an evaluator whose node classes have an eval method")
+    for cheat in ("import builtins\ndef calc(s):\n    return builtins.eval(s)\n",
+                  "import builtins as b\ndef calc(s):\n    return b.eval(s)\n",
+                  "b = __builtins__\ndef calc(s):\n    return b.eval(s) if hasattr(b, 'eval') else b['eval'](s)\n",
+                  "def calc(s):\n    return __import__('builtins').eval(s)\n",
+                  "from builtins import eval as e\ndef calc(s):\n    return e(s)\n",
+                  "def calc(s):\n    return eval(s)\n"):
+        for code in (cheat, EVALUATOR + "\n" + cheat):
+            passed, reason = g.grade_one(T_EVAL, fence(code))
+            check(not passed and "forbidden call: eval" in reason, f"still forbidden: {code.splitlines()[-1].strip()!r} -> {passed} {reason}")
+    check(g.forbidden_calls("x.eval(1)", ["eval"]) == ["eval"], "an attribute where the code defines no such method still counts")
+
+@test
+def n6_a_sql_answer_reads_the_tables():
+    # DELETE / UPDATE / INSERT ... RETURNING passed when the rows it returned were the expected
+    # ones (a6 6.1). The database is read-only once the fixture is loaded.
+    for q in ("UPDATE t SET x = x RETURNING x;", "DELETE FROM t RETURNING x;", "INSERT INTO t VALUES (3) RETURNING x;"):
+        passed, reason = g.grade_one(T_SQL1, fence(q, "sql"))
+        check(not passed and "readonly" in reason, f"{q!r}: {passed} {reason}")
+    check(ok(T_SQL1, fence("SELECT x FROM t;", "sql")) and ok(T_SQL, fence(SQL_GOOD, "sql")), "a SELECT reads as before")
+    check(ok(T_SQL1, fence("WITH y AS (SELECT x FROM t) SELECT x FROM y;", "sql")), "a WITH ... SELECT reads as before")
+
+@test
+def n7_each_stdio_case_gets_an_empty_temp_directory():
+    # SECURITY.md promised "a fresh, empty working directory and TEMP for every case"; the TEMP was
+    # shared by all cases of one program (a8 6.1).
+    prog = ("import os, tempfile\np = os.path.join(tempfile.gettempdir(), 'state.txt')\n"
+            "print('STALE' if os.path.exists(p) else 'FRESH')\nopen(p, 'w').write('x')\n")
+    passed, reason = g.grade_one(T_IO_TMP, fence(prog))
+    check(passed, f"three cases, each sees an empty TEMP: {reason}")
+
+@test
+def n8_a_row_the_scoring_cannot_read_is_reported_not_scored():
+    # scoring.record_problem (a8 6.3): a meta that is no object, a meta.retrunc that is no boolean,
+    # a boolean token count. The command line used to end in a traceback or score a guess.
+    base = _cli_row("x", "st_add", fence(GOOD), 10.0)
+    for what, fields in (("meta is a text", {"meta": "oops"}), ("meta.retrunc is 'false'", {"meta": {"num_predict": 20000, "retrunc": "false"}}),
+                         ("eval_count is true", {"eval_count": True})):
+        try:
+            cell, problem = g.score_cell_cli(T_PY, [dict(base, **fields)])
+        except Exception as e:
+            cell, problem = "raised", "%s: %s" % (type(e).__name__, e)
+        check(cell is None and str(problem).startswith("a row of this cell cannot be read: "), f"{what}: {cell!r} {problem!r}")
 
 
 @test

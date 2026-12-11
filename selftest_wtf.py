@@ -164,8 +164,41 @@ def d4_wtf_limits_are_stated():
         check("Не проверяется:" in TD.CODING[tid]["grading"], f"{tid}: no statement of what is not verified")
 
 
+# A fourth check that needs no external set either: it reads grader.py and wtf_tools/cpu_child.py.
+def d7_the_metered_child_gets_the_environment_of_the_graded_one():
+    """wtf_tools/cpu_child.py says it gives its child "the same scrubbed environment grader.py gives
+    its children". Nothing held the two together, and on Linux they differed: grader.py joined the
+    Windows directory on every host ("C:\\Windows/System32"), cpu_child gave /usr/bin:/bin (external
+    audit of 2026-12-11, 6.1). Both are evaluated here for Windows and for Linux, from their source
+    and with os.name / os.path replaced - TEMP and TMP aside, which each sets for its own sandbox."""
+    import ast
+    import ntpath
+    import posixpath
+    import types
+    import wtf_tools.cpu_child as cc
+    with open(GRADER_PATH, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    expr = next(n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1
+                and isinstance(n.targets[0], ast.Subscript) and getattr(n.targets[0].value, "id", None) == "_SAFE_ENV"
+                and isinstance(n.targets[0].slice, ast.Constant) and n.targets[0].slice.value == "PATH")
+    code = compile(ast.Expression(expr), GRADER_PATH, "eval")
+    for name, path, want in (("nt", ntpath, r"C:\Windows\System32"), ("posix", posixpath, "/usr/bin:/bin")):
+        fake = types.SimpleNamespace(name=name, path=path, environ={"SYSTEMROOT": r"C:\Windows"} if name == "nt" else {})
+        got_g = eval(code, {"os": fake})
+        real_os = cc.os
+        try:
+            cc.os = fake
+            got_c = cc.child_env()["PATH"]
+        finally:
+            cc.os = real_os
+        check(got_g == got_c == want, f"PATH of a graded child / a metered child on {name}: {got_g!r} / {got_c!r}, want {want!r}")
+    mine = {k: v for k, v in cc.child_env().items() if k.upper() not in ("TEMP", "TMP")}
+    theirs = {k: v for k, v in g._SAFE_ENV.items() if k.upper() not in ("TEMP", "TMP")}
+    check(mine == theirs, f"the two environments differ on this host: {sorted(set(mine.items()) ^ set(theirs.items()))[:6]}")
+
+
 # The WTF set - tests_wtf.json and the folder wtf_oracles/ - is third-party material and is not in the
-# public repository (README.md). A folder that has neither of the two is a clone: there the three checks
+# public repository (README.md). A folder that has neither of the two is a clone: there the four checks
 # above run, every other check prints SKIP, and the exit code is 0 when the three pass. A folder that has
 # one of the two and not the other is broken, and a path given with --tests or --gen-cases is always read:
 # in both cases this file goes on as before and fails where the missing piece is needed.
@@ -181,7 +214,7 @@ def _without_the_external_set():
     with open(os.path.abspath(__file__), encoding="utf-8") as f:    # the names of all checks of this file
         names = sorted(set(re.findall(r"^def ([a-dz]\d?[a-z]?_\w+)\(", f.read(), re.M)))
     can_run = {fn.__name__: fn for fn in (d1_every_wtf_task_is_described, d2_wtf_no_claim_of_hidden_tests_of_the_final,
-                                          d4_wtf_limits_are_stated)}
+                                          d4_wtf_limits_are_stated, d7_the_metered_child_gets_the_environment_of_the_graded_one)}
     failed = []
     for name in names:
         if name not in can_run:
@@ -197,7 +230,7 @@ def _without_the_external_set():
     print(f"\n{len(can_run) - len(failed)}/{len(names)} passed, {len(names) - len(can_run)} skipped"
           f"  (descriptions: {DESC_PATH})")
     print("SKIP: the optional external set is not here (tests_wtf.json and wtf_oracles/: third-party material that "
-          "is not in the public repository). Only the checks that read test_descriptions.py alone were run.")
+          "is not in the public repository). Only the checks that need neither were run.")
     if failed:
         print("FAILED: " + ", ".join(failed))
         return 1
