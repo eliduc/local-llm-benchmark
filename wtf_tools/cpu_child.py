@@ -45,6 +45,7 @@ environment, an empty private working directory, no console on stdin.
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -86,19 +87,52 @@ if os.name == "nt":
         return (((k.hi << 32) | k.lo) + ((u.hi << 32) | u.lo)) / 1e7
 else:
     _TICK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
-    _last = {}
 
     def cpu_seconds(proc):
-        """User + kernel CPU seconds of a child, from /proc (Linux). After the child has been
-        reaped the last value read while it was alive is returned."""
+        """User + kernel CPU seconds of a child that has NOT been reaped yet, from /proc (Linux).
+        Once it has been reaped there is nothing left to read: run_metered takes the final figure
+        from the resource usage os.wait4 returns when it reaps the child (_wait_posix). Until the
+        external audit of 2026-12-11 (6.4) the last value read while the child was alive was kept
+        per pid: a child that ended before the first reading raised "no CPU clock", and a later
+        child that got the same pid was handed the CPU time of the earlier one."""
         try:
             with open("/proc/%d/stat" % proc.pid) as f:
                 fields = f.read().rsplit(")", 1)[1].split()
-            _last[proc.pid] = (int(fields[11]) + int(fields[12])) / float(_TICK)
+            return (int(fields[11]) + int(fields[12])) / float(_TICK)
         except (OSError, IndexError, ValueError):
-            if proc.pid not in _last:
-                raise RuntimeError("no CPU clock for child processes on this platform")
-        return _last[proc.pid]
+            raise RuntimeError("no CPU clock for child processes on this platform")
+
+
+_WNOHANG = getattr(os, "WNOHANG", 1)
+_SIGKILL = getattr(signal, "SIGKILL", 9)
+
+
+def _wait_posix(proc, cpu_limit, wall_limit, t0, poll, wait4, kill, live_cpu,
+                to_code=getattr(os, "waitstatus_to_exitcode", lambda st: st >> 8), clock=time.time, sleep=time.sleep):
+    """The waiting half of run_metered off Windows -> (status, cpu seconds). The child is reaped
+    here, with os.wait4 (`wait4`), and the CPU figure is the user + system time of its resource
+    usage - available however fast the child ended. While it runs, `live_cpu(proc)` (/proc) is
+    what the CPU limit is checked against; a child that is still unreaped stays a zombie, so its
+    /proc entry cannot vanish between the two calls. It is killed with `kill(pid, SIGKILL)`, not
+    proc.kill(): that polls first and could reap the child without its resource usage.
+    proc.returncode is set here, so Popen never waits for the child itself. Every system call
+    is a parameter, so selftest can drive this on any host."""
+    status = "exit"
+    while True:
+        pid, st, ru = wait4(proc.pid, _WNOHANG)
+        if pid:
+            proc.returncode = to_code(st)
+            return status, ru.ru_utime + ru.ru_stime
+        if live_cpu(proc) >= cpu_limit:
+            status = "cpu-limit"
+        elif clock() - t0 >= wall_limit:
+            status = "wall-limit"
+        if status != "exit":
+            kill(proc.pid, _SIGKILL)
+            pid, st, ru = wait4(proc.pid, 0)
+            proc.returncode = to_code(st)
+            return status, ru.ru_utime + ru.ru_stime
+        sleep(poll)
 
 
 class Result(object):
@@ -144,21 +178,24 @@ def run_metered(source, stdin_text=None, cpu_limit=30.0, wall_limit=None, poll=0
                                     stdout=fout, stderr=ferr)
             status = "exit"
             try:
-                while True:
-                    try:
-                        proc.wait(timeout=poll)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-                    if cpu_seconds(proc) >= cpu_limit:
-                        status = "cpu-limit"
-                    elif time.time() - t0 >= wall_limit:
-                        status = "wall-limit"
-                    if status != "exit":
-                        proc.kill()
-                        proc.wait()
-                        break
-                cpu = cpu_seconds(proc)
+                if os.name != "nt":
+                    status, cpu = _wait_posix(proc, cpu_limit, wall_limit, t0, poll, os.wait4, os.kill, cpu_seconds)
+                else:
+                    while True:
+                        try:
+                            proc.wait(timeout=poll)
+                            break
+                        except subprocess.TimeoutExpired:
+                            pass
+                        if cpu_seconds(proc) >= cpu_limit:
+                            status = "cpu-limit"
+                        elif time.time() - t0 >= wall_limit:
+                            status = "wall-limit"
+                        if status != "exit":
+                            proc.kill()
+                            proc.wait()
+                            break
+                    cpu = cpu_seconds(proc)     # GetProcessTimes: valid after the child has exited
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -188,7 +225,60 @@ def _selftest():
     assert stuck.status == "wall-limit", stuck
     boom = run_metered("raise SystemExit(3)\n")
     assert boom.status == "exit" and boom.returncode == 3, boom
+    _selftest_posix_wait()
     print("cpu_child selftest OK")
+
+
+def _selftest_posix_wait():
+    """_wait_posix with every system call faked, so that it is checked on this host as well
+    (external audit of 2026-12-11, 6.4: a child that ends before the first /proc reading; a pid
+    used again by a later child)."""
+    class Ru(object):
+        def __init__(self, u, s):
+            self.ru_utime, self.ru_stime = u, s
+
+    class Proc(object):
+        def __init__(self, pid):
+            self.pid, self.returncode = pid, None
+
+    def driver(script):
+        """wait4 answers from `script`, in order; live CPU readings rise by 0.4 s per call."""
+        calls = {"wait4": [], "kill": [], "live": 0}
+
+        def wait4(pid, flags):
+            calls["wait4"].append(flags)
+            return script.pop(0)
+
+        def kill(pid, sig):
+            calls["kill"].append((pid, sig))
+
+        def live(proc):
+            calls["live"] += 1
+            return 0.4 * calls["live"]
+        return calls, wait4, kill, live
+
+    # the child is gone before anything was read: the figure is its rusage, not an error
+    calls, wait4, kill, live = driver([(4242, 3 << 8, Ru(0.01, 0.002))])
+    p = Proc(4242)
+    status, cpu = _wait_posix(p, 1.0, 100.0, 0.0, 0, wait4, kill, live, clock=lambda: 0.0, sleep=lambda s: None)
+    assert (status, round(cpu, 3), p.returncode, calls["live"], calls["kill"]) == ("exit", 0.012, 3, 0, []), (status, cpu, p.returncode, calls)
+    # a spinning child: killed at the CPU limit, then reaped - blocking - for its rusage
+    calls, wait4, kill, live = driver([(0, 0, None), (0, 0, None), (0, 0, None), (4242, 9, Ru(1.1, 0.1))])
+    p = Proc(4242)
+    status, cpu = _wait_posix(p, 1.0, 100.0, 0.0, 0, wait4, kill, live, clock=lambda: 0.0, sleep=lambda s: None)
+    assert status == "cpu-limit" and round(cpu, 3) == 1.2 and calls["kill"] == [(4242, _SIGKILL)] \
+        and calls["wait4"][-1] == 0 and calls["live"] == 3, (status, cpu, calls)
+    # the same pid again, for a fast child: its own rusage - nothing is remembered per pid
+    calls, wait4, kill, live = driver([(4242, 0, Ru(0.02, 0.0))])
+    p = Proc(4242)
+    status, cpu = _wait_posix(p, 1.0, 100.0, 0.0, 0, wait4, kill, live, clock=lambda: 0.0, sleep=lambda s: None)
+    assert status == "exit" and round(cpu, 3) == 0.02 and p.returncode == 0, (status, cpu)
+    # no CPU progress, the wall clock runs out: "wall-limit", killed and reaped
+    calls, wait4, kill, live = driver([(0, 0, None), (4242, 9, Ru(0.0, 0.0))])
+    p = Proc(4242)
+    status, cpu = _wait_posix(p, 10.0, 1.0, 0.0, 0, wait4, kill, lambda proc: 0.0, clock=lambda: 5.0, sleep=lambda s: None)
+    assert status == "wall-limit" and calls["kill"] == [(4242, _SIGKILL)], (status, calls)
+    assert "_last" not in globals(), "no CPU figure may be kept per pid"
 
 
 if __name__ == "__main__":

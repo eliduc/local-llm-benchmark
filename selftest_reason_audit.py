@@ -122,9 +122,12 @@ eighth table, judged against the current code; its WAS column says what the grad
 of the value; ".5" is a number; a box followed by "no wait, 87" is corrected like any other final
 line; "0.4737 (approximately 9/19)" does not state the reduced fraction; "-0.499" is not a rounding
 of -1/2; "about x = 7" is an approximate value. "9/19, so 18/38" keeps its PASS on purpose (one
-spelling in lowest terms is enough - the rule METHODOLOGY.md states). With the table go three
-more checks: a row the scoring cannot read makes the command line report the cell, not crash
-(scoring.record_problem); and the cost check itself (_linear) gives a step below 1 MB a limit that
+spelling in lowest terms is enough - the rule METHODOLOGY.md states). With the table go more
+checks: a row the scoring cannot read makes the command line report the cell, not crash
+(scoring.record_problem), and per_cell.py and score_tags.py refuse such a row by name; `--code-dir`
+of the two tools refuses a code dir whose scoring.py differs from the one the tool runs with
+(section 6.4: such a run was graded half with each version), and per_cell.py's legend promises no
+fraction for a sampled file, which it refuses; and the cost check itself (_linear) gives a step below 1 MB a limit that
 grows with its size, so a linear grader that a busy host slows down no longer fails it at 512,000
 characters, while a quadratic one still stops long before 1 MB.
 
@@ -1512,6 +1515,91 @@ def _audit1211_row_checks():
     return out
 
 
+def _code_dir_checks():
+    """[(name, ok)]: the two command-line tools of the reasoning and text tables (external audit of
+    2026-12-11). --code-dir of per_cell.py and score_tags.py replaces the graders and the test files
+    only; a code dir whose scoring.py (master_table.py, response_norm.py) differs from the one the
+    tool runs with is refused, not graded half with each (6.4.a). per_cell.py refuses a sampled
+    file, and its legend no longer promises a fraction for one (6.4.b). Both refuse a row that
+    scoring.record_problem names (6.3). Run against the tools of the code under test; on 931675d
+    each check fails."""
+    import shutil
+    import subprocess
+    out = []
+    root = tempfile.mkdtemp(prefix="st_codedir_")
+    try:
+        same, other = os.path.join(root, "same"), os.path.join(root, "other")
+        for d in (same, other):
+            os.mkdir(d)
+            for name in ("grader_reason.py", "scoring.py", "response_norm.py"):
+                shutil.copyfile(os.path.join(CODE, name), os.path.join(d, name))
+        with open(os.path.join(other, "scoring.py"), "a", encoding="utf-8") as f:
+            f.write("\n# a later version of the scoring\n")
+        try:
+            sys.path.insert(0, CODE)
+            import score_tags
+            problem_same, problem_other = score_tags.code_dir_problem(same), score_tags.code_dir_problem(other)
+            ok = problem_same is None and isinstance(problem_other, str) and "scoring.py" in problem_other
+            seen = "%r / %r" % (problem_same, (problem_other or "")[:80])
+        except Exception as e:
+            ok, seen = False, "%s: %s" % (type(e).__name__, e)
+        finally:
+            sys.path.remove(CODE)
+        out.append(("score_tags.code_dir_problem: an identical scoring.py passes, a different one is named (%s)" % seen, ok))
+        tests, rows = os.path.join(root, "tests.json"), os.path.join(root, "results.jsonl")
+        with open(tests, "w", encoding="utf-8") as f:
+            json.dump({"tests": [NUM96]}, f)
+        with open(rows, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], response="Final answer: 96")) + "\n")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        for tool, args in (("per_cell.py", [tests, rows]), ("score_tags.py", ["m", "--data-dir", root])):
+            seen = []
+            for d in (other, same):
+                p = subprocess.run([sys.executable, "-B", os.path.join(CODE, tool)] + args + ["--code-dir", d],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+                said = p.stderr + p.stdout
+                seen.append((p.returncode, said))
+            (rc_other, said_other), (_rc_same, said_same) = seen
+            ok = (rc_other != 0 and "FAILED:" in said_other and "scoring.py" in said_other
+                  and "FAILED: --code-dir" not in said_same)
+            out.append(("%s --code-dir: a different scoring.py is refused, the same one is not (exit %d: %s)" % (
+                tool, rc_other, said_other.strip().splitlines()[-1][:120] if said_other.strip() else ""), ok))
+        # 6.4.b: per_cell.py refuses a file of sampled rows (master_table.load_rows) - and its legend no
+        # longer promises a fraction "0.67" for such a cell, which no file could ever show
+        sampled = os.path.join(root, "sampled.jsonl")
+        with open(sampled, "w", encoding="utf-8") as f:
+            for k in (0, 1, 2):
+                f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], sample=k, response="Final answer: 96")) + "\n")
+        p = subprocess.run([sys.executable, "-B", os.path.join(CODE, "per_cell.py"), tests, sampled],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+        with open(os.path.join(CODE, "per_cell.py"), encoding="utf-8") as f:
+            legend = f.read()
+        ok = (p.returncode != 0 and "several indexed samples" not in legend
+              and not re.search(r"\bt\d\d:\d*\.\d", legend.split('"""')[1]))     # no "t05:0.67" in the usage text
+        out.append(("per_cell.py: a sampled file is refused (exit %d) and the legend promises no fraction for it" % p.returncode, ok))
+        # 6.3 on the path of the published tables: per_cell.py and score_tags.py read the rows through
+        # master_table.load_rows, which let a meta.retrunc "false" through - the row counted as a retry
+        # and its cell vanished without a word. Both tools now refuse such a row by name.
+        bad = os.path.join(root, "results_reason3.jsonl")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], response="Final answer: 96",
+                                    meta=dict(DONE["meta"], retrunc="false"))) + "\n")
+        shutil.copyfile(tests, os.path.join(root, "tests_reason3.json"))
+        with open(os.path.join(root, "tests_text.json"), "w", encoding="utf-8") as f:
+            json.dump({"tests": []}, f)                 # score_tags.py reads the text suite first
+        open(os.path.join(root, "results_text.jsonl"), "w").close()
+        for tool, args in (("per_cell.py", [tests, bad]), ("score_tags.py", ["m", "--data-dir", root])):
+            p = subprocess.run([sys.executable, "-B", os.path.join(CODE, tool)] + args,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+            said = p.stderr + p.stdout
+            ok = p.returncode != 0 and "FAILED:" in said and "meta.retrunc" in said
+            out.append(("%s: a row with meta.retrunc 'false' is refused by name (exit %d: %s)" % (
+                tool, p.returncode, said.strip().splitlines()[-1][:120] if said.strip() else ""), ok))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    return out
+
+
 def _linear_harness_checks():
     """[(name, ok)]: the cost check itself, with a fake grader and a fake clock (external audit of
     2026-12-11, 6.5). A linear grader that takes 1.5 s of CPU at 512,000 characters - a busy host -
@@ -2012,7 +2100,7 @@ def audit1211_checks(verbose=False, harness=True):
         out.append(("audit 2026-12-11 %s: %r expecting %s%s - wanted %s, got %s (%s) [931675d: %s]" % (
             claim, line, test.get("expected"), " in lowest terms" if test.get("lowest_terms") else "",
             "PASS" if want else "FAIL", ok, why, was), ok is not None and bool(ok) == want))
-    out += _audit1211_row_checks() + (_linear_harness_checks() if harness else [])
+    out += _audit1211_row_checks() + _code_dir_checks() + (_linear_harness_checks() if harness else [])
     if verbose:
         print("== the external audit of 2026-12-11: %d checks ==" % len(out))
         print("  %s" % ("ok" if all(g for _, g in out) else "**BAD**"))

@@ -5,6 +5,12 @@ this file names a version in words).
     python -B score_tags.py <exact model tag> [<tag> ...]
                             [--data-dir DIR] [--code-dir DIR] [--cells FILE] [--allow-stale]
 
+--code-dir replaces the graders (grader*.py) and the test files (tests_*.json), nothing else:
+master_table.py and scoring.py are always the ones next to this script (they are loaded before the
+option is read). A code dir that holds its own scoring.py, master_table.py or response_norm.py and
+differs from the one here is refused, exit code 1 - until the external audit of 2026-12-11 (6.4)
+such a run was graded half with the old code and half with the new, and said nothing.
+
 One line per tag:
 
     <tag> | c 30/32 *2(cap 2) ^1 tok/s 71 | t 9/10 | r 8/10 *1(aborted 1: t07)
@@ -44,6 +50,30 @@ import master_table as MT  # noqa: E402
 SUITES = (("t", "tests_text.json", "results_text.jsonl", "grader_text"),
           ("r", "tests_reason3.json", "results_reason3.jsonl", "grader_reason"))
 
+# What --code-dir does NOT replace (see the module docstring). response_norm.py is listed as well:
+# whether a grader's import of it is served from the code dir depends on what was imported first.
+SHARED = ("master_table.py", "scoring.py", "response_norm.py")
+
+
+def code_dir_problem(code_dir):
+    """None, or why `code_dir` cannot stand in for the graders here: it holds a copy of a module
+    of SHARED that differs from the one next to this script (external audit of 2026-12-11, 6.4)."""
+    for name in SHARED:
+        theirs, mine = os.path.join(code_dir, name), os.path.join(BENCH, name)
+        if not os.path.isfile(theirs):
+            continue
+        try:
+            with open(theirs, "rb") as a, open(mine, "rb") as b:
+                same = a.read() == b.read()
+        except OSError as e:
+            return "cannot compare %s of --code-dir with the one in %s (%s)" % (name, BENCH, e)
+        if not same:
+            return ("--code-dir %s holds a %s that differs from the one in %s. --code-dir replaces the graders "
+                    "(grader*.py) and tests_*.json only; this module would still be taken from %s, and the run "
+                    "would be graded half with one version and half with the other. Run the copy of this script "
+                    "that lives in the code dir instead." % (code_dir, name, BENCH, BENCH))
+    return None
+
 
 def describe(s, cells=None, ids=(), name_tasks=True):
     """One suite of one model -> '30/32 *2(cap 2) ^1'. s = MT.summarize(...)."""
@@ -67,6 +97,21 @@ def describe(s, cells=None, ids=(), name_tasks=True):
     return txt
 
 
+def cells_problem(cells):
+    """None, or a message naming the first row of `cells` ({(model, test id): [rows]}) whose fields
+    the scoring reads are in a form no runner writes (scoring.record_problem: a meta that is not an
+    object, a meta.retrunc that is not a JSON boolean, a boolean eval_count, a recorded budget that
+    is none). Such a row is refused here, not scored: master_table.load_rows refuses the budgets
+    only, and a meta.retrunc "false" read as set took the row's answer out of the score without a
+    word (external audit of 2026-12-11, 6.3). No stored row has such a field (measured that day)."""
+    for (model, tid), rows in sorted(cells.items()):
+        for r in rows:
+            why = MT.scoring.record_problem(r)
+            if why:
+                return "model %s, test %s: a row whose fields cannot be read - %s" % (model, tid, why)
+    return None
+
+
 def score_suite(tests_file, results_file, grader_module, tags, data_dir, tests_dir):
     """-> {tag: (summary, cells, test ids)} for the tags that have rows in this suite."""
     with open(os.path.join(tests_dir, tests_file), encoding="utf-8") as fh:
@@ -74,6 +119,9 @@ def score_suite(tests_file, results_file, grader_module, tags, data_dir, tests_d
     order = list(tests)
     cells, _, _ = MT.load_rows([results_file], data_dir, tests)
     cells = {k: v for k, v in cells.items() if k[0] in tags}        # grade only what was asked for
+    problem = cells_problem(cells)
+    if problem:
+        raise MT.StudyDataError("%s: %s" % (results_file, problem))
     grade = MT.make_grade(__import__(grader_module).grade_one)       # passes row= to the grader
     scored = MT.score_rows(tests, cells, grade)
     return {m: (MT.summarize(c, order), c, order) for m, c in scored.items()}
@@ -93,6 +141,10 @@ def main(argv=None):
     data = os.path.abspath(a.data_dir)
     tests_dir = os.path.abspath(a.code_dir) if a.code_dir else data
     if a.code_dir:
+        problem = code_dir_problem(os.path.abspath(a.code_dir))
+        if problem:
+            sys.stderr.write("FAILED: %s\n" % problem)
+            return 1
         sys.path.insert(0, os.path.abspath(a.code_dir))
     tags = list(dict.fromkeys(a.tags))
     rc = 0
