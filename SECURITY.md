@@ -105,6 +105,21 @@ gains an entry for harness 1.8, the version the repository holds, read in its co
 Statements of earlier revisions about the container mode stand at their dates; this revision
 does not describe agentic runs after 2026-12-08.
 
+Revision of 2026-12-11, after the external audit of the published repository (its section 6.1).
+Three statements of section 3 were not true of the code, and the code now does what they say:
+the stdio judge empties the program's TEMP between two cases (item 1 promised that files left by
+one case cannot reach the next - it held for the working directory only); a PATH off Windows is
+`/usr/bin:/bin`, not the Windows directory joined onto a Linux path (item 2); and the path guard
+of `run_project` takes the characters Windows refuses out of a file name before it looks for
+`..` (item 6 called its second layer a backstop that no input reaches; `.<./.<./main.py` reached
+it). Items 7 and 8 gain a read-only database and a pass marker that a program's own `print`
+cannot swallow. The limits that hold on Windows only are unchanged (item 3).
+A review of these changes (2026-12-12) found two of them short of what they said: emptying the
+TEMP raised `LauncherError` when a program had left a read-only file there - something a program
+writes stopped the grading run, against item 11 - and the marker of item 8 was written to the
+file descriptor on the python paths only, not by the test script of a project. Both now hold
+(items 1, 8 and 11).
+
 **What is limited now, and what is still not** - the short version of sections 3 and 5, for a
 program run by `grader.py`. Every "refused" and every limit in the right-hand column holds on
 Windows only: off Windows there is no token and no memory or process limit (section 3, item 3;
@@ -453,7 +468,8 @@ host other than Windows; with the token on, item 10 says what is left of it.
    (`_run_child`) with `cwd` set to a directory created for that execution under `%TEMP%`
    (`_new_sandbox`). For python and stdio tests it is empty and separate from the directory
    holding the harness files (one level below it), and the stdio judge uses a new one per input
-   case. For project tests it is not empty: the project and the test script are rebuilt inside
+   case - and, since 2026-12-11, empties the `tmp` directory of the sandbox (the child's TEMP, see
+   below) before every case after the first. For project tests it is not empty: the project and the test script are rebuilt inside
    it, because the test imports the project from its working directory. The directory is removed
    when the execution is over, after the program's whole process tree has been ended (item 3), so
    the removal no longer fails because something still runs in it.
@@ -475,7 +491,17 @@ host other than Windows; with the token on, item 10 says what is left of it.
    removed with the run. Until then the child was handed the temp directory of the grading
    process, shared with everything else on the host, and nothing removed what it left there.
    *Stops:* relative-path writes and reads touching the corpus directory; files left by one case
-   influencing the next; temp files outliving the run.
+   influencing the next - in its working directory and, since 2026-12-11, in its TEMP (until the
+   external audit of that day all cases of one stdio program shared the TEMP, so a program that
+   kept state there saw the previous case's file; `selftest_coding.py` `n7`); temp files
+   outliving the run. What a program leaves behind does not stop the grading (since 2026-12-12,
+   `n7b`): a file it marked read-only is removed with the rest - between two cases and with the
+   sandbox, which such a file used to keep in `%TEMP%` - and if something still cannot be
+   removed, the next case gets a new, empty directory with another name beside it. Where the
+   sandbox itself is writable for the program (`RESTRICTED_TOKEN` off, or a host other than
+   Windows) and it has taken the name of the next case's directory, that case runs in a directory
+   with another name as well. The first version of the emptying (2026-12-11) raised
+   `LauncherError` in that case: a read-only file in TEMP stopped the whole grading run.
    *Does not stop:* anything addressed by absolute path. Measured: the child saw a file of the
    benchmark directory by its absolute path; without the restricted token it also wrote a file
    to an absolute path outside its directory (with the token that write is refused - item 10).
@@ -487,6 +513,10 @@ host other than Windows; with the token on, item 10 says what is left of it.
 2. **Scrubbed environment** (`_SAFE_ENV`), applied in the one function every execution goes
    through. The child receives only SYSTEMROOT, WINDIR, TEMP, TMP, PATHEXT, NUMBER_OF_PROCESSORS,
    PROCESSOR_ARCHITECTURE, COMSPEC, a PATH reduced to System32 and two Python encoding variables.
+   Off Windows the PATH is `/usr/bin:/bin`. (Until 2026-12-11 the Windows value was built on every
+   host, which off Windows gave the meaningless `C:\Windows/System32`; `wtf_tools/cpu_child.py`,
+   which starts the fixture programs of the WTF selftests, already gave `/usr/bin:/bin`. The two
+   are now held together by `selftest_wtf.py`, `d7`.)
    Measured: 11 names, USERPROFILE is absent and `~` does not expand. `selftest_coding.py`
    repeats this on every run (`k6`): it puts canary variables into the grading process before
    the grader is loaded and has a program on each execution path (python as a module, python as
@@ -538,7 +568,11 @@ host other than Windows; with the token on, item 10 says what is left of it.
    take all the memory of such a host:
    `v2/coding/selftest.py`, which runs wrong answers that take memory without end, used up all
    memory of that test machine, and `run_public_checks.py` does not start it on a system other
-   than Windows.
+   than Windows. (What closing that would take, noted 2026-12-11 after the external audit: limits
+   set with `setrlimit` in a small launcher that then replaces itself with the program through
+   `execv` - not through `preexec_fn`, which Python documents as unsafe in a process that runs
+   threads, as the grading workers do. Not done: no grading of the published tables runs off
+   Windows.)
    *What it changes for an honest program:* "the program" is now the one process the grader
    started. Whatever that process leaves running is ended the moment it exits. On Windows this
    includes the successor of `os.execv()`, which there starts a new process and exits instead of
@@ -551,25 +585,42 @@ host other than Windows; with the token on, item 10 says what is left of it.
    printing in a loop grew the grader's own memory until the time limit.
 5. **No shell.** Children are started from an argument list, never from a command string. This
    removes injection through file names. It says nothing about what the program does.
-6. **Path-traversal guard in `run_project`** (`safe_rel` plus a realpath check). The grader itself
+6. **Path-traversal guard in `run_project`** (`_safe_rel` plus a realpath check). The grader itself
    will not write a model-named file outside the temporary project. Once the program runs, the
    guard is no longer involved. `selftest_coding.py` checks it (`k7`) with file names that climb
    out of the project (`../../x.py`, backslashes, a climb hidden behind a directory), absolute
    names and the same in a fence's info string: nothing may appear outside the sandbox.
+   `_safe_rel` takes the characters Windows refuses in a file name (`<>:"|?*`) out of every
+   segment first and then normalises the path and looks for `..`. Until 2026-12-11 it did the two
+   in the other order, and a name such as `.<./.<./main.py` passed the `..` check, became
+   `../../main.py`, and was stopped only by the realpath check - which drops the file, so a fix
+   the model named that way failed (external audit of that day, 6.1). Such a name is now applied
+   to `main.py`, as `../../main.py` always was; `k7` holds three of them.
    Measured on copies of the grader with the guard taken out: with both layers removed a file
-   appears outside the sandbox and `k7` fails; with `safe_rel`'s `..` check alone removed nothing
+   appears outside the sandbox and `k7` fails; with `_safe_rel`'s `..` check alone removed nothing
    escapes (the realpath check stops the write) and `k7` still fails, because a fix written under
    such a name is then dropped instead of applied; with the realpath check alone removed `k7`
-   passes - that layer is a backstop which no input of the check reaches while the first one
-   works, so its loss would go unnoticed.
+   passes - no name `k7` tries reaches that layer while the first one works, so its loss would go
+   unnoticed. (The revision of 2026-12-10 said that no input reaches it; the audit found one.)
 7. **SQL tests.** The query runs in the grader process on a `:memory:` database. An authorizer
    denies ATTACH / DETACH (the way one SQL statement reaches a file), a progress handler stops the
-   query after 20 s, and at most one row more than expected is fetched. SQL is far less capable
+   query after 20 s, and at most one row more than expected is fetched. Since 2026-12-11 the
+   database is read-only once the test's fixture is loaded (`PRAGMA query_only`): a DELETE,
+   UPDATE or INSERT ... RETURNING that returned the expected rows used to pass (external audit,
+   6.1; `n6`). SQL is far less capable
    than Python, but this path has no process boundary at all.
 8. **A pass marker that cannot be printed blind.** For python and project tests the verdict is
    the child's exit code plus a marker the verifying script prints after its last check. The
    marker used to be a fixed string from this source code; it is now a new random value for every
    execution. Measured: a program that prints the old fixed string and exits with code 0 fails.
+   Since 2026-12-11 the script writes the marker to the file descriptor of standard output under
+   a name the program's namespace does not hold, not with `print`: a program that defined its own
+   `print` or pointed `sys.stdout` elsewhere swallowed the marker, and a correct answer failed
+   (external audit, 6.1; `n4`). That held for python tests only until 2026-12-12: the test script
+   of a project test printed the marker with `print`, so a project module that pointed
+   `sys.stdout` elsewhere when it was imported still swallowed it. The grader now writes that
+   last line of the test script (`print('OK_VERIFIED')`, which every project test of the corpus
+   ends with) the same way (`n4b`). A program that ends before the checks still fails.
    *Does not stop:* a program that looks at its harness. Model code runs in the same interpreter
    as the checks, and the verifying script lies on disk next to it. Measured: a program that reads
    that script, prints the marker it finds there and exits passed asserts that cannot pass. It
@@ -726,7 +777,9 @@ host other than Windows; with the token on, item 10 says what is left of it.
    *What stays a verdict:* everything the model's text causes. Code that cannot be encoded for
    the file it has to be written to still fails its cell with "runner-error: ..."; a project
    file with an unusable name still fails with "unusable project path". No place that raises
-   `LauncherError` handles a name or a path the model chose (`k1e` checks both directions).
+   `LauncherError` handles a name or a path the model chose (`k1e` checks both directions), and
+   none depends on what a program left in its sandbox: the emptying of a stdio program's TEMP
+   between two cases did, from 2026-12-11 until the review of 2026-12-12 (item 1; `n7b`).
    *Not covered:* a host that fails in a way the launcher does not notice - a program started
    and starved, a disk that fills while the program writes - still shows as the program's
    failure or its timeout; `master_table.py` re-measures timeouts, nothing re-measures the rest.
@@ -1043,14 +1096,14 @@ Ways to get there, cheapest first:
 
   | item | checked by | not checked |
   |---|---|---|
-  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind) | - |
-  | 2 scrubbed environment | `k6` | - |
+  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind), `n7` (a stdio program's TEMP is emptied between two cases, since 2026-12-11), `n7b` (read-only files left in TEMP, a file that cannot be removed, the name of the next case's directory taken: graded, no `LauncherError`, nothing left; since 2026-12-12) | - |
+  | 2 scrubbed environment | `k6`; the PATH off Windows: `selftest_wtf.py` `d7` (evaluated from the source for both kinds of host; since 2026-12-11) | - |
   | 3 time limit on the process tree | `k1` (at the limit), `k1b` (after a normal exit), `k1d` (the grader is killed), `k1e` (no job, no run) | `k1c` (leaving the job) cannot fail on a host whose session already runs inside a job; the process-group branch for non-Windows hosts is not reached on Windows (on Linux on 2026-12-09 `k1` and `k1b` went through it and passed, an inference from the recorded count - item 3); that a program can end processes OUTSIDE its tree is asserted for another execution's program and the grading process by `k10` (opened for termination, not ended) and was carried out by hand (section 8) |
   | 4 bounded output | `k4` | - |
   | 5 no shell | - | a property of the code, read and not tested: a child is started in `_run_child` only, either by `subprocess.Popen` or by `_TokenChild` (`CreateProcessAsUser`); both are given the interpreter and the script as an argument list, no command string from model text |
   | 6 path guard | `k7` | the realpath backstop on its own (item 6) |
-  | 7 SQL bounds | `f5` (no file access), `g2` (time and row limits) | - |
-  | 8 pass marker | `k2` | - |
+  | 7 SQL bounds | `f5` (no file access), `g2` (time and row limits), `n6` (read-only, since 2026-12-11) | - |
+  | 8 pass marker | `k2`, `n4` (a program's own `print` or `sys.stdout` cannot swallow it, since 2026-12-11), `n4b` (nor a project module's, since 2026-12-12) | - |
   | 9 memory and process limits | `k8` (an allocation beyond the per-process limit fails and the reason names the limit; two processes together over the limit of the run; one process more than allowed is refused; a program that copes with a reached limit still passes; a limit set to 0 is off) | the shipped 2 GiB and 32 as such: `k8` exercises those two limits with small numbers; that Windows delivers the notification the reason relies on is assumed for each run of the check, not guaranteed |
   | 10 restricted token | `k9` (low integrity on every execution path; new file, append, delete and new directory outside the sandbox refused, also for a process the program starts; working directory and TEMP writable; with the switch off the write succeeds; token or label failing means the program is not run), `k6` (TEMP is the sandbox's own), `f4b` (the directory of the program file and the harness is not writable for the program), `k10` (two executions side by side: the program file, the driver and the marker of the OTHER execution cannot be overwritten, deleted or joined by a new file; the grading process cannot be opened to read or write its memory) | what the token does NOT stop is asserted too (`k9`: a benchmark file is read, a loopback socket opens; `k10`: a file written into the other execution's working directory and temp directory, the other program opened for termination and for writing its memory, the grading process opened for termination) - but the registry, the Startup folder and `LocalLow` were probed by hand (section 8), not by the selftest, and so were the project-test layout of "between two executions" and the actual ending of a process; an elevated grader; outbound traffic |
   | 11 a failing host is not a verdict | `k1e` (no Job Object, no sandbox directory, a refused child process: `LauncherError` on the python, stdio and project paths, nothing run, nothing left; a program file the file system refuses, python and stdio paths: the same; code that cannot be encoded and a project file that takes the test script's name: failing verdicts, no exception), `k9` (token or label failing: `LauncherError`) | what `master_table.py` does with the exception is read in its code (section 3, item 11), not tested here |
@@ -1118,7 +1171,7 @@ are not in the repository.
   | USERPROFILE added to the names passed on | `k6` |
   | children started without a working directory of their own | `f1`, `f2`, `f3`, `f4` |
   | both layers of the path guard | `k7` (a file appears outside the sandbox) |
-  | the `..` check of `safe_rel` alone | `k7` (nothing escapes; the fix under such a name is no longer applied) |
+  | the `..` check of `safe_rel` alone (now `_safe_rel`) | `k7` (nothing escapes; the fix under such a name is no longer applied) |
   | the realpath check alone | none |
   | the Job Object without kill-on-close | `k1d`, `z` |
   | no output bound | `k4` |

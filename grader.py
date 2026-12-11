@@ -78,8 +78,12 @@ PY = sys.executable
 _KEEP_ENV = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT",
              "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "COMSPEC")
 _SAFE_ENV = {k: v for k, v in os.environ.items() if k.upper() in _KEEP_ENV}
-# minimal PATH: just System32 (child python is launched by full path, so it needs no PATH to start)
-_SAFE_ENV["PATH"] = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
+# minimal PATH: just System32 (child python is launched by full path, so it needs no PATH to start);
+# off Windows the system directories. (Until the external audit of 2026-12-11, 6.1, the Windows
+# value was joined on every host and read "C:\Windows/System32" on Linux. wtf_tools/cpu_child.py
+# child_env gives the same environment; selftest_wtf.py holds the two against each other.)
+_SAFE_ENV["PATH"] = (os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32") if os.name == "nt"
+                     else "/usr/bin:/bin")
 # One encoding on both ends of the pipe (audit 2026-12-05, #14). The parent used to decode child
 # output with its LOCALE codec (cp1252 on the grading host, UTF-8 if somebody launches Python in
 # UTF-8 mode) while the child - whose environment is scrubbed above - always wrote cp1252. Two
@@ -323,13 +327,21 @@ def answer_text(response, row=None):
     reasoning only by the fence or the header that opens the response.
 
     Rule 3 - a FINISHED response (or a two-argument call, where nothing is known about the stop)
-    that opens a reasoning block after its last closing tag and never closes it: the text AFTER
-    that opening tag is the answer. The model stopped by itself, so what it wrote there is what
-    it delivered, and failing it for the missing closing tag would be a formatting penalty
-    (TwIL-LM3 opens every response with <think> and never closes it; 15 finished coding rows of
-    3 models have the shape, 2026-12-06). The block opens at the FIRST such tag; opening tags
-    after it are text inside it. If nothing follows the tag, the tag is stray markup and the
-    text in front of it is the answer. The same shape in an UNFINISHED row is rule 2: there the
+    that opens a reasoning block after its last closing tag and never closes it. The block opens
+    at the FIRST such tag; opening tags after it are text inside it.
+      * Text IN FRONT of the tag (behind the last closing tag, if any): that is what the model
+        delivered outside its reasoning, and it is the answer; what follows the tag is reasoning
+        and earns nothing ("ANSWER: 16748 / <think> wait, 99" answers 16748).
+      * Nothing but blanks in front of the tag: the block opens the response, the model stopped
+        by itself, so the text AFTER the tag is what it delivered - failing it for the missing
+        closing tag would be a formatting penalty (TwIL-LM3 opens every response with <think>
+        and never closes it; 15 finished coding rows of 3 models have the shape, 2026-12-06).
+      * Nothing on either side: the empty text.
+    (Until the external audit of 2026-12-11, 6.1, the text after the tag won whenever there was
+    any, so "ANSWER: 99999 / <think> maybe 16748" passed on 16748 and "ANSWER: 16748 / <think>
+    wait 99" failed - against response_norm.delivered_text, whose rule changed on 2026-12-06 while
+    this one did not. Measured on the stored coding rows: the rule changes what is graded for 2
+    of them, and both fail under either rule.) The same shape in an UNFINISHED row is rule 2: there the
     open block is never the answer, because nobody chose to end it - it is dropped from an
     answer delivered before it (2a, 2b), and without one nothing was delivered (2c), whatever
     the block holds or ends replaying.
@@ -356,10 +368,13 @@ def answer_text(response, row=None):
         return text
     opened = _REASONING_OPEN.search(text)       # rule 3: a block opened and never closed
     if opened:
+        front = text[:opened.start()]
+        if front.strip():
+            return front                        # an answer stands in front of the open block
         inside = text[opened.end():]
         if opened.group(0).lower() == "<|channel>":     # Gemma names the channel after the tag
             inside = _GEMMA_THOUGHT.sub("", inside, count=1)
-        text = inside.lstrip() if inside.strip() else text[:opened.start()]
+        text = inside.lstrip() if inside.strip() else front
     return text
 
 
@@ -1005,6 +1020,24 @@ def forbidden_calls(code: str, names):
     a model that documented that promise ("No eval()/exec() is used.") failed the test for
     its own documentation while its implementation was perfectly correct. Parsing is the
     check the test always meant. Unparseable code is reported by the run itself, not here.
+
+    A banned name read as an ATTRIBUTE ("builtins.eval", "x.eval") counts - except where the
+    code defines a method of that name in one of its classes AND the whole module is closed
+    (_closed_module): it imports nothing but a few listed names of re, math, operator and
+    typing, and names nothing that can reach the builtins module - no reflection (getattr,
+    vars, globals, ...), no dunder name or attribute but __name__ / __init__ / __class__, no
+    frame or code attribute, no string that spells "builtins" or a dunder name. In such a module
+    no expression can be the builtins module, so "node.eval()" calls the model's own method. An
+    expression evaluator (t12, the one task with forbid_calls) naturally gives its node classes
+    an eval method, and that was a FAIL for "forbidden call: eval" (external audit of 2026-12-11,
+    6.1; no stored answer has the shape).
+    Fail-closed at the level of the module, not of the expression: the first version of this
+    exemption (2026-12-11) looked only at the expression in front of ".eval", so builtins handed
+    over through a parameter, a default argument, a loop or `with` target, a lambda, globals()
+    or setattr passed (review of the fix, 2026-12-12) - and so would `re.enum.bltns`, a module
+    that imports the builtins module under another name. A module that is not closed is checked
+    as before the audit: every .eval attribute counts. `from builtins import eval` counts as
+    well (it was not seen).
     """
     try:
         tree = ast.parse(code)
@@ -1014,12 +1047,100 @@ def forbidden_calls(code: str, names):
         return []
     want = set(names)
     hit = set()
+    methods = set()                             # banned names the code defines as methods of its classes
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.module == "builtins":
+            hit.update(a.name for a in n.names if a.name in want)      # from builtins import eval
+        elif isinstance(n, ast.ClassDef):
+            methods.update(b.name for b in n.body
+                           if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)) and b.name in want)
+    exempt = methods if methods and _closed_module(tree) else set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in want:
             hit.add(n.id)                      # eval(...), or `f = eval` smuggling
-        elif isinstance(n, ast.Attribute) and n.attr in want:
+        elif isinstance(n, ast.Attribute) and n.attr in want and n.attr not in exempt:
             hit.add(n.attr)                    # builtins.eval(...)
     return sorted(hit)
+
+
+# _closed_module: the imports a closed module may hold - per module the names it may use (None: every
+# name without a leading underscore; math is a C module of functions and numbers). Each name is a
+# function, a class, a constant or a typing form; none is a module or reaches one without a dunder
+# attribute (selftest_coding.py n5 walks them). `import re` may be used only as `re.<listed name>`.
+_CLOSED_IMPORTS = {
+    "re": frozenset("compile match fullmatch search sub subn split findall finditer escape error Pattern Match "
+                    "A ASCII I IGNORECASE M MULTILINE S DOTALL X VERBOSE".split()),
+    "math": None,
+    "operator": frozenset("add sub mul truediv floordiv mod pow neg pos abs lt le eq ne gt ge and_ or_ xor "
+                          "not_ invert lshift rshift matmul".split()),
+    "typing": frozenset("Any Callable Dict FrozenSet Iterable Iterator List Mapping Optional Sequence Set Tuple "
+                        "Union".split()),
+}
+# names a closed module may not use: each reaches the builtins module, a module or a frame by name,
+# or runs text (eval and exec count as banned calls in any case)
+_REFLECTIVE = frozenset("builtins getattr setattr delattr vars globals locals breakpoint exec eval "
+                        "importlib import_module sys inspect".split())
+# attributes a closed module may not read: dunders but these three, frames and code objects, and two
+# names under which modules hand on other modules (`sys.modules`, `x.builtins`)
+_DUNDER_ALLOWED = frozenset(("__init__", "__name__", "__class__"))
+_FRAME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
+_REACHING_ATTRS = frozenset(("builtins", "modules"))
+_DUNDER_TEXT = re.compile(r"__\w+__")
+
+
+def _closed_module(tree):
+    """True when nothing in the module `tree` can be the builtins module (see forbidden_calls). Any
+    doubt answers False: the module is then checked as it was before the exemption existed."""
+    def bad_attr(a):
+        a = str(a)
+        return (a.startswith("__") and a.endswith("__") and a not in _DUNDER_ALLOWED) \
+            or a.startswith(_FRAME_PREFIXES) or a in _REACHING_ATTRS
+    modules = {}                                # name bound by `import m [as n]` -> m
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name not in _CLOSED_IMPORTS:
+                    return False
+                modules[a.asname or a.name] = a.name
+        elif isinstance(n, ast.ImportFrom):
+            if n.level or n.module is None:
+                return False
+            if n.module == "__future__":
+                continue
+            if n.module not in _CLOSED_IMPORTS:
+                return False
+            allowed = _CLOSED_IMPORTS[n.module]
+            for a in n.names:
+                if a.name == "*" or a.name.startswith("_") or (allowed is not None and a.name not in allowed):
+                    return False
+    bases = set()                               # Name nodes that are `<module>.<allowed name>`
+    docstrings = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in modules:
+            allowed = _CLOSED_IMPORTS[modules[n.value.id]]
+            if not n.attr.startswith("_") and (allowed is None or n.attr in allowed):
+                bases.add(id(n.value))
+        elif isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
+            docstrings.add(id(n.value))         # a bare string statement is never a value
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            if n.id in _REFLECTIVE or (n.id.startswith("__") and n.id.endswith("__") and n.id != "__name__"):
+                return False
+            if n.id in modules and id(n) not in bases:
+                return False                    # the module itself handed on, or an attribute not listed
+        elif isinstance(n, ast.Attribute):
+            if bad_attr(n.attr):
+                return False
+        elif isinstance(n, getattr(ast, "MatchClass", ())):     # `case C(attr=...)` reads attributes by name
+            if any(bad_attr(a) for a in n.kwd_attrs):
+                return False
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
+            if "builtins" in n.value or any(m != "__main__" for m in _DUNDER_TEXT.findall(n.value)):
+                return False
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            if any(x in _REFLECTIVE or x in modules for x in n.names):
+                return False
+    return True
 
 
 # ---- running model code -----------------------------------------------------------------------
@@ -1069,7 +1190,7 @@ def _sweep_stale_sandboxes(now=None):
                     continue
         except OSError:
             continue                            # no marker, or not readable: not ours to delete
-        shutil.rmtree(e.path, ignore_errors=True)
+        _rmtree(e.path)                         # a file left read-only goes as well (2026-12-12)
         if not os.path.exists(e.path):
             removed.append(e.name)
     return removed
@@ -1138,6 +1259,84 @@ def _child_dir(path):
         _label_low(path)
 
 
+def _renew_child_dir(path):
+    """An empty directory the child may write to, in place of `path`, between two runs of the same
+    program -> the directory to use from now on. Used for the TEMP of the stdio path, which every
+    case of a test used to share: a program that cached state in its temp directory saw the
+    previous case's file (external audit of 2026-12-11, 6.1; SECURITY.md section 3 item 1 promised
+    otherwise).
+
+    Normally `path` itself, removed and made again with its label (_child_dir). Its processes are
+    dead by then, but Windows releases their files a moment later, hence the retries; a file the
+    program marked read-only is removed as well (_rmtree). Whatever still stays - a file the program
+    made undeletable for the grader - stays where it is, and the next case gets a new directory
+    beside it instead (_fresh_child_dir). What a program writes never raises LauncherError (review
+    of the fix, 2026-12-12: the first version raised it when `path` could not be emptied, so a
+    program that left a read-only file in its TEMP stopped the whole grading run)."""
+    for attempt in range(6):
+        _rmtree(path)
+        if not os.path.exists(path):
+            return _fresh_child_dir(path)
+        time.sleep(0.05 * (attempt + 1))
+    return _fresh_child_dir(path, beside=True)
+
+
+def _fresh_child_dir(path, beside=False):
+    """`path`, made as _child_dir makes it -> its name. With `beside`, or when something already
+    stands at that name, a new directory with a random name next to it instead (tempfile.mkdtemp):
+    only a program graded in this sandbox can have put something there - where the sandbox's own
+    directory is writable for it, i.e. RESTRICTED_TOKEN off or a host other than Windows - and what
+    it put there is its business, not the host's failure. LauncherError only when the host cannot
+    make a directory at all."""
+    if not beside:
+        try:
+            os.mkdir(path)
+        except FileExistsError:
+            pass
+        except OSError as e:
+            raise LauncherError("cannot create a directory in the sandbox of the grading child (%s: %s)" % (type(e).__name__, e)) from e
+        else:
+            if RESTRICTED_TOKEN and os.name == "nt":
+                _label_low(path)
+            return path
+    try:
+        path = tempfile.mkdtemp(prefix=os.path.basename(path) + "_", dir=os.path.dirname(path))
+    except OSError as e:
+        raise LauncherError("cannot create a directory in the sandbox of the grading child (%s: %s)" % (type(e).__name__, e)) from e
+    if RESTRICTED_TOKEN and os.name == "nt":
+        _label_low(path)
+    return path
+
+
+def _rmtree(path):
+    """shutil.rmtree that also takes files and directories the program marked read-only: on a
+    failure it clears the mark and tries once more. Errors are ignored - the caller looks at what is
+    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)"""
+    top = os.path.normcase(os.path.abspath(path))
+
+    def again(func, p, _exc):
+        if func not in (os.unlink, os.remove, os.rmdir):
+            return
+        try:
+            # never through a link: the mark is cleared on the entry of the tree, not on what it points at
+            if os.path.islink(p) or getattr(os.path, "isjunction", lambda q: False)(p):
+                return
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(p) else 0))
+            parent = os.path.normcase(os.path.abspath(os.path.dirname(p)))
+            if os.name != "nt" and (parent == top or parent.startswith(top + os.sep)):
+                os.chmod(parent, stat.S_IRWXU)  # POSIX: removing an entry needs a writable directory of the tree
+            func(p)
+        except OSError:
+            pass
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=again)
+        else:
+            shutil.rmtree(path, onerror=again)
+    except OSError:
+        pass
+
+
 def _put(path, text):
     """Write a harness file of a sandbox - a file whose NAME this module chose. A failure of the
     file system here is the host's (a full disk, a temp directory that has gone), never the
@@ -1153,9 +1352,12 @@ def _put(path, text):
 
 def _remove_sandbox(root):
     """Remove a sandbox. Its processes are dead by now (_run_child ends the whole tree), but
-    Windows releases their files a moment after they die - hence the few short retries."""
+    Windows releases their files a moment after they die - hence the few short retries. A file the
+    program marked read-only goes as well (_rmtree; since 2026-12-12 - such a file used to keep the
+    whole sandbox in the temp directory, and the clean-up of stale sandboxes could not remove it
+    either)."""
     for attempt in range(6):
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root)
         if not os.path.exists(root):
             return
         time.sleep(0.05 * (attempt + 1))
@@ -1810,20 +2012,50 @@ def _verdict(p, marker):
     return ok, ("ok" if ok else _last_error_line(p) + _limit_note(p))
 
 
+# A `from __future__` import has to be the first statement of its module. The preamble of a test
+# is put in FRONT of the model's code, so such a line in the code became a SyntaxError (external
+# audit of 2026-12-11, 6.1: a correct answer failed for it; no stored answer has the shape). Each
+# such line is moved in front of the preamble - a line that opens a bracket it does not close (a
+# future import over several lines) is left where it is.
+_FUTURE_LINE = re.compile(r"(?m)^from[ \t]+__future__[ \t]+import[^\n]*(?:\n|\Z)")
+
+
+def _with_preamble(preamble, code):
+    """The model's code with the test's preamble in front of it (see _FUTURE_LINE)."""
+    if not preamble:
+        return code
+    futures = _FUTURE_LINE.findall(code)
+    if not futures or any(f.count("(") != f.count(")") for f in futures):
+        return preamble + "\n\n" + code
+    return "".join(f.rstrip("\n") + "\n" for f in futures) + preamble + "\n\n" + _FUTURE_LINE.sub("", code)
+
+
+def _marker_lines(marker):
+    """The last statement of a verifying script: print the pass marker. Written to the file
+    descriptor of stdout under a name the model's namespace cannot hold (a dunder name, which the
+    driver does not copy over): a model that defines its own `print` - a no-op, a logger - or
+    points sys.stdout elsewhere used to swallow the marker, and a correct answer failed with
+    "exit 0" (external audit of 2026-12-11, 6.1). What the script printed before still comes out
+    first: the buffers of sys.stdout are flushed in front of the marker where they can be."""
+    return ("\nimport os as __bench_os__, sys as __bench_sys__\n"
+            "try:\n    __bench_sys__.__stdout__.flush()\nexcept Exception:\n    pass\n"
+            "__bench_os__.write(1, (%r + '\\n').encode('ascii'))\n" % marker)
+
+
 def _run_python_as_module(code, asserts, timeout, preamble):
     """Model code is imported as a MODULE; the verification runs in a driver script."""
     d, marker = None, _new_marker()
     try:
         d, cwd = _new_sandbox()
         mut = os.path.join(d, "mut.py")
-        _put(mut, ((preamble + "\n\n") if preamble else "") + code)
+        _put(mut, _with_preamble(preamble, code))
         drv = os.path.join(d, "drv.py")
         _put(drv, "import runpy\n"
                   "_ns = runpy.run_path(%r, run_name='__model_under_test__')\n"
                   "globals().update({k: v for k, v in _ns.items()\n"
                   "                  if not (k.startswith('__') and k.endswith('__'))})\n"
                   "\n# ---- verification ----\n" % mut
-                  + asserts + "\nprint(%r)\n" % marker)
+                  + asserts + _marker_lines(marker))
         return _verdict(_run_child(drv, cwd, timeout, tmp=os.path.join(d, _SANDBOX_TMP)), marker)
     except subprocess.TimeoutExpired as e:
         return False, f"timeout>{timeout}s" + _limit_note(e)
@@ -1838,9 +2070,8 @@ def _run_python_as_module(code, asserts, timeout, preamble):
 
 def _run_python_inline(code, asserts, timeout, preamble):
     """Legacy path: model code and verification in ONE script, so the code is `__main__`."""
-    pre = (preamble + "\n\n") if preamble else ""
     marker = _new_marker()
-    script = pre + code + "\n\n# ---- verification ----\n" + asserts + "\nprint(%r)\n" % marker
+    script = _with_preamble(preamble, code) + "\n\n# ---- verification ----\n" + asserts + _marker_lines(marker)
     d = None
     try:
         d, cwd = _new_sandbox()
@@ -1902,6 +2133,12 @@ def _sqlite_rows(query, setup, max_rows):
             con.executescript(setup)
         except sqlite3.Error as e:
             raise TestDefinitionError(f"sqlite fixture does not load: {e}") from e
+        # The answer READS the tables: each prompt (t06, t15, t20) asks for one query that returns
+        # rows of the given data. Until the external audit of 2026-12-11 (6.1) a DELETE / INSERT /
+        # UPDATE ... RETURNING that returned the expected rows passed; such a statement now fails
+        # with "attempt to write a readonly database". No stored verdict moves (the 690 stored
+        # sqlite answers, measured 2026-12-11).
+        con.execute("PRAGMA query_only = ON")
         deadline = time.monotonic() + SQL_TIMEOUT_S
         con.set_progress_handler(lambda: time.monotonic() > deadline, 10000)  # truthy = interrupt
         con.set_authorizer(_sql_no_files)
@@ -2002,6 +2239,10 @@ def run_project(test, response, timeout=60):
         return False, f"runner-error: {e.__class__.__name__}: {e}"
 
 
+# A `# file: <path>` header line (the form the project prompts ask for), as _project_answer reads it.
+_HEADER_LINE = re.compile(r"^\s*#\s*file:\s*(.+?)\s*$", re.I)
+
+
 def _project_blocks(response):
     """[(body, path named by the fence, or None)] - the file bodies a project answer consists of:
     its fenced blocks, or - when it has none - the text itself, split at `# file: <path>` header
@@ -2012,8 +2253,27 @@ def _project_blocks(response):
     went unnoticed while fenced drafts in the reasoning carried such cells; once reasoning is cut
     away (answer_text) a correct final answer written without fences would fail for its
     formatting alone - e.g. all five project cells of Nemotron-3.5-Bolt-E4B.
+
+    A `# file: <path>` line directly ABOVE a fence (only blanks between the two) names the file
+    of that block when the block names none itself - neither among its first lines nor in the
+    fence's info string: it is put in front of the body, where _project_answer reads it. That is
+    the form in which the prompts LIST the project's files (v2/coding/lib/harness.py prints the
+    header over the fence), and models copy it. Until the external audit of 2026-12-11 (6.1) the
+    line was dropped: a file without def/class names could not be mapped, of two such files one
+    was kept, and next to a block that named its file the block was lost. 151 of the 1,129
+    stored project answers have the shape; no verdict of theirs moves (measured 2026-12-11).
     """
-    blocks = [(dedent_block(m.group("body")), _info_path(m.group("info"))) for m in _FENCED.finditer(response)]
+    blocks = []
+    for m in _FENCED.finditer(response):
+        body, path = dedent_block(m.group("body")), _info_path(m.group("info"))
+        if path is None and not any(_HEADER_LINE.match(ln) for ln in body.splitlines()[:3]):
+            j = m.start()
+            while j > 0 and response[j - 1] in " \t\r\n":
+                j -= 1
+            above = response[response.rfind("\n", 0, j) + 1:j]
+            if _HEADER_LINE.match(above):
+                body = above.strip() + "\n" + body
+        blocks.append((body, path))
     if blocks:
         return blocks
     return [(b, None) for b in re.split(r"(?mi)^(?=[ \t]*#[ \t]*file:)", _without_stray_fences(response)) if b.strip()]
@@ -2036,7 +2296,7 @@ def _project_answer(files, response):
     if not blocks:
         return None, "no code block in response"
     applied = {}
-    hdr_re = re.compile(r"^\s*#\s*file:\s*(.+?)\s*$", re.I)
+    hdr_re = _HEADER_LINE
     for b, info_path in blocks:
         lines = b.splitlines()
         for i in range(min(3, len(lines))):
@@ -2071,6 +2331,27 @@ def _run_project(files, test_code, response, timeout):
     return _run_project_files(files, test_code, applied, timeout)
 
 
+def _safe_rel(p):
+    """A model-controlled file name as a path relative to the rebuilt project: no absolute path,
+    no '..' (then the bare file name), none of the characters Windows refuses in a name.
+
+    Models emit placeholder headers like '# file: <path>'; '<>:"|?*' are illegal in Windows file
+    names and open() raises OSError(22), which used to kill the whole run - they are taken out of
+    every segment, with the blanks round it, FIRST, and only then is the path normalised and
+    checked for '..'. In the other order (until the external audit of 2026-12-11, 6.1) the check
+    saw '.<.' where the file name became '..': '.<./.<./main.py' passed it as '../../main.py',
+    the realpath check of _run_project_files refused to write it, and the file was dropped without
+    a word - a false FAIL for a fix the model named that way ('../../main.py' was applied to
+    main.py). Now both are applied to main.py."""
+    segs = [re.sub(r'[<>:"|?*]', "", s).strip() for s in str(p).replace("\\", "/").split("/")]
+    q = "/".join(s for s in segs if s)
+    if q:
+        q = os.path.normpath(q).replace(os.sep, "/").lstrip("/")
+    if not q or q == "." or q.startswith("../") or ".." in q.split("/"):
+        q = next((s for s in reversed(segs) if s and s not in (".", "..")), "")
+    return q or "model_file.py"
+
+
 def _run_project_files(files, test_code, applied, timeout):
     """Rebuild the project with the files of `applied` replaced or added, and run its test."""
     # The project is rebuilt one level BELOW a private root, like the cwd of the other paths:
@@ -2078,21 +2359,9 @@ def _run_project_files(files, test_code, applied, timeout):
     # directory and stayed there after the run.
     root, tmp = _new_sandbox()
     try:
-        def safe_rel(p):
-            # model-controlled filename: normalize and prevent escaping the temp dir
-            # via '..' or absolute paths (fall back to the bare basename).
-            q = os.path.normpath(p.replace("\\", "/")).replace(os.sep, "/").lstrip("/")
-            if q.startswith("../") or ".." in q.split("/") or not q:
-                q = os.path.basename(p.replace("\\", "/")) or "model_file.py"
-            # models emit placeholder headers like '# file: <path>'; '<>:"|?*' are illegal in
-            # Windows filenames and open() raises OSError(22), which used to kill the whole run.
-            # Strip them per segment so the cell just fails to match a project file instead.
-            segs = [re.sub(r'[<>:"|?*]', "", s).strip() for s in q.split("/")]
-            q = "/".join(s for s in segs if s)
-            return q or "model_file.py"
         merged = dict(files)
         for p, c in applied.items():
-            merged[safe_rel(p)] = c
+            merged[_safe_rel(p)] = c
         for p, c in merged.items():
             fp = os.path.join(tmp, p.replace("/", os.sep))
             # defense-in-depth: never write outside tmp even if something slips through
@@ -2105,9 +2374,15 @@ def _run_project_files(files, test_code, applied, timeout):
         # source is replaced by this run's random one, so a project file that prints the fixed
         # string and exits earns nothing. A test without the literal keeps the fixed marker.
         marker = _new_marker() if _MARKER in test_code else _MARKER
+        # That last statement, print('<marker>') at the top level, is written as _marker_lines writes
+        # it, to the file descriptor of stdout: a project module that points sys.stdout elsewhere
+        # when it is imported swallowed the marker (review of the audit fix, 2026-12-12; the python
+        # paths were changed on 2026-12-11). Every project test of the corpus has that line.
+        source = re.sub(r"(?m)^print\((['\"])%s\1\)[ \t]*$" % re.escape(marker),
+                        lambda _m: _marker_lines(marker).strip("\n"), test_code.replace(_MARKER, marker))
         runtest = os.path.join(tmp, "_runtest.py")
         with open(runtest, "w", encoding="utf-8") as f:
-            f.write(test_code.replace(_MARKER, marker))
+            f.write(source)
         # cwd is the rebuilt project itself: the test imports the project's modules from it.
         ok, why = _verdict(_run_child(runtest, tmp, timeout, tmp=os.path.join(root, _SANDBOX_TMP)), marker)
         return ok, (why if ok else why + " [changed: " + ",".join(applied.keys()) + "]")
@@ -2138,11 +2413,15 @@ def _run_stdio_one(test, code, timeout=15):
         d, _ = _new_sandbox()
         path = os.path.join(d, "prog.py")
         _put(path, code)
+        tmp = os.path.join(d, _SANDBOX_TMP)
         for i, c in enumerate(test["cases"]):
-            cwd = os.path.join(d, f"case{i}")      # a fresh, empty cwd per case: a file the
-            _child_dir(cwd)                        # program wrote for one input is gone for the next
+            # a fresh, empty cwd per case: a file the program wrote for one input is gone for the
+            # next (a name the program took itself, where it can write to the sandbox, is not reused)
+            cwd = _fresh_child_dir(os.path.join(d, f"case{i}"))
+            if i:
+                tmp = _renew_child_dir(tmp)        # ... and so is one it wrote to its TEMP
             try:
-                p = _run_child(path, cwd, timeout, stdin=c["stdin"], tmp=os.path.join(d, _SANDBOX_TMP))
+                p = _run_child(path, cwd, timeout, stdin=c["stdin"], tmp=tmp)
             except subprocess.TimeoutExpired as e:
                 return False, f"timeout>{timeout}s (case {i})" + _limit_note(e)
             if p.returncode != 0:
@@ -2253,7 +2532,9 @@ def score_cell_cli(test, rows):
                "unfinished"   "" or "unfinished: <why>": a lost sample did not finish by itself
                               (token cap, done_reason length, engine abort)
              None when the cell holds retry rows only: the base test was never run.
-    problem  None, or the message of a cell that cannot be scored: base rows with a sample index
+    problem  None, or the message of a cell that cannot be scored: a row whose fields the scoring
+             reads are in a form no runner writes (scoring.record_problem, since 2026-12-11), or base
+             rows with a sample index
              next to base rows without one (scoring.MixedSamplesError). Such a cell has no score
              - neither layout may silently win - and the caller has to report it as an error.
     """
@@ -2264,6 +2545,14 @@ def score_cell_cli(test, rows):
         if not v[0]:
             reasons[id(r)] = v[1]
         return v
+    # A row whose fields the scoring reads are in a form no runner writes (scoring.record_problem:
+    # meta not an object, a meta.retrunc that is not a boolean, a boolean token count, a damaged
+    # token budget) cannot be scored: the cell is reported, not scored on a guess - and not a
+    # traceback (external audit of 2026-12-11, 6.3).
+    for r in rows:
+        bad = scoring.record_problem(r)
+        if bad:
+            return None, "a row of this cell cannot be read: %s" % bad
     try:
         s = scoring.score_cell(rows, grade)
     except scoring.MixedSamplesError as e:

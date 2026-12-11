@@ -2,16 +2,23 @@
 
     python -B per_cell.py tests_reason3.json results_reason3.jsonl [model_substr] [--code-dir DIR]
 
-    <model>   8/10  t01:P(52) t02:F(48) t03:F~(51) t04:F^(47) t05:0.67(50) t06:- ...
+    <model>   8/10  t01:P(52) t02:F(48) t03:F~(51) t04:F^(47) t05:P(50) t06:- ...
 
   P      the base attempt passes            F    it fails, and the generation finished by itself
   F~     fails, generation ran to its token budget          (scoring.stop_kind "cap")
   F|     fails, the engine stopped it for length            ("length")
   F!     fails, the engine aborted it mid-generation        ("aborted": text, no token statistics)
   F^     fails; a larger-budget retry passes. Shown, never counted (after ~ | ! when both apply)
-  0.67   several indexed samples: the fraction that passes
   -      the model has no base row for this test
   (52)   tokens per second of the scored attempt
+
+A file whose rows carry a sample index is refused (master_table.load_rows): the published tables
+are one generation per cell, and sampled runs are read by study_table.py. (Until the external audit
+of 2026-12-11, 6.4, the legend above promised a pass fraction such as 0.67 for such a cell; no
+file could show one.) --code-dir replaces grader_reason.py and the test file only; a code dir with its own
+scoring.py, master_table.py or response_norm.py that differs from the one here is refused
+(score_tags.code_dir_problem). A row whose fields the scoring reads are in a form no runner writes
+(scoring.record_problem) is refused by name, not scored (since 2026-12-11, 6.3).
 
 Until 2026-12-06 this script was best-of: a cell passed if ANY stored row passed, the retry rows
 included, and the grader was called without the row, so a generation cut at its token cap was
@@ -55,6 +62,10 @@ def main(argv):
         i = args.index("--code-dir")
         code_dir = os.path.abspath(args[i + 1])
         del args[i:i + 2]
+        from score_tags import code_dir_problem
+        problem = code_dir_problem(code_dir)
+        if problem:
+            sys.exit("FAILED: %s" % problem)
         sys.path.insert(0, code_dir)
     if len(args) < 2:
         # This text is the usage message. The version it names is the one scoring.py carries: until
@@ -71,6 +82,10 @@ def main(argv):
     except MT.StudyDataError as e:
         sys.exit("FAILED: %s" % e)
     cells = {k: v for k, v in cells.items() if not mf or mf in k[0]}
+    from score_tags import cells_problem            # a row no runner writes is refused, not scored (6.3)
+    problem = cells_problem(cells)
+    if problem:
+        sys.exit("FAILED: %s" % problem)
     scored = MT.score_rows(tests, cells, MT.make_grade(grade_one))
     for m in sorted(scored):
         s = MT.summarize(scored[m], order)

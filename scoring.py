@@ -89,7 +89,13 @@ def tier(row):
 
 
 def is_retry(row):
-    """A second attempt with a larger token budget. Never part of the score."""
+    """A second attempt with a larger token budget. Never part of the score.
+
+    meta.retrunc is read as the runners write it, a JSON boolean. Any other value (the text
+    "false", 0, 1) - and a `meta` that is not an object, on which this raises AttributeError - is
+    a record no runner writes: record_problem names it, and the callers refuse such a row before
+    it gets here (master_table.load_rows, the graders' command lines, per_cell.py, score_tags.py;
+    external audit of 2026-12-11, 6.3)."""
     t = tier(row)
     if t.endswith("_big"):
         return True
@@ -170,6 +176,30 @@ def budget_problem(row):
     return None
 
 
+def record_problem(row):
+    """None, or what is wrong with a field of the row that the scoring reads - a text for a message.
+
+    The fields the runners write in one form only, read in no other (external audit of 2026-12-11,
+    6.3): `meta` is an object or null; meta.retrunc, where it is there and not null, is a JSON
+    boolean (the text "false" read as a set flag, and the row's answer left the score as a retry);
+    `eval_count`, where it is there and not null, is not a boolean (true read as one token); and
+    the recorded token budget is one (budget_problem). No runner writes another form and no stored
+    row has one (measured 2026-12-11 over the stored rows of the three suites). A row with a
+    problem is not scored: the graders' command lines report its cell as not scored; the
+    aggregation of the published tables refuses budget_problem's rows by name (master_table.load_rows)."""
+    if not isinstance(row, dict):
+        return "the row is not an object"
+    meta = row.get("meta")
+    if meta is not None and not isinstance(meta, dict):
+        return "its `meta` field is %s, not an object" % _show(meta)
+    retrunc = (meta or {}).get("retrunc")
+    if retrunc is not None and not isinstance(retrunc, bool):
+        return "its meta.retrunc = %s is not a JSON boolean (true / false)" % _show(retrunc)
+    if isinstance(row.get("eval_count"), bool):
+        return "its eval_count = %s is a boolean, not a number of tokens" % _show(row["eval_count"])
+    return budget_problem(row)
+
+
 def _show(v):
     """A stored value for a message: as JSON, cut to 60 characters (10**400 has 401 digits)."""
     try:
@@ -222,10 +252,17 @@ def _done_reason(row):
 
 
 def is_aborted(row):
-    """Text was returned but the engine never finished the generation: no token statistics and
-    no stop reason. Happens when the runner dies or aborts mid-generation (repetition guard,
-    out-of-memory). The text is whatever had been produced so far, not an answer the model
-    chose to end."""
+    """Text was returned but the engine never finished the generation: no token statistics, and
+    no stop reason that says it finished. Happens when the runner dies or aborts mid-generation
+    (repetition guard, out-of-memory). The text is whatever had been produced so far, not an
+    answer the model chose to end.
+
+    With no token count (or a count of 0) only done_reason "stop" says that the generation
+    ended by itself ("length" is its own stop kind, see stop_kind). Until the external audit of
+    2026-12-11 (6.3) only an absent or empty stop reason made such a row aborted, so a row with
+    done_reason "error" and 0 tokens read as finished - narrower than the rule of protocol v2.1
+    ("a zero token count with text is an engine abort"). The stored rows carry no other stop
+    reason than null, "stop" and "length"."""
     if not is_usable(row):
         return False
     ec = row.get("eval_count")
@@ -235,7 +272,7 @@ def is_aborted(row):
                 return False
         except (TypeError, ValueError, OverflowError):      # OverflowError: a count of infinity (1e400 in the file)
             return False
-    return _done_reason(row) in (None, "")
+    return _done_reason(row) != "stop"
 
 
 def stop_kind(row):
@@ -243,8 +280,16 @@ def stop_kind(row):
 
     "cap" needs a budget: budget(row) is a positive whole number or None, and with None the token
     count is compared with nothing. A row whose recorded budget is not a budget (-1, 0, a text)
-    is therefore never "cap"; it can still be "length" or "aborted"."""
+    is therefore never "cap"; it can still be "length" or "aborted".
+
+    A transport failure (ok_http false, or a text the runner wrote as "ERROR: ...") is no
+    generation at all and has no stop kind: None. Until the external audit of 2026-12-11 (6.3) such
+    a row with a token count at the cap, or with done_reason "length", was marked as cut at the cap
+    or stopped by the engine; its verdict never depended on it (score_cell does not grade it)."""
     if not row:
+        return None
+    resp = row.get("response")
+    if row.get("ok_http") is False or (isinstance(resp, str) and resp.startswith("ERROR:")):
         return None
     cap = budget(row)
     if cap is not None:
@@ -491,6 +536,40 @@ def _selftest():
         {"tier": "new", "ok_http": True, "response": "x", "eval_count": 0, "meta": {"num_predict": -1}, "done_reason": "stop"}) is None   # was "cap": 0 >= -1
     # a count of infinity is a count that cannot be converted: skipped, like a text, not a traceback
     assert stop_kind(text_row(inf, num_predict=16000)) is None and not is_aborted(text_row(inf, num_predict=16000))
+    # ---- external audit of 2026-12-11, 6.3 --------------------------------------------------------
+    # (a) meta.retrunc is a JSON boolean: the text "false" or a number is a record nobody writes, named
+    for bad in ("false", "0", "true", 0, 1, 0.0, [], {}):
+        why = record_problem(text_row(50, num_predict=16000, retrunc=bad))
+        assert why and "meta.retrunc" in why and "not a JSON boolean" in why, (bad, why)
+    for good in (True, False, None):
+        assert record_problem(text_row(50, num_predict=16000, retrunc=good)) is None, good
+    assert record_problem(text_row(50)) is None and record_problem({"tier": "text", "meta": None}) is None
+    # (b) a meta that is not an object: named by record_problem, so that every caller can refuse the
+    # row before is_retry raises on it (the graders' command lines did not: a traceback)
+    for bad in ("oops", [1], 5, True, [], 0, ""):
+        r = {"tier": "new", "ok_http": True, "response": "x", "eval_count": 50, "meta": bad}
+        assert "not an object" in record_problem(r), bad
+    assert record_problem("x") == "the row is not an object"
+    # (c) a transport failure has no stop kind, whatever count or stop reason it carries
+    for tf in ({"ok_http": False, "response": "", "eval_count": 20000},
+               {"ok_http": False, "response": "x", "eval_count": 20000, "done_reason": "length"},
+               {"ok_http": True, "response": "ERROR: timeout", "eval_count": 20000}):
+        row = dict(tf, tier="new", meta={"num_predict": 20000})
+        assert stop_kind(row) is None and not is_truncated(row), tf
+        assert score_cell([row], g)["truncated"] is False, tf
+    # ... an empty answer cut at the cap is not a transport failure: it keeps its stop kind
+    assert stop_kind({"tier": "new", "ok_http": True, "response": "", "eval_count": 20000, "meta": {"num_predict": 20000}}) == "cap"
+    # (d) text with no token count: only done_reason "stop" says the generation finished
+    for dr in ("error", "unload", "load", " Error "):
+        assert is_aborted(dict(ab, done_reason=dr)) and stop_kind(dict(ab0, done_reason=dr)) == "aborted", dr
+    assert not is_aborted(dict(ab0, done_reason="stop")) and stop_kind(dict(ab0, done_reason="STOP")) is None
+    assert stop_kind(dict(ab0, done_reason="length")) == "length"
+    # (e) a boolean token count is no count of tokens
+    for b in (True, False):
+        assert "boolean" in record_problem(dict(text_row(50, num_predict=16000), eval_count=b)), b
+    assert record_problem(text_row(None, num_predict=16000)) is None and record_problem(text_row(0, num_predict=16000)) is None
+    # ... and record_problem names a damaged budget as budget_problem does
+    assert record_problem(text_row(50, num_predict=-1)) == budget_problem(text_row(50, num_predict=-1))
     print("scoring selftest OK (protocol %s)" % PROTOCOL_VERSION)
 
 

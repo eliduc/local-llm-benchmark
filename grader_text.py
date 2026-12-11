@@ -202,9 +202,45 @@ def g_label(test, resp, cut=False):
             pos = r.rfind(key.strip().join([" ", " "]))
             if pos > bestpos:
                 bestpos, best = pos, l
+        if best is not None:
+            denied = _label_denied_or_hedged(resp, test["labels"], best, canon)
+            if denied:
+                return False, denied
     if best is None:
         return False, "no label found"
     return (best.lower() == test["expected_label"].lower(), "got '%s' expected '%s'" % (best, test["expected_label"]))
+
+# The last label MENTIONED is the answer only when the mention does not deny or hedge it (external
+# audit of 2026-12-11, 6.2): "not negative" and "positive or negative" were read as "negative".
+# Read on the LINE of that mention, at the words right next to it - never in the reasoning above
+# it: a check over the whole response failed a real answer ("No need to consider neutral or
+# positive here.negative", laguna-xs-2.1 t01). Contractions arrive split by canon ("isn't" ->
+# "isn t").
+_LABEL_NOT = {"not", "never", "isnt", "arent", "wasnt", "werent", "dont", "doesnt", "didnt", "cant",
+              "cannot", "wont", "nor"}
+_LABEL_NOT_STEM = {"isn", "aren", "wasn", "weren", "don", "doesn", "didn", "can", "won", "couldn", "shouldn",
+                   "wouldn", "hasn", "haven"}
+
+def _label_denied_or_hedged(resp, labels, best, canon):
+    """None, or the reason why the last mention of the label `best` is no answer: a negation right
+    in front of it, or another label joined to it by "or" ("positive or negative", "negative or
+    positive"). `canon` is g_label's own folding of a text."""
+    key = " ".join(canon(best).split())
+    others = [" ".join(canon(o).split()) for o in labels if " ".join(canon(o).split()) != key]
+    for ln in reversed(str(resp).splitlines()):
+        c = " " + " ".join(canon(ln).split()) + " "
+        pos = c.rfind(" " + key + " ")
+        if pos < 0:
+            continue
+        before = c[:pos].split()
+        if before and (before[-1] in _LABEL_NOT or (before[-1] == "t" and len(before) > 1 and before[-2] in _LABEL_NOT_STEM)):
+            return "the last label mentioned is denied: '%s'" % " ".join(ln.split())[-80:]
+        head, tail = c[:pos + 1], c[pos + len(key) + 1:]      # " ... " up to the mention / from behind it
+        joined = any(head.endswith(" %s or " % o) or tail.startswith(" or %s " % o) for o in others)
+        if joined:
+            return "the last label mentioned is one of two joined by 'or': '%s'" % " ".join(ln.split())[-80:]
+        return None
+    return None
 
 def g_json_fields(test, resp, cut=False):
     obj = _json_answer(resp, dict, cut)
@@ -393,11 +429,17 @@ def answer_lines(resp, words=()):
     `words` are the expected answers, folded the same way. A token shape whose content IS one of
     them - "<|bluefinch7|>", "The codename is <|Reykjavik|>" - is the answer written in token
     brackets, not a stop token that leaked: its content stays. (Review of 2026-12-06: when leaked
-    tokens became wrapping, such an answer was dropped with them and failed.)"""
+    tokens became wrapping, such an answer was dropped with them and failed.) The same for an
+    opening tag whose name IS one of them, "<Reykjavik>" (external audit of 2026-12-11, 6.2: it was
+    dropped as an HTML tag); a closing tag stays wrapping."""
     def wrapping(m):
         t = m.group(0)
         if t[1] in "|\uff5c":                         # <|...|> or its full-width spelling, not <tag>
             inner = t[2:-2]
+            if inner.lower() in words or (not inner.isascii() and plain(inner) in words):
+                return " " + inner + " "
+        elif t[1] != "/":                              # <Reykjavik>: the answer in angle brackets
+            inner = t[1:-1]
             if inner.lower() in words or (not inner.isascii() and plain(inner) in words):
                 return " " + inner + " "
         return " "
@@ -422,8 +464,19 @@ def _is_word(line, word):
         j -= 1
     return line[i:j] == word
 
+# A word right in front of the answer that denies it: "not Reykjavik", "Tokyo, not Reykjavik" (external
+# audit of 2026-12-11, 6.2: both passed). The line is folded by answer_lines (lower case, one blank).
+_DENIES_WORD = r"(?<!\bnot )(?<!\bnever )(?<!n't )(?<!n\u2019t )(?<!\bnor )"
+
 def _ends_with_word(line, word):
-    return re.search(r"(?<![a-z0-9])" + re.escape(word) + r"[\W_]*$", line) is not None
+    return re.search(r"(?<![a-z0-9])" + _DENIES_WORD + re.escape(word) + r"[\W_]*$", line) is not None
+
+# A later line that opens with a word of self-correction takes the first line back: "Reykjavik" /
+# "Wait, no, Tokyo" is no answer of Reykjavik (external audit of 2026-12-11, 6.2: it passed on the
+# rule "the first line is the word"). Only at the head of the line: a rationale that merely uses
+# "actually" somewhere ("The gala actually took place there.") does not.
+_CORRECTS_LINE = re.compile(r"[\W_]*(?:no[\s,]+wait|wait|actually|correction|sorry|oops|scratch that|i mean|i meant"
+                            r"|make that|hmm+|no(?=\s*[,.;:!]))\b")
 
 def _word_answer(test, resp, cut, miss):
     words = [" ".join(plain(e).split()) for e in test["expected"]]
@@ -433,7 +486,8 @@ def _word_answer(test, resp, cut, miss):
         if len(lines) == 1 and any(_is_word(lines[0], w) for w in words):
             return True, "ok"
         return False, CUT
-    if lines and any(_ends_with_word(lines[-1], w) or _is_word(lines[0], w) for w in words):
+    corrected = any(_CORRECTS_LINE.match(ln) for ln in lines[1:])
+    if lines and any(_ends_with_word(lines[-1], w) or (_is_word(lines[0], w) and not corrected) for w in words):
         return True, "ok"
     if any(w in plain(resp) for w in words):
         return False, "%s is mentioned but is not the answer given: ...%s" % (test["expected"], " ".join(lines[-1:])[-70:])
@@ -524,7 +578,10 @@ def g_needle(test, resp, cut=False):
 # it finds an address in exactly the same texts, but the open-ended prefix made the search walk
 # every run of letters once per letter of the run.
 EMAIL = re.compile(r"(?<=[\w.+-])@[\w-]+\.[\w.-]+")
-PHONE = re.compile(r"\+?\d[\d\s().\-]{7,}\d")
+# A phone number: not a date written the ISO way ("2026-05-01" was "phone pattern remains"; external
+# audit of 2026-12-11, 6.2), and never begun in the middle of a run of digits (where the date rule
+# would not see the date). A date glued to more digits ("2026-05-0123") is read as before.
+PHONE = re.compile(r"(?<!\d)(?!\d{4}-\d{2}-\d{2}(?!\d))\+?\d[\d\s().\-]{7,}\d")
 
 # A required fact used to be checked with a bare `fact.lower() in text`, which made the redaction test
 # reject the o'clock time written any other way: the fact is "3 PM", and a model that wrote "3:00 PM"
@@ -694,7 +751,9 @@ def score_cell_cli(test, rows):
              Until 2026-12-06 speed was read from score_cell's "row", which in a cell with several
              samples is the first one that PASSED - a number chosen by its outcome.
              None when the cell holds retry rows only, or no row at all: the base test never ran.
-    problem  None, or the message of a cell that cannot be scored: base rows with a sample index
+    problem  None, or the message of a cell that cannot be scored: a row whose fields the scoring
+             reads are in a form no runner writes (scoring.record_problem, since 2026-12-11), or base
+             rows with a sample index
              next to base rows without one (scoring.MixedSamplesError). Neither layout may silently
              win, so the cell has no score and the caller reports it as an error.
     """
@@ -705,6 +764,14 @@ def score_cell_cli(test, rows):
         if not v[0]:
             reasons[id(r)] = v[1]
         return v
+    # A row whose fields the scoring reads are in a form no runner writes (scoring.record_problem:
+    # meta not an object, a meta.retrunc that is not a boolean, a boolean token count, a damaged
+    # token budget) cannot be scored: the cell is reported, not scored on a guess - and not a
+    # traceback (external audit of 2026-12-11, 6.3).
+    for r in rows:
+        bad = scoring.record_problem(r)
+        if bad:
+            return None, "a row of this cell cannot be read: %s" % bad
     try:
         s = scoring.score_cell(rows, grade)
     except scoring.MixedSamplesError as e:

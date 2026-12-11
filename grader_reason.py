@@ -647,7 +647,9 @@ def _plain(t):
 
 
 # A value token: \frac{a}{b} | a/b | number. "47.4%" is 0.474 (but "% 1000" is a modulo).
-_NUM = r"\d+(?:\.\d+)?"
+# A number may also open with its decimal point (".5" is 0.5; external audit of 2026-12-11, 6.2:
+# it was read as 5). Not after a digit or another point: "96." and "...96" read as before.
+_NUM = r"(?:\d+(?:\.\d+)?|(?<![\d.])\.\d+)"
 _VALUE = re.compile(
     r"\\frac\s*\{\s*(?P<fn>-?" + _NUM + r")\s*\}\s*\{\s*(?P<fd>" + _NUM + r")\s*\}"
     r"|(?P<n>" + _NUM + r")(?:\s*/\s*(?P<d>" + _NUM + r"))?(?P<pct>\s*%(?!\s*\d))?")
@@ -692,17 +694,23 @@ def _values(t):
                 v = v / float(m.group("d"))
             if m.group("pct"):
                 v = v / 100.0
-            # a '-' glued to the number is a sign ("x = -3", "is -24") unless it is a binary
-            # operator: after a digit or a closing bracket (11 -35), or glued to a letter (x-3)
-            k = m.start() - 1
-            if k >= 0 and t[k] == "-":
-                q, spaced = k - 1, False
-                while q >= 0 and t[q] == " ":
-                    q, spaced = q - 1, True
-                if q < 0 or not (t[q].isdigit() or t[q] in ")]}" or (t[q].isalpha() and not spaced)):
-                    v = -v
+        # a '-' glued to the value is a sign ("x = -3", "is -24") unless it is a binary operator:
+        # after a digit or a closing bracket (11 -35), or glued to a letter (x-3). The same test for
+        # a \frac and for a number in brackets: "-\frac{9}{19}" and "-(96)" are negative (external
+        # audit of 2026-12-11, 6.2: the sign was looked for in front of a plain number only, so both
+        # read as positive values - a pass for the wrong sign, a fail for the right one).
+        k = m.start() - 1
+        if k >= 1 and t[k] == "(" and t[m.end():m.end() + 1] == ")":
+            k -= 1                           # "-(96)": the sign stands in front of the bracket
+        signed = False
+        if k >= 0 and t[k] == "-":
+            q, spaced = k - 1, False
+            while q >= 0 and t[q] == " ":
+                q, spaced = q - 1, True
+            if q < 0 or not (t[q].isdigit() or t[q] in ")]}" or (t[q].isalpha() and not spaced)):
+                v, signed = -v, True
         shown = re.sub(r"\s+", "", m.group(0))
-        if v < 0 and not shown.startswith("-") and m.group("fn") is None:
+        if signed:
             shown = "-" + shown              # the reason string must show what was graded
         out.append((m.start(), m.end(), v, shown))
     return out
@@ -1043,7 +1051,10 @@ _APPROX_BRIDGE = r"(?:(?:equal(?:s|[ \t]+to)?|exactly|to|at|is|be|of|the|a|an|ju
 _APPROX_BEFORE = re.compile(
     r"(?:(?<![A-Za-z])" + _APPROX_ADVERB + r"(?![A-Za-z])\.?" + _APPROX_NOUN + r"[ \t]*[:,=]?|" + _APPROX_SIGN + r"=?|=~)"
     r"[ \t]*(?:[A-Za-z][ \t]*[=:][ \t]*)?" + _APPROX_BRIDGE + r"[-+]?[ \t]*$"
-    r"|(?<![A-Za-z])" + _APPROX_PREP + r"[ \t]+" + _APPROX_BRIDGE + r"[-+]?[ \t]*$", re.I)
+    r"|(?<![A-Za-z])" + _APPROX_PREP + r"[ \t]+(?:[A-Za-z][ \t]*[=:][ \t]*)?" + _APPROX_BRIDGE + r"[-+]?[ \t]*$", re.I)
+# (Both branches let the unknown stand between the mark and the value: "approximately x = 7" and,
+# since the external audit of 2026-12-11 (6.2), "about x = 7" - the second branch did not, and
+# "about x = 7" passed where "approximately x = 7" failed.)
 # ... behind it (matched at its end): a unit glued to the value ("96L"), up to two words of what it
 # is counted in, a comma, semicolon, colon, dash or ellipsis, then the mark
 _APPROX_AFTER = re.compile(
@@ -1379,14 +1390,18 @@ def _rounding_of(r, x):
     the decimal places r is written with (as a part of 1: "47.4%" has three)."""
     if _is_ratio(r) or len(r[3]) > 20:                # (a longer run of digits is no rounding; and this is called per token)
         return False
-    m = re.fullmatch(r"-?\d+(?:\.(\d+))?(%?)", r[3])
+    m = re.fullmatch(r"-?(?:\d+(?:\.(\d+))?|\.(\d+))(%?)", r[3])      # ".4737": a leading point (2026-12-11)
     if not m:
         return False
-    places = len(m.group(1) or "") + (2 if m.group(2) else 0)
+    places = len(m.group(1) or m.group(2) or "") + (2 if m.group(3) else 0)
     if not 2 <= places <= 12:                         # (beyond 12 places only the same number is the same value)
         return False
     scaled = x[2] * 10 ** places
-    return min(abs(r[2] * 10 ** places - round(scaled)), abs(r[2] * 10 ** places - int(scaled + 1e-9))) < 1e-6
+    # Cut off TOWARDS ZERO: the small step that guards against a float just under a whole number
+    # carries the sign of the value. With +1e-9 for a negative value int() cut -500 (from -1/2) to
+    # -499, and "-1/2 or -0.499" passed as one value written twice (external audit of 2026-12-11, 6.2).
+    return min(abs(r[2] * 10 ** places - round(scaled)),
+               abs(r[2] * 10 ** places - int(scaled + (1e-9 if scaled >= 0 else -1e-9)))) < 1e-6
 
 
 def _is_ratio(tok):
@@ -1716,7 +1731,9 @@ def _read_value(answer, percent, var, fraction):
     fraction: a rounded decimal next to a fraction is the same value written twice.
 
     A box is the answer (see _unbox) - and since rule 6 the line around it must not state
-    something else ("\\boxed{96} or 87"); a line with several boxes is read as a whole.
+    something else ("\\boxed{96} or 87"); a line with several boxes is read as a whole. A
+    self-correction behind the box commits to the value after it ("\\boxed{96}, no wait, 87"
+    reads 87, with SELF_CORRECTION_STANDS; since 2026-12-11).
     """
     boxes = len(_BOX.findall(answer))
     box = _last_box(answer) if boxes == 1 else None
@@ -1731,6 +1748,12 @@ def _read_value(answer, percent, var, fraction):
     if seen is None:
         return None, why or SEVERAL
     if not _same((0, 0) + seen, (0, 0) + got, fraction):
+        # "\\boxed{96}, no wait, 87": a self-correction BEHIND the box commits to the value after it,
+        # as it does on a line without a box ("96, no wait, 87" reads 87) - the line around the box
+        # was read through _after_correction already, so `seen` is that value. Until the external
+        # audit of 2026-12-11 (6.2) the line failed as "several values" whichever value was expected.
+        if SELF_CORRECTION_STANDS and _CORRECTION.search(answer, box[1]):
+            return seen, None
         return None, SEVERAL + ": the line goes on to state %s after its box" % seen[1]
     return got, None
 
@@ -2078,7 +2101,7 @@ def g_numeric(test, ans):
     return (ok, "got %s expected %s" % (got[0], exp))
 
 
-_RATIO_SHOWN = re.compile(r"\\frac\{-?(\d+)\}\{(\d+)\}|-?(\d+)/(\d+)")
+_RATIO_SHOWN = re.compile(r"-?\\frac\{-?(\d+)\}\{(\d+)\}|-?(\d+)/(\d+)")   # "-\\frac{9}{19}": the sign in front (2026-12-11)
 
 
 def _lowest_terms(shown):
@@ -2093,8 +2116,12 @@ def _lowest_terms(shown):
 
 def written_in_lowest_terms(answer, value):
     """The committed answer writes `value` as a fraction in lowest terms (_lowest_terms) - in a
-    spelling it neither denies nor takes back: "9/19", "18/38 = 9/19", "9/19 = 0.4737" do,
-    "18/38", "0.4737", "18/38, not 9/19" and "9/19, no wait, 18/38" do not. The line below the
+    spelling it neither denies nor takes back, and that carries no mark of approximation (rule 7:
+    a marked value is not stated): "9/19", "18/38 = 9/19", "9/19 = 0.4737", "≈ 0.4737 (exactly
+    9/19)" do, "18/38", "0.4737", "18/38, not 9/19", "9/19, no wait, 18/38" and "0.4737
+    (approximately 9/19)" do not. (The last one passed until the external audit of 2026-12-11,
+    6.2: the mark of approximation was not looked at here, so "approximately 9/19" and "0.4737"
+    each failed and passed together.) The line below the
     final line counts when committed_answer handed it over ("18/38" / "That is 9/19.").
     A line of more than MAX_LINE characters is not examined word by word (rule 6), so a denial in
     it would not be seen: there EVERY spelling of the value has to be the reduced one."""
@@ -2103,11 +2130,11 @@ def written_in_lowest_terms(answer, value):
     toks = _values(t)
     if len(t) > MAX_LINE:
         spelt = [o for o in toks if abs(o[2] - value) < 1e-9]
-        return bool(spelt) and all(_lowest_terms(o[3]) for o in spelt)
+        return bool(spelt) and all(_lowest_terms(o[3]) and not _marked(t, o) for o in spelt)
     t, rejected, _ = _strike(t, toks, None)
     if rejected:
         toks = _values(t)
-    return any(abs(o[2] - value) < 1e-9 and _lowest_terms(o[3]) for o in toks)
+    return any(abs(o[2] - value) < 1e-9 and _lowest_terms(o[3]) and not _marked(t, o) for o in toks)
 
 
 def g_fraction(test, ans):
@@ -2288,7 +2315,9 @@ def score_cell_cli(test, rows):
              Until 2026-12-06 speed was read from score_cell's "row", which in a cell with
              several samples is the first one that PASSED - a number chosen by its outcome.
              None when the cell holds retry rows only: the base test was never run.
-    problem  None, or the message of a cell that cannot be scored: base rows with a sample index
+    problem  None, or the message of a cell that cannot be scored: a row whose fields the scoring
+             reads are in a form no runner writes (scoring.record_problem, since 2026-12-11), or base
+             rows with a sample index
              next to base rows without one (scoring.MixedSamplesError). Neither layout may
              silently win, so the cell has no score and the caller reports it as an error.
     """
@@ -2299,6 +2328,14 @@ def score_cell_cli(test, rows):
         if not v[0]:
             reasons[id(r)] = v[1]
         return v
+    # A row whose fields the scoring reads are in a form no runner writes (scoring.record_problem:
+    # meta not an object, a meta.retrunc that is not a boolean, a boolean token count, a damaged
+    # token budget) cannot be scored: the cell is reported, not scored on a guess - and not a
+    # traceback (external audit of 2026-12-11, 6.3).
+    for r in rows:
+        bad = scoring.record_problem(r)
+        if bad:
+            return None, "a row of this cell cannot be read: %s" % bad
     try:
         s = scoring.score_cell(rows, grade)
     except scoring.MixedSamplesError as e:

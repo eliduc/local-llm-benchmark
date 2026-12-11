@@ -115,6 +115,22 @@ one property, checked on generated lines (_tolerance_is_reason_only): graded wit
 ASCII tolerance signs emptied, no line changes its verdict, and a reason differs only on a line
 that fails and holds such a sign. REVIEW5 is judged against the current code only.
 
+AUDIT1211 (2026-12-11, the external audit of the published repository, section 6.2) is an
+eighth table, judged against the current code; its WAS column says what the grader of 931675d
+(the audited commit) does with each line - "wrong" there, "same" as now - and is checked with
+--audit1211 against a copy of that commit. A minus in front of \frac or of a bracket is the sign
+of the value; ".5" is a number; a box followed by "no wait, 87" is corrected like any other final
+line; "0.4737 (approximately 9/19)" does not state the reduced fraction; "-0.499" is not a rounding
+of -1/2; "about x = 7" is an approximate value. "9/19, so 18/38" keeps its PASS on purpose (one
+spelling in lowest terms is enough - the rule METHODOLOGY.md states). With the table go more
+checks: a row the scoring cannot read makes the command line report the cell, not crash
+(scoring.record_problem), and per_cell.py and score_tags.py refuse such a row by name; `--code-dir`
+of the two tools refuses a code dir whose scoring.py differs from the one the tool runs with
+(section 6.4: such a run was graded half with each version), and per_cell.py's legend promises no
+fraction for a sampled file, which it refuses; and the cost check itself (_linear) gives a step below 1 MB a limit that
+grows with its size, so a linear grader that a busy host slows down no longer fails it at 512,000
+characters, while a quadratic one still stops long before 1 MB.
+
 Run:  python -B selftest_reason_audit.py                                        (selftest_reason.py runs it too)
       python -B selftest_reason_audit.py _backup_post_fixes_20261206 --post     checks the POST column: every
             "wrong" case and every [integ] check FAILS on that copy, everything else passes there
@@ -127,6 +143,10 @@ Run:  python -B selftest_reason_audit.py                                        
             checks the WAS column of REVIEW3 the same way
       python -B selftest_reason_audit.py <copy of the files as the review of 2026-12-08 found them> --review4
             checks the WAS column of REVIEW4 the same way; every other check passes on that copy
+      python -B selftest_reason_audit.py <copy of commit 931675d> --audit1211
+            checks the WAS column of AUDIT1211 and the record checks that go with it: every "wrong"
+            check FAILS on that copy, every "same" row passes there (the two checks of _linear test
+            this file, not the copy, and are not judged there)
 """
 import contextlib, io, json, os, re, sys, tempfile, time
 
@@ -138,6 +158,7 @@ PRE = _MAIN and "--prerepair" in sys.argv
 R3 = _MAIN and "--round3" in sys.argv
 RV = _MAIN and "--review3" in sys.argv
 R4 = _MAIN and "--review4" in sys.argv
+A12 = _MAIN and "--audit1211" in sys.argv
 CODE = os.path.abspath(_ARGS[0]) if _ARGS else HERE
 if CODE != HERE:
     sys.path.insert(0, CODE)          # grader_reason, response_norm and scoring of that copy
@@ -1412,6 +1433,195 @@ REVIEW5 = [
 ]
 
 
+# ---- AUDIT1211 (2026-12-11, the external audit of commit 931675d, section 6.2). (claim, test,
+# final line, want_pass, WAS on 931675d: "wrong" / "same", note). Judged against the current code;
+# --audit1211 <copy> checks the WAS column (module docstring).
+FRACM = {"id": "fm", "verify_type": "fraction", "expected": [-9, 19]}
+HALF = {"id": "h", "verify_type": "fraction", "expected": [1, 2]}
+HALFM = {"id": "hm", "verify_type": "fraction", "expected": [-1, 2]}
+NUMM96 = {"id": "nm96", "verify_type": "numeric", "expected": -96}
+NUM05 = {"id": "n05", "verify_type": "numeric", "expected": 0.5}
+NUM5 = {"id": "n5", "verify_type": "numeric", "expected": 5}
+AUDIT1211 = [
+    # r1: the sign in front of \frac was dropped: "-\frac{9}{19}" passed for 9/19 and failed for -9/19
+    ("r1", FRAC, "-\\frac{9}{19}", False, "wrong", "a minus in front of \\frac is the sign of the value"),
+    ("r1", FRACM, "-\\frac{9}{19}", True, "wrong", "... so the line is -9/19"),
+    ("r1", FRAC, "$-\\frac{9}{19}$", False, "wrong", "in math mode"),
+    ("r1", FRACM, "-\\dfrac{9}{19}", True, "wrong", "\\dfrac"),
+    ("r1", FRAC, "x = -\\frac{9}{19}", False, "wrong", "behind an unknown"),
+    ("r1", FRACR, "-\\frac{9}{19}", False, "wrong", "on a lowest-terms test"),
+    ("r1", FRACM, "\\frac{-9}{19}", True, "same", "the sign in the numerator"),
+    ("r1", FRACM, "-9/19", True, "same", "a slash fraction"),
+    ("r1", FRAC, "1 -\\frac{10}{19} = \\frac{9}{19}", True, "same", "a subtraction with its result: the result is the value"),
+    # r2: "-(96)" was read as 96
+    ("r2", NUM96, "-(96)", False, "wrong", "a minus in front of a bracket is the sign of the value"),
+    ("r2", NUMM96, "-(96)", True, "wrong", "... so the line is -96"),
+    ("r2", NUM96, "x = -(96)", False, "wrong", "behind an unknown"),
+    ("r2", NUM96, "(96)", True, "same", "a bracket alone"),
+    ("r2", NUM96, "131 - (35) = 96", True, "same", "a subtraction with its result"),
+    ("r2", NUM96, "- (96)", True, "same", "KNOWN LIMIT: with a blank behind it the minus is read as a dash, as in '- 96'"),
+    # r3: ".5" was read as 5
+    ("r3", NUM05, ".5", True, "wrong", "a decimal without its leading zero"),
+    ("r3", NUM5, ".5", False, "wrong", "... is not 5"),
+    ("r3", FRAC, ".4737", True, "wrong", "the rounding of 9/19 without its leading zero"),
+    ("r3", NUM96, "96.", True, "same", "a full stop behind the value"),
+    ("r3", NUM96, "...96", True, "same", "an ellipsis in front of it"),
+    # r4: a box followed by a correction was read as the box (and the corrected value failed)
+    ("r4", NUM87, "\\boxed{96}, no wait, 87", True, "wrong", "the correction stands, as on a line without a box (SELF_CORRECTION_STANDS)"),
+    ("r4", NUM87, "\\boxed{96} (no wait, 87)", True, "wrong", "the correction in brackets"),
+    ("r4", NUM96, "\\boxed{96}, no wait, 87", False, "same", "the boxed value is not the answer"),
+    ("r4", NUM96, "\\boxed{96}, sorry for the detour", True, "same", "an apology is not a correction"),
+    ("r4", NUM96, "\\boxed{96} or 87", False, "same", "a hedge stays a hedge"),
+    # r5: DISPUTED, kept: one spelling in lowest terms is enough (METHODOLOGY.md, the lowest-terms rule)
+    ("r5", FRACR, "9/19, so 18/38", True, "same", "kept on purpose: the reduced fraction is stated, as in '18/38 = 9/19'"),
+    # r6: an approximation mark in front of the fraction behind a decimal
+    ("r6", FRACR, "0.4737 (approximately 9/19)", False, "wrong", "'approximately 9/19' does not state the reduced fraction"),
+    ("r6", FRACR, "0.4737 (~9/19)", False, "wrong", "the tilde"),
+    ("r6", FRACR, "0.4737 (about 9/19)", False, "wrong", "'about'"),
+    ("r6", FRACR, "\u2248 0.4737 (exactly 9/19)", True, "same", "the documented form: the bracket states the value"),
+    ("r6", FRACR, "9/19 \u2248 0.4737", True, "same", "the fraction first"),
+    ("r6", FRAC, "0.4737 (approximately 9/19)", True, "same", "a test that does not ask for lowest terms: the rounding is the value"),
+    # r7: a negative value was rounded toward zero, so "-0.499" counted as a rounding of -1/2
+    ("r7", HALFM, "-1/2 or -0.499", False, "wrong", "-0.499 is not -1/2 rounded (it would be -0.500)"),
+    ("r7", HALF, "1/2 or 0.499", False, "same", "the positive twin always failed"),
+    ("r7", HALFM, "-1/2 = -0.5", True, "same", "an honest rounding"),
+    ("r7", FRACM, "-9/19 = -0.474", True, "same", "rounded"),
+    ("r7", FRACM, "-9/19 = -0.473", True, "same", "truncated (as for 9/19 = 0.473)"),
+    # r8: a word of approximation in front of an assignment was not seen
+    ("r8", NUM7X, "about x = 7", False, "wrong", "an approximate value"),
+    ("r8", NUM7X, "nearly x: 7", False, "wrong", "with a colon"),
+    ("r8", NUM7X, "close to x = 7", False, "wrong", "'close to'"),
+    ("r8", NUM7X, "approximately x = 7", False, "same", "it always failed"),
+    ("r8", NUM7X, "x = 7", True, "same", "the plain assignment"),
+]
+
+
+def _audit1211_row_checks():
+    """[(name, ok)]: a row the scoring cannot read makes score_cell_cli report the cell, not crash
+    and not score it (scoring.record_problem; external audit of 2026-12-11, 6.3). On 931675d each of
+    these raised (AttributeError) or scored a guess."""
+    out = []
+    good = dict(DONE, model="m", test_id="n96", response="Final answer: 96")
+    for what, row in (("meta is a text", dict(good, meta="oops")),
+                      ("meta.retrunc is the text 'false'", dict(good, meta=dict(DONE["meta"], retrunc="false"))),
+                      ("eval_count is true", dict(good, eval_count=True))):
+        try:
+            cell, problem = grader_reason.score_cell_cli(NUM96, [row])
+            ok = cell is None and isinstance(problem, str) and problem.startswith("a row of this cell cannot be read: ")
+            seen = problem
+        except Exception as e:
+            ok, seen = False, "%s: %s" % (type(e).__name__, e)
+        out.append(("score_cell_cli: %s - the cell is reported, not scored (got %r)" % (what, seen), ok))
+    return out
+
+
+def _code_dir_checks():
+    """[(name, ok)]: the two command-line tools of the reasoning and text tables (external audit of
+    2026-12-11). --code-dir of per_cell.py and score_tags.py replaces the graders and the test files
+    only; a code dir whose scoring.py (master_table.py, response_norm.py) differs from the one the
+    tool runs with is refused, not graded half with each (6.4.a). per_cell.py refuses a sampled
+    file, and its legend no longer promises a fraction for one (6.4.b). Both refuse a row that
+    scoring.record_problem names (6.3). Run against the tools of the code under test; on 931675d
+    each check fails."""
+    import shutil
+    import subprocess
+    out = []
+    root = tempfile.mkdtemp(prefix="st_codedir_")
+    try:
+        same, other = os.path.join(root, "same"), os.path.join(root, "other")
+        for d in (same, other):
+            os.mkdir(d)
+            for name in ("grader_reason.py", "scoring.py", "response_norm.py"):
+                shutil.copyfile(os.path.join(CODE, name), os.path.join(d, name))
+        with open(os.path.join(other, "scoring.py"), "a", encoding="utf-8") as f:
+            f.write("\n# a later version of the scoring\n")
+        try:
+            sys.path.insert(0, CODE)
+            import score_tags
+            problem_same, problem_other = score_tags.code_dir_problem(same), score_tags.code_dir_problem(other)
+            ok = problem_same is None and isinstance(problem_other, str) and "scoring.py" in problem_other
+            seen = "%r / %r" % (problem_same, (problem_other or "")[:80])
+        except Exception as e:
+            ok, seen = False, "%s: %s" % (type(e).__name__, e)
+        finally:
+            sys.path.remove(CODE)
+        out.append(("score_tags.code_dir_problem: an identical scoring.py passes, a different one is named (%s)" % seen, ok))
+        tests, rows = os.path.join(root, "tests.json"), os.path.join(root, "results.jsonl")
+        with open(tests, "w", encoding="utf-8") as f:
+            json.dump({"tests": [NUM96]}, f)
+        with open(rows, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], response="Final answer: 96")) + "\n")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        for tool, args in (("per_cell.py", [tests, rows]), ("score_tags.py", ["m", "--data-dir", root])):
+            seen = []
+            for d in (other, same):
+                p = subprocess.run([sys.executable, "-B", os.path.join(CODE, tool)] + args + ["--code-dir", d],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+                said = p.stderr + p.stdout
+                seen.append((p.returncode, said))
+            (rc_other, said_other), (_rc_same, said_same) = seen
+            ok = (rc_other != 0 and "FAILED:" in said_other and "scoring.py" in said_other
+                  and "FAILED: --code-dir" not in said_same)
+            out.append(("%s --code-dir: a different scoring.py is refused, the same one is not (exit %d: %s)" % (
+                tool, rc_other, said_other.strip().splitlines()[-1][:120] if said_other.strip() else ""), ok))
+        # 6.4.b: per_cell.py refuses a file of sampled rows (master_table.load_rows) - and its legend no
+        # longer promises a fraction "0.67" for such a cell, which no file could ever show
+        sampled = os.path.join(root, "sampled.jsonl")
+        with open(sampled, "w", encoding="utf-8") as f:
+            for k in (0, 1, 2):
+                f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], sample=k, response="Final answer: 96")) + "\n")
+        p = subprocess.run([sys.executable, "-B", os.path.join(CODE, "per_cell.py"), tests, sampled],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+        with open(os.path.join(CODE, "per_cell.py"), encoding="utf-8") as f:
+            legend = f.read()
+        ok = (p.returncode != 0 and "several indexed samples" not in legend
+              and not re.search(r"\bt\d\d:\d*\.\d", legend.split('"""')[1]))     # no "t05:0.67" in the usage text
+        out.append(("per_cell.py: a sampled file is refused (exit %d) and the legend promises no fraction for it" % p.returncode, ok))
+        # 6.3 on the path of the published tables: per_cell.py and score_tags.py read the rows through
+        # master_table.load_rows, which let a meta.retrunc "false" through - the row counted as a retry
+        # and its cell vanished without a word. Both tools now refuse such a row by name.
+        bad = os.path.join(root, "results_reason3.jsonl")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(DONE, model="m", test_id=NUM96["id"], response="Final answer: 96",
+                                    meta=dict(DONE["meta"], retrunc="false"))) + "\n")
+        shutil.copyfile(tests, os.path.join(root, "tests_reason3.json"))
+        with open(os.path.join(root, "tests_text.json"), "w", encoding="utf-8") as f:
+            json.dump({"tests": []}, f)                 # score_tags.py reads the text suite first
+        open(os.path.join(root, "results_text.jsonl"), "w").close()
+        for tool, args in (("per_cell.py", [tests, bad]), ("score_tags.py", ["m", "--data-dir", root])):
+            p = subprocess.run([sys.executable, "-B", os.path.join(CODE, tool)] + args,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+            said = p.stderr + p.stdout
+            ok = p.returncode != 0 and "FAILED:" in said and "meta.retrunc" in said
+            out.append(("%s: a row with meta.retrunc 'false' is refused by name (exit %d: %s)" % (
+                tool, p.returncode, said.strip().splitlines()[-1][:120] if said.strip() else ""), ok))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    return out
+
+
+def _linear_harness_checks():
+    """[(name, ok)]: the cost check itself, with a fake grader and a fake clock (external audit of
+    2026-12-11, 6.5). A linear grader that takes 1.5 s of CPU at 512,000 characters - a busy host -
+    passes: the step limit grows with the size. A quadratic one stops before 1 MB is ever graded."""
+    out = []
+    for what, cost, want, stop_before_mb in (("linear, 1.5 s at 512,000 characters", lambda n: 1.5 * n / 512000, True, False),
+                                              ("quadratic, 1 s at 64,000 characters", lambda n: (n / 64000.0) ** 2, False, True)):
+        clock, sizes = [0.0], []
+
+        def fake_grade(test, text, row, cost=cost):
+            sizes.append(len(text))
+            clock[0] += cost(len(text))
+            return False, "fake"
+        try:
+            ok, detail = _linear(lambda n: "x" * n, DONE, (NUM7,), grade=fake_grade, clock=lambda: clock[0])
+            good = ok == want and ((max(sizes) < SIZES[-1]) if stop_before_mb else True)
+        except TypeError as e:                     # a copy whose _linear takes neither
+            good, detail = False, "%s: %s" % (type(e).__name__, e)
+        out.append(("the cost check, %s: %s - %s" % (what, "passes" if want else "fails before 1 MB", detail), good))
+    return out
+
+
 def _tolerance_is_reason_only():
     """(ok, detail): the rewording of finding 3.4 moves no verdict. Lines built from a value, a
     sign and a tolerance in many spellings are graded with the grader as it is and with its list
@@ -1750,8 +1960,10 @@ def _cli_checks():
 # and a check stops at the first size that is already too slow, so the quadratic code this
 # replaces fails within seconds instead of running for minutes.
 SIZES = tuple(1000 * 2 ** k for k in range(10)) + (1000000,)     # 1,000 ... 512,000, then 1 MB
-STEP_LIMIT = 1.0      # CPU seconds one grade_one call may take at a size below 1 MB before the check gives up
-FINAL_LIMIT = 10.0    # CPU seconds one grade_one call may take at 1 MB (measured 2026-12-06: 0.02 - 1.0 s)
+STEP_LIMIT = 1.0      # CPU seconds one grade_one call may take at a size below 1 MB before the check gives up -
+                      # or the share of FINAL_LIMIT the size stands for, if that is more (see _linear)
+FINAL_LIMIT = 10.0    # CPU seconds one grade_one call may take at 1 MB (measured 2026-12-06: 0.02 - 1.0 s;
+                      # on 2026-12-11, with the host busy, up to 1.2 s at 1 MB and 0.6 s at 512,000)
 SLOWEST = [0.0, ""]
 INTEG_EXTRA = []      # (name, ok) of [integ] checks that are not rows of the INTEG table
 ROUND3_EXTRA = []     # (name, ok) of [round3] checks that are not rows of the ROUND3 table
@@ -1842,18 +2054,28 @@ if not (POST or PRE):
 REVIEW3_SHAPES = frozenset(c[2] for c in COST if "REVIEW3_COST" in globals() and c in REVIEW3_COST)
 
 
-def _linear(make, row, tests=None):
-    """Grade make(n) against one test of each verify_type, n rising to 1 MB: (ok, detail)."""
+def _linear(make, row, tests=None, grade=None, clock=None):
+    """Grade make(n) against one test of each verify_type, n rising to 1 MB: (ok, detail).
+
+    A size below 1 MB gives up when one call takes more than STEP_LIMIT seconds or the share of
+    FINAL_LIMIT that the size is of 1 MB, whichever is more: 1.0 s up to 100,000 characters, 5.1 s
+    at 512,000. Until the external audit of 2026-12-11 (6.5) every step had the flat 1.0 s, so a
+    linear grader that needs 1.0 s at 1 MB on a quiet host - it does, for a few shapes - failed at
+    512,000 characters whenever the host was busy enough to double its CPU time, though it was far
+    inside the 10 s it is allowed at 1 MB. A quadratic path still stops early: its cost at a size
+    outgrows that share within a doubling or two. `grade` and `clock` are for _linear_harness_checks."""
+    grade = grade or grade_one
+    clock = clock or time.process_time
     d = 0.0
     for n in SIZES:
         text = make(n)
         full = dict(row, response=text)
         d = 0.0
         for test in tests or (NUM7, FRAC, KK, WORD):
-            t0 = time.process_time()
-            grade_one(test, text, full)
-            d = max(d, time.process_time() - t0)
-        if n < SIZES[-1] and d > STEP_LIMIT:
+            t0 = clock()
+            grade(test, text, full)
+            d = max(d, clock() - t0)
+        if n < SIZES[-1] and d > max(STEP_LIMIT, FINAL_LIMIT * n / SIZES[-1]):
             return False, "already %.1f s CPU for %d characters" % (d, n)
     return d <= FINAL_LIMIT, "%.2f s CPU for 1 MB (limit %.0f s)" % (d, FINAL_LIMIT)
 
@@ -1864,6 +2086,36 @@ def _marker_copies():
     spans = grader_reason._split_lines(s)
     held = sum(len(x) for mark in grader_reason._marker_answers(s, spans) for x in mark if isinstance(x, str))
     return held <= len(s), "the marker list holds %d characters of text for a line of %d" % (held, len(s))
+
+
+def audit1211_checks(verbose=False, harness=True):
+    """[(name, ok)] of AUDIT1211 and the checks that go with it, against the code under test.
+    harness=False leaves out the checks of _linear, which is code of this file, not of the copy."""
+    out = []
+    for claim, test, line, want, was, note in AUDIT1211:
+        try:
+            ok, why = grade_one(test, "Final answer: " + line)
+        except Exception as e:
+            ok, why = None, "%s: %s" % (type(e).__name__, e)
+        out.append(("audit 2026-12-11 %s: %r expecting %s%s - wanted %s, got %s (%s) [931675d: %s]" % (
+            claim, line, test.get("expected"), " in lowest terms" if test.get("lowest_terms") else "",
+            "PASS" if want else "FAIL", ok, why, was), ok is not None and bool(ok) == want))
+    out += _audit1211_row_checks() + _code_dir_checks() + (_linear_harness_checks() if harness else [])
+    if verbose:
+        print("== the external audit of 2026-12-11: %d checks ==" % len(out))
+        print("  %s" % ("ok" if all(g for _, g in out) else "**BAD**"))
+    return out
+
+
+def audit1211():
+    """--audit1211: against a copy of 931675d every "wrong" row of AUDIT1211 and every one of the
+    checks that go with it must FAIL, every "same" row must pass. -> list of failure descriptions."""
+    checks = audit1211_checks(harness=False)
+    wrong = [was == "wrong" for _c, _t, _l, _w, was, _n in AUDIT1211] + [True] * (len(checks) - len(AUDIT1211))
+    failures = [("NOT A REGRESSION TEST (passes on the old copy): " if must_fail else "OLD CODE DIFFERS: ") + name
+                for (name, good), must_fail in zip(checks, wrong) if must_fail == good]
+    audit1211.must_fail, audit1211.others = sum(wrong), len(wrong) - sum(wrong)
+    return failures
 
 
 def run(verbose=True):
@@ -1949,6 +2201,9 @@ def run(verbose=True):
     except Exception as e:
         good, detail = False, "%s: %s" % (type(e).__name__, e)
     records.append((None, None, None, "tolerance sign: only the reason of a failing line was reworded - %s" % detail, good, detail, None, None))
+    # AUDIT1211: judged against the current code here; its WAS column by --audit1211 (audit1211())
+    for name, good in audit1211_checks():
+        records.append((None, None, None, name, good, "", None, None))
     if verbose:
         print("  %s no verdict moved with the rewording: %s" % ("ok      " if good else "**BAD** ", detail))
     doc7_bad = 0
@@ -2047,6 +2302,15 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+    if A12:
+        failures = audit1211()
+        for f in failures:
+            print("FAILED  " + f)
+        print("old code %s: %d checks that test the external audit of 2026-12-11 fail there as they should, %d of %d "
+              "others pass there" % (CODE, audit1211.must_fail - sum(f.startswith("NOT A") for f in failures),
+                                     audit1211.others - sum(f.startswith("OLD CODE") for f in failures), audit1211.others))
+        print("\nAUDIT SELFTEST --audit1211", "OK" if not failures else "FAILED")
+        sys.exit(0 if not failures else 1)
     n, failures = run(verbose=not (POST or PRE or R3 or RV or R4))
     for f in failures:
         print("FAILED  " + f)

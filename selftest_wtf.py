@@ -88,9 +88,11 @@ change is two lines of render(), written out in a7b's message; --gen-cases P run
 against a copy that has them.
 
 In a folder that has neither tests_wtf.json nor wtf_oracles/ (a clone of the public repository: both are
-third-party material and are not published) only d1, d2 and d4 can run - they read test_descriptions.py
-alone. They run; every other check prints "SKIP ... the optional external set is not here"; the exit code
-is 0 when the three pass. With the set in place nothing is skipped and nothing else is different.
+third-party material and are not published) only d1, d2, d4, d7 and d8 can run - d1, d2 and d4 read
+test_descriptions.py alone, d7 reads grader.py and wtf_tools/cpu_child.py, d8 runs the POSIX clock of
+wtf_tools/cpu_child.py with every system call faked (since 2026-12-12). They run; every other check
+prints "SKIP ... the optional external set is not here"; the exit code is 0 when the five pass. With the
+set in place nothing is skipped and nothing else is different.
 """
 import concurrent.futures, hashlib, importlib.util, json, os, re, shutil, sys, tempfile, time
 
@@ -164,9 +166,54 @@ def d4_wtf_limits_are_stated():
         check("Не проверяется:" in TD.CODING[tid]["grading"], f"{tid}: no statement of what is not verified")
 
 
+# A fourth check that needs no external set either: it reads grader.py and wtf_tools/cpu_child.py.
+def d7_the_metered_child_gets_the_environment_of_the_graded_one():
+    """wtf_tools/cpu_child.py says it gives its child "the same scrubbed environment grader.py gives
+    its children". Nothing held the two together, and on Linux they differed: grader.py joined the
+    Windows directory on every host ("C:\\Windows/System32"), cpu_child gave /usr/bin:/bin (external
+    audit of 2026-12-11, 6.1). Both are evaluated here for Windows and for Linux, from their source
+    and with os.name / os.path replaced - TEMP and TMP aside, which each sets for its own sandbox."""
+    import ast
+    import ntpath
+    import posixpath
+    import types
+    import wtf_tools.cpu_child as cc
+    with open(GRADER_PATH, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    expr = next(n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1
+                and isinstance(n.targets[0], ast.Subscript) and getattr(n.targets[0].value, "id", None) == "_SAFE_ENV"
+                and isinstance(n.targets[0].slice, ast.Constant) and n.targets[0].slice.value == "PATH")
+    code = compile(ast.Expression(expr), GRADER_PATH, "eval")
+    for name, path, want in (("nt", ntpath, r"C:\Windows\System32"), ("posix", posixpath, "/usr/bin:/bin")):
+        fake = types.SimpleNamespace(name=name, path=path, environ={"SYSTEMROOT": r"C:\Windows"} if name == "nt" else {})
+        got_g = eval(code, {"os": fake})
+        real_os = cc.os
+        try:
+            cc.os = fake
+            got_c = cc.child_env()["PATH"]
+        finally:
+            cc.os = real_os
+        check(got_g == got_c == want, f"PATH of a graded child / a metered child on {name}: {got_g!r} / {got_c!r}, want {want!r}")
+    mine = {k: v for k, v in cc.child_env().items() if k.upper() not in ("TEMP", "TMP")}
+    theirs = {k: v for k, v in g._SAFE_ENV.items() if k.upper() not in ("TEMP", "TMP")}
+    check(mine == theirs, f"the two environments differ on this host: {sorted(set(mine.items()) ^ set(theirs.items()))[:6]}")
+
+
+# A fifth one: the POSIX CPU clock of wtf_tools/cpu_child.py, with every system call faked, so that it runs
+# on any host. It lived only in `python wtf_tools/cpu_child.py`, which no gate runs (review of the fix of
+# the external audit of 2026-12-11, 6.4, on 2026-12-12).
+def d8_the_posix_cpu_clock_of_the_metered_child():
+    """_wait_posix: a child that ends before the first /proc reading reports its rusage, not an error;
+    a CPU-limit kill is SIGKILL on the pid; a pid used again gets its own figure (nothing is kept per
+    pid); the wall limit ends a child that makes no CPU progress."""
+    import wtf_tools.cpu_child as cc
+    check(hasattr(cc, "_selftest_posix_wait"), "wtf_tools/cpu_child.py has no _selftest_posix_wait (the POSIX clock of 2026-12-11)")
+    cc._selftest_posix_wait()
+
+
 # The WTF set - tests_wtf.json and the folder wtf_oracles/ - is third-party material and is not in the
-# public repository (README.md). A folder that has neither of the two is a clone: there the three checks
-# above run, every other check prints SKIP, and the exit code is 0 when the three pass. A folder that has
+# public repository (README.md). A folder that has neither of the two is a clone: there the five checks
+# above run, every other check prints SKIP, and the exit code is 0 when they pass. A folder that has
 # one of the two and not the other is broken, and a path given with --tests or --gen-cases is always read:
 # in both cases this file goes on as before and fails where the missing piece is needed.
 SET_ABSENT = (not os.path.isfile(TESTS_PATH) and not os.path.isdir(ORACLES)
@@ -181,7 +228,8 @@ def _without_the_external_set():
     with open(os.path.abspath(__file__), encoding="utf-8") as f:    # the names of all checks of this file
         names = sorted(set(re.findall(r"^def ([a-dz]\d?[a-z]?_\w+)\(", f.read(), re.M)))
     can_run = {fn.__name__: fn for fn in (d1_every_wtf_task_is_described, d2_wtf_no_claim_of_hidden_tests_of_the_final,
-                                          d4_wtf_limits_are_stated)}
+                                          d4_wtf_limits_are_stated, d7_the_metered_child_gets_the_environment_of_the_graded_one,
+                                          d8_the_posix_cpu_clock_of_the_metered_child)}
     failed = []
     for name in names:
         if name not in can_run:
@@ -197,7 +245,7 @@ def _without_the_external_set():
     print(f"\n{len(can_run) - len(failed)}/{len(names)} passed, {len(names) - len(can_run)} skipped"
           f"  (descriptions: {DESC_PATH})")
     print("SKIP: the optional external set is not here (tests_wtf.json and wtf_oracles/: third-party material that "
-          "is not in the public repository). Only the checks that read test_descriptions.py alone were run.")
+          "is not in the public repository). Only the checks that need neither were run.")
     if failed:
         print("FAILED: " + ", ".join(failed))
         return 1

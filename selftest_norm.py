@@ -14,6 +14,16 @@
     python -B selftest_norm.py <copy of the files as the review of 2026-12-07 found them> --review3
                                                                         every [review3] check FAILS there,
                                                                         all others pass
+    python -B selftest_norm.py <copy of commit 931675d> --audit1211    every [audit1211] check FAILS there,
+                                                                        all others pass
+
+[audit1211] (2026-12-11, the external audit of commit 931675d, section 3.1): the terminator of
+Gemma-4 (<channel|>) and of Inkling-2 (<|end_message|>) closes reasoning only when it closes an open
+reasoning block of its dialect or is its first marker (the close-only form); any other one ends a
+block that is not reasoning - a "final" channel, a stray closer - and its answer is kept; a harmony
+analysis (or to=self) block that runs to the end unterminated is open reasoning; a "<|message|>"
+quoted inside closed reasoning is not the reply's channel; <thinking> is folded like <think>. Judged
+by --audit1211 only; [a12kept] are its guard rails.
 
 [review3] (2026-12-07): reasoning_field_only() compares the row's marks without regard to case and to
 blanks round them, and reads the flag also as 1 or as the text "true"; it is judged by --review3 only.
@@ -50,6 +60,7 @@ OLD = "--old" in sys.argv
 POST = "--post" in sys.argv
 PRE = "--prerepair" in sys.argv
 RV = "--review3" in sys.argv
+A12 = "--audit1211" in sys.argv
 sys.path.insert(0, CODE)
 import response_norm as rn
 
@@ -111,6 +122,66 @@ CASES = [
     ("kept", "an unknown Gemma channel name is left alone", "<|channel>final\nnegative", "<|channel>final\nnegative"),
     ("kept", "a channel name that merely starts with 'thought' is not the thought channel",
      "<|channel>thoughtful\nnegative", "<|channel>thoughtful\nnegative"),
+]
+
+# ---- the external audit of 2026-12-11 (section 3.1): (tag, name, raw response, expected normalize() output)
+F96 = "Final answer: 96"
+AUDIT1211 = [
+    ("audit1211", "Gemma: the answer in a 'final' block, then a closing line (the auditor's string)",
+     "<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    ("audit1211", "Gemma: the answer in a 'final' block, nothing after it",
+     "<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>", F96),
+    ("audit1211", "Gemma: a stray closer behind the answer, then a turn marker",
+     "<|channel>thought\n" + COT + "<channel|>" + F96 + "<channel|>\n<turn|>", F96 + "\n\n<turn|>"),
+    ("audit1211", "Gemma: a stray closer with text behind it keeps the answer in front of it",
+     "<|channel>thought\na<channel|>b<channel|>c", "b\nc"),
+    ("audit1211", "Gemma: a loop that closes a 'final' block on every lap (3.1.1.b)",
+     "<|channel>thought\n" + COT + "<channel|>" + ("<|channel>final\n" + F96 + "<channel|>\n") * 3,
+     F96 + "\n\n\n" + F96 + "\n\n\n" + F96),
+    ("audit1211", "Gemma: a 'final' channel closed by its terminator loses its header, keeps its text",
+     "<|channel>final\nnegative<channel|>", "negative"),
+    ("audit1211", "Inkling: the answer, a second terminator, a closing line (the auditor's string)",
+     "<|content_thinking|>" + COT + "<|end_message|>" + F96 + "<|end_message|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    ("audit1211", "Inkling close-only: the answer, a second terminator, a closing line",
+     COT + "<|end_message|>" + F96 + "<|end_message|>\nHope", F96 + "\n\nHope"),
+    ("audit1211", "harmony: a '<|message|>' quoted inside <think> is not the reply's channel (3.1.3)",
+     "<think>the token <|message|>wrong<|end|> is harmony</think>\n" + F96, F96),
+    ("audit1211", "harmony: a 'to=user' quoted inside <think>", "<think>to=user<|message|>wrong<|end|></think>\n" + F96, F96),
+    ("audit1211", "harmony: a '<|message|>' inside a Gemma thought", "<|channel>thought\nx <|message|>wrong<|end|> y<channel|>" + F96, F96),
+    ("audit1211", "<thinking> ... </thinking> (3.1.4)", "<thinking>draft 87</thinking>\n" + F96, F96),
+    ("audit1211", "<Thinking> in another letter case", "<Thinking>draft 87</Thinking>\n" + F96, F96),
+    ("audit1211", "a harmony analysis block left unterminated is handed over as open reasoning (3.1.2)",
+     "<|channel|>analysis<|message|>" + F96, "<think>" + F96),
+    ("a12kept", "Gemma real shape: one thought block, then the answer", "<|channel>thought\n" + COT + "<channel|>" + F96, F96),
+    ("a12kept", "Gemma close-only", COT + "<channel|>" + F96, F96),
+    ("a12kept", "Gemma: two thought blocks", "<|channel>thought\na<channel|>first <|channel>thought\nb<channel|>second", "first second"),
+    ("a12kept", "Inkling real shape", "<|content_thinking|>" + COT + "<|end_message|>" + F96, F96),
+    ("a12kept", "Inkling close-only", COT + "<|end_message|>" + F96, F96),
+    ("a12kept", "an unknown Gemma channel that nothing closes is left alone", "<|channel>final\nnegative", "<|channel>final\nnegative"),
+    # review of the fix (2026-12-12): only the "final" channel is answer text; any other named channel
+    # is not guessed at and is closed as before the audit, so its drafts never become the answer
+    ("a12kept", "Gemma: another named channel closed by its terminator is reasoning, as before the audit",
+     "<|channel>analysis\nmaybe X<channel|>I could not find it.", "I could not find it."),
+    ("a12kept", "Gemma: a thought block, another named channel, then the answer",
+     "<|channel>thought\na<channel|><|channel>analysis\nmaybe X<channel|>" + F96, F96),
+    ("audit1211", "Gemma: another named channel in front of a 'final' block",
+     "<|channel>analysis\nmaybe 87<channel|><|channel>final\n" + F96 + "<channel|>", F96),
+    ("a12kept", "harmony: a terminated analysis block, then the final channel",
+     "<|channel|>analysis<|message|>cot 87<|end|><|start|>assistant<|channel|>final<|message|>" + F96 + "<|return|>", F96),
+    ("a12kept", "harmony: a terminated analysis block with nothing after it is handed over as before",
+     "<|channel|>analysis<|message|>" + F96 + "<|end|>", F96),
+    ("a12kept", "harmony: the final channel left unterminated is the answer", "<|channel|>final<|message|>" + F96, F96),
+    ("a12kept", "harmony outside closed reasoning still wins", "<think>a</think><|channel|>final<|message|>" + F96 + "<|return|>", F96),
+    ("a12kept", "'thinking' as a word is not a tag", "I was thinking: " + F96, "I was thinking: " + F96),
+]
+# (tag, name, raw response, expected reasoning_unclosed())
+UNCLOSED_A12 = [
+    ("audit1211", "harmony analysis block left unterminated", "<|channel|>analysis<|message|>" + F96 + "\n" + F96, True),
+    ("audit1211", "harmony to=self block left unterminated", "to=self<|message|>" + F96, True),
+    ("audit1211", "<thinking> never closed", "<thinking>maybe " + F96, True),
+    ("a12kept", "harmony analysis block terminated", "<|channel|>analysis<|message|>" + F96 + "<|end|>", False),
+    ("a12kept", "harmony final channel left unterminated", "<|channel|>final<|message|>" + F96, False),
+    ("a12kept", "Gemma: answer in a closed 'final' block", "<|channel>thought\na<channel|><|channel>final\nb<channel|>", False),
 ]
 
 # (tag, name, raw response, expected reasoning_unclosed())
@@ -249,6 +320,17 @@ for tag, name, raw, want in CASES:
     check("kept", name + "  [idempotent]",
           lambda raw=raw: (normalize(normalize(raw)) == normalize(raw), "second pass gave %r" % (normalize(normalize(raw)),)))
 
+for tag, name, raw, want in AUDIT1211:
+    check(tag, name, lambda raw=raw, want=want: (normalize(raw) == want, "got %r" % (normalize(raw),)))
+    check("a12kept", name + "  [idempotent]",
+          lambda raw=raw: (normalize(normalize(raw)) == normalize(raw), "second pass gave %r" % (normalize(normalize(raw)),)))
+for tag, name, raw, want in UNCLOSED_A12:
+    check(tag, "reasoning_unclosed: " + name, lambda raw=raw, want=want: (unclosed(raw) is want, "got %r" % (unclosed(raw),)))
+    check(tag, "reasoning_unclosed: " + name + "  [verdict survives normalize]",
+          lambda raw=raw, want=want: (unclosed(normalize(raw)) is want, "got %r" % (unclosed(normalize(raw)),)))
+for unit in ("<|end_message|>", "<|channel>final ", "<|channel>final <channel|>", "<thinking>", "<think><|message|>a</think>"):
+    check("a12kept", "linear time: normalize on 1 MB of %r" % unit, lambda unit=unit: linear(normalize, unit))
+
 # an unclosed block is not cut (there is no answer to cut down to) - but it must still be a str,
 # stable under a second pass, and still recognisable as unclosed afterwards
 for tag, name, raw, want in UNCLOSED:
@@ -308,12 +390,15 @@ check("new", "a flood of 2,000 unclosed tags comes back unchanged (bar the last 
 def count(tag, ok=None):
     return sum(1 for r in results if r[0] == tag and (ok is None or r[2] is ok))
 
-if OLD or POST or PRE or RV:
+if OLD or POST or PRE or RV or A12:
     # against an older copy: a check that claims to test a change must FAIL there, the rest must pass
-    must_fail = "new" if OLD else "integ" if POST else "repair" if PRE else "review3"
+    must_fail = "new" if OLD else "integ" if POST else "repair" if PRE else "review3" if RV else "audit1211"
     # the pre-audit copy predates what [integ] is about; [repair] is judged against its own snapshot only,
-    # [review3] against the files as the review of 2026-12-07 found them only
-    not_judged = ("integ", "repair", "review3") if OLD else ("repair", "review3") if POST else ("review3",) if PRE else ()
+    # [review3] against the files as the review of 2026-12-07 found them only; [audit1211] and its guard
+    # rails [a12kept] by --audit1211 only
+    a12 = ("audit1211", "a12kept")
+    not_judged = (("integ", "repair", "review3") + a12 if OLD else ("repair", "review3") + a12 if POST
+                  else ("review3",) + a12 if PRE else a12 if RV else ())
     wrong = [r for r in results if r[0] not in not_judged and ((r[0] == must_fail) == r[2])]
     for tag, name, ok, detail in wrong:
         print("  **%s** [%s] %s  (%s)" % ("NOT A REGRESSION TEST" if tag == must_fail else "OLD CODE DIFFERS", tag, name, detail))
@@ -327,7 +412,7 @@ if OLD or POST or PRE or RV:
                  and str(r[3]).split(":")[0] in ("AttributeError", "TypeError", "NameError", "ImportError"))
     print("  (%d of the failing [%s] checks fail there with a wrong result, %d because what they call does not exist in that copy)"
           % (count(must_fail, False) - absent, must_fail, absent))
-    mode = "--old" if OLD else "--post" if POST else "--prerepair" if PRE else "--review3"
+    mode = "--old" if OLD else "--post" if POST else "--prerepair" if PRE else "--review3" if RV else "--audit1211"
     print("\nSELFTEST %s" % mode, "OK" if not wrong else "FAILED")
     sys.exit(0 if not wrong else 1)
 
@@ -335,8 +420,9 @@ bad = [r for r in results if not r[2]]
 for tag, name, ok, detail in results:
     if not ok:
         print("  **FAIL** [%s] %s  (%s)" % (tag, name, detail))
-print("%d checks (%d new, %d integ, %d repair, %d review3, %d kept), %d failed  (code: %s)"
-      % (len(results), count("new"), count("integ"), count("repair"), count("review3"), count("kept"), len(bad), CODE))
+print("%d checks (%d new, %d integ, %d repair, %d review3, %d audit1211, %d kept), %d failed  (code: %s)"
+      % (len(results), count("new"), count("integ"), count("repair"), count("review3"), count("audit1211"),
+         count("kept") + count("a12kept"), len(bad), CODE))
 print("linear time: the slowest 1 MB input took %.2f s CPU (%r)" % (slowest[0], slowest[1]))
 if bad:
     print("  failed by tag:", {t: sum(1 for r in bad if r[0] == t) for t in sorted(set(r[0] for r in bad))})

@@ -357,7 +357,15 @@ receive the full stored row, so they can see whether the generation finished by 
   one written in the task's language, else the last one; an answer without any fenced block is
   graded on its whole text. In a multi-file bug-fix task every file the answer names is
   applied, in its last version. (Until 2026-12-06 SQL, WTF and long-context answers were tried
-  on up to four blocks and passed if any of them did.)
+  on up to four blocks and passed if any of them did.) A block names its file in its first
+  lines, in the info string of its fence, or - since 2026-12-11 - on a `# file:` line directly
+  above the fence, which is where the prompts themselves put it; until the external audit of
+  that day such a line was not read, and a block without a definition of its own (a file of
+  constants) was lost. A finished answer that opens a reasoning block after its last closing
+  tag and never closes it is graded on the text in front of that block, and on what the block
+  holds only when nothing stands in front of it (since 2026-12-11; until then the block won,
+  and a second thought written after the answer replaced it). Measured on the stored rows: no
+  verdict moves by either change (section 6.2).
 
   *An outline is not a version.* A block that only outlines the solution is passed over: a
   block in which every symbol the test needs is a signature with a placeholder for a body -
@@ -1869,6 +1877,35 @@ they scored the last stored row, called the graders without the row, numbered ti
   hidden rows are one click away, and the eight unconfirmed rows stand as rows of their own.
 - **VRAM of six models is an estimate** (file size plus the median overhead of the other
   registered models, or a measured figure scaled to the standard context); see `vram_source`.
+- **What the external audit of 2026-12-11 found in the graders of the tables, and what was
+  left.** The graders were corrected where the correction moves no stored verdict (measured
+  on 2026-12-11: the old and the new text and reasoning graders give all 4,806 stored rows the
+  same verdict and reason; of the 7,610 stored coding rows the 156 whose executed input or
+  launcher conditions the change touches were run under both graders, and none changed its
+  verdict - three failing rows fail for another reason). What the coding grader still does
+  differently from the text and reasoning graders: its rule 1 (2.9, "after the last closing
+  tag") takes every Gemma `<channel|>` for the end of the reasoning, where `response_norm.py`
+  since 2026-12-11 pairs each terminator with the block it closes (the Inkling pair was paired
+  in `grader.py` already). An answer that writes text after the terminator of its own final
+  channel is graded on that text alone - a false FAIL. No stored coding row has the shape: one
+  row holds two such tags, side by side at its start, and both rules give it the same answer.
+  In `response_norm.py` only a Gemma block of the `final` channel is answer text; a block of any
+  other named channel is closed as before the audit, so what stands up to its terminator counts
+  as reasoning (review of the fix, 2026-12-12: the first version read every named channel like
+  `final`). No stored row names a Gemma channel other than `thought`. On the one task that bans
+  `eval` (t12), an evaluator whose node classes have their own `eval` method passes only when
+  the whole module is closed - it imports nothing but listed names of `re`, `math`, `operator`
+  and `typing` and uses no reflection, no dunder name or attribute but `__init__`, `__name__`
+  and `__class__`, no frame and no text that spells `builtins`; any other `.eval` counts as the
+  banned call, as before the audit (review of 2026-12-12: the first version looked only at the
+  expression in front of `.eval`, and builtins handed over through a parameter passed). So an
+  evaluator that also imports, say, `sys` still fails as a banned call - a false FAIL kept on
+  purpose. No stored t12 answer defines such a method. Where a test asks
+  for a fraction in lowest terms, the reasoning grader passes "9/19, so 18/38": the line writes
+  the reduced fraction and neither denies it nor takes it back, the shape of "9/19 = 0.4737"
+  that 2.9 lets pass. The audit asked for that line to fail; the rule stands as written, and
+  no stored pass of t05 rests on such a line (measured by the audit). Off Windows a graded
+  program runs without memory or process limits (`SECURITY.md`, section 3, item 3).
 - **Section 4.1 was measured with the pre-audit graders, and 4.3 with the graders of one
   moment** (stated there). Neither is the published table. The figures of the published
   tables are in section 4.5, which `summary_table.py` derives from the data of one full
