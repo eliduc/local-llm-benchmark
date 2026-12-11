@@ -48,31 +48,16 @@ function Log($m){ Add-Content $logF ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss),
 # servers through it, so a missing or older copy is refused BEFORE the stand is touched, exactly as the
 # base runners do.
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Log "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
-function Final-Channel([string]$r){
-  if ([string]::IsNullOrEmpty($r)) { return $r }
-  $m = [regex]::Matches($r, 'to=user<\|message\|>(.*?)(?:<\|eot\|>|<\|eom\|>|$)', 'Singleline')
-  if ($m.Count -gt 0) { return $m[$m.Count-1].Groups[1].Value.Trim() }
-  $m = [regex]::Matches($r, '<\|message\|>(.*?)(?:<\|eot\|>|<\|eom\|>|$)', 'Singleline')
-  if ($m.Count -gt 0) { return $m[$m.Count-1].Groups[1].Value.Trim() }
-  return $r
-}
-function Strip-Think([string]$r){
-  if ([string]::IsNullOrEmpty($r)) { return $r }
-  $s = [regex]::Replace($r, '<think>.*?</think>', '', 'Singleline, IgnoreCase').Trim()
-  if ([string]::IsNullOrWhiteSpace($s)) { return $r }
-  return $s
-}
 # A row holds an ANSWER if the HTTP call succeeded and the text is not a runner's own "ERROR: ..." marker.
-function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and ($o.response -notlike 'ERROR:*')) }
-# Token budget the row was generated under (same lookup as scoring.py budget()).
-function Get-RowBudget($o, [int]$default){
-  $b = 0
-  try { foreach ($k in "num_predict","n_predict","max_tokens") { if (($b -le 0) -and $o.meta -and $o.meta.$k) { $b = [int]$o.meta.$k } } } catch { $b = 0 }
-  if ($b -le 0) { $b = $default }
-  return $b
-}
+# (the marker in exactly that case, as scoring.py reads it - str.startswith; the case-blind -notlike
+# took a model's own "error: ..." answer for a failed call until 2026-12-11, external audit 2.2.c)
+function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and (-not ([string]$o.response).StartsWith("ERROR:", [StringComparison]::Ordinal))) }
+# Token budget the row was generated under (same lookup as scoring.py budget(); repro_meta.ps1
+# Get-BenchRowBudget). 0 = the row records a budget that is not one (num_predict -1, say): such a row is
+# left alone and named in the log - until 2026-12-11 it was judged against 20000 (external audit 2.5.y).
+function Get-RowBudget($o, [int]$default){ return (Get-BenchRowBudget $o $default) }
 if (-not (Test-Path $srv))  { Log "LCPP_MISSING"; return }
 if (-not (Test-Path $Gguf)) { Log "GGUF_MISSING $Gguf"; return }
 
@@ -84,30 +69,40 @@ foreach ($tf in @("tests_all.json","tests_longctx.json")) {
 
 # find capped cells for this model, and skip ones that already have an answer at the bigger budget
 $capped=@{}; $already=@{}
+# One spelling per model (external audit 2.5.v, 2026-12-11): rows of this model under a name that differs
+# from -Model only in letter case or by ":latest" would be skipped here and the retry rows written under
+# the other spelling - a second "model" in the tables. Refused as the base runners refuse it.
+$spell = Get-BenchResumeRefusal $resF (Get-BenchResume -ResFile $resF -Sampled $false -Model $Model) $false $Model
+# the output names the refusal by its own first word (MODEL_SPELLING or MIXED_SAMPLES); until the review
+# of these fixes it said MODEL_SPELLING for both
+if ($spell) { Log $spell; ($spell -split " ", 2)[0]; return }
 foreach ($ln in (Get-Content $resF -Encoding UTF8)) {
   if (-not $ln.Trim()) { continue }
   try { $o=$ln|ConvertFrom-Json } catch { continue }
-  if ($o.model -ne $Model) { continue }
+  if ([string]$o.model -cne $Model) { continue }
   if (-not $tmap.ContainsKey([string]$o.test_id)) { continue }       # WTF rows have their own budget and runner
   if ($o.tier -eq "new_big") { if (Test-RowUsable $o) { $already[$o.test_id]=$true }; continue }
   if ($o.tier -and ($o.tier -ne "new")) { continue }                 # a row without a tier is a base row (as for scoring.py)
   if ($o.sampling -and ($o.sampling -ne "protocol")) { continue }   # study rows are not corpus rows
   if (-not (Test-RowUsable $o)) { continue }                         # a failed call was not cut at the cap
-  if ([int]$o.eval_count -ge (Get-RowBudget $o 20000)) { $capped[$o.test_id]=$true }
+  $bud = Get-RowBudget $o 20000
+  if ($bud -le 0) { Log ("BAD_BUDGET {0} {1}: the row records a token budget that is not a positive whole number - not judged, not retried (2.5.y)" -f $Model, $o.test_id); continue }
+  if ([int]$o.eval_count -ge $bud) { $capped[$o.test_id]=$true }
 }
 $todo=@($capped.Keys | Where-Object { -not $already[$_] } | Sort-Object)
 Log ("RETRUNC-CODING $Model : capped=" + $capped.Count + " todo=" + $todo.Count + " (" + ($todo -join ", ") + ") ctx=$Ctx maxTok=$MaxTok devices=$Devices")
 if ($todo.Count -eq 0) { Log "RETRUNC-CODING nothing to do"; return }
 
 # GPU lock (audit #16): record this process as the owner of the lock it runs under. One request below
-# may take 2 hours without a single log line; bench_lock.ps1 never reclaims a lock whose owner is
-# alive. Nothing is taken or released here - the orchestrator does that (LOCKING.md).
+# may take 2 hours without a single log line; bench_lock.ps1 does not reclaim a lock whose owner
+# is alive before it is 168 h old (its last resort; LOCKING.md). Nothing is taken or released here - the orchestrator does that (LOCKING.md).
 Log (Register-BenchLockOwner $bench ("retrunc_lcpp_coding.ps1 " + $Model))
 
 $srvArgs=@("-m",$Gguf,"--ctx-size","$Ctx","--flash-attn","on","--cache-type-k","q8_0","--cache-type-v","q8_0",
   "--n-gpu-layers","99","--host","127.0.0.1","--port","8080","--jinja","--reasoning-format","none","-np","1")
 # Where the model sits: free the cards, read them idle, decide, start the server (and go back to both
 # cards if it does not come up on the one card auto picked).
+$nAns = 0; $nErr = 0; $nGone = 0   # for the ALL DONE line (2.5.u)
 $P = New-BenchLcppPlacement -Model $Model -Gguf $Gguf -Requested $Devices -Ctx $Ctx -SrvExe $srv -SrvArgs $srvArgs -BenchDir $bench -Log ${function:Log} -What "retrunc-coding" -Polls 300
 $null = Enter-BenchLcppPlacement $P
 if (-not $P.up){ Log "RETRUNC-CODING SERVER_FAILED (likely OOM at ctx=$Ctx)"; return }
@@ -132,15 +127,21 @@ foreach ($id in $todo) {
     $r = $null; $callErr = $null; $resp = $null; $timedOut = $false
     try {
       $r=Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $TimeoutSec
-      $msg=$r.choices[0].message   # a reply without choices is a failed call, not an answer
-      $resp = if ($msg.content -and $msg.reasoning_content) { [string]$msg.reasoning_content + [string]$msg.content } elseif ($msg.content) { $msg.content } else { $msg.reasoning_content }
+      # HTTP 200 that is no reply - an "error" field, no choices - is a failed call, an ERROR row drawn
+      # again by the next run; until 2026-12-11 it was stored as an empty answer (external audit 2.5.f)
+      $why = Get-BenchReplyProblem $r "llama.cpp"; if ($why) { throw $why }
+      $msg=$r.choices[0].message
+      # blank content is no content; when both fields are there the reasoning goes between <think>
+      # tags in front of the content, where the graders cut it (Get-BenchLcppText, 2.5.c)
+      $resp = (Get-BenchLcppText $msg).text
     } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
     if ($null -ne $callErr) { $rec.response="ERROR: "+$callErr }
     else {
       # The answer goes into the record first; extraction and the derived numbers come after it, each on
       # its own, so an exception there cannot turn a delivered answer into an ERROR row.
       $rec.ok_http=$true; $rec.response=$resp; $rec.eval_count=$r.usage.completion_tokens
-      try { $rec.response=(Strip-Think (Final-Channel $resp)) } catch {}
+      # stored as it came, as every coding row since 2026-12-11: grader.answer_text cuts the reasoning
+      # at grade time and knows markers a runner-side cut erased (external audit 2.1.a / 2.1.c)
       try { if ($r.timings){ if($r.timings.predicted_per_second){$rec.tok_s=[math]::Round($r.timings.predicted_per_second,1)}; $rec.total_s=[math]::Round((($r.timings.prompt_ms+$r.timings.predicted_ms)/1000),1) } } catch {}
       # done_reason ("stop" / "length" as the server reported it), the prompt tokens it counted, and -
       # for a reply without a token count and without a finish reason - reply_cut
@@ -149,12 +150,13 @@ foreach ($id in $todo) {
     }
     if (-not $meta.Contains("done_reason")) { $meta["done_reason"] = "" }   # a failed call: no reply, no reason
     # the server died on the one card auto picked: back to both cards, this cell once more
-    $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id
+    $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id -Meta $meta
     if (($null -ne $fb) -and $fb.repeat) { $discarded = $fb.note; continue }
     break
   }
   # the row is written before anything is logged
   if (-not (Add-BenchRow $resF $rec)) { Log ("ROW NOT WRITTEN !! {0} - {1} could not be opened; the row is in {1}.unwritten" -f $id, (Split-Path $resF -Leaf)) }
+  if (Test-RowUsable $rec) { $nAns++ } else { $nErr++ }
   if ($meta.Contains("reply_cut")) { Log ("INCOMPLETE REPLY {0}: HTTP 200 without a token count; reply_cut={1}; stored as the cell's row" -f $id, $meta["reply_cut"]) }
   if ($null -ne $callErr) { Log ("retrunc gen ERR {0}: {1}" -f $id,$callErr) }
   Log ("RETRUNC-CODING [{0}/{1}] {2} {3} tok/s={4} evtok={5}" -f $n,$todo.Count,$Model,$id,$rec.tok_s,$rec.eval_count)
@@ -162,4 +164,4 @@ foreach ($id in $todo) {
 # free VRAM before signalling ALL DONE (parity with the other runners)
 $vfin = Reset-BenchLcpp $P
 Log (Format-BenchVramFreed $vfin)
-Log ("ALL DONE retrunc-coding {0}" -f $Model)
+Log ("ALL DONE retrunc-coding {0} - {1} cell(s) retried: {2} answered, {3} failed calls (informational rows; a failed call is tried again by the next run)" -f $Model, ($nAns + $nErr), $nAns, $nErr)

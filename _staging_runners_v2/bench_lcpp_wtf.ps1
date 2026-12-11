@@ -52,24 +52,8 @@ function Flush($s){ ($s|ConvertTo-Json -Compress)|Set-Content $statF -Encoding u
 # servers through it, so a missing or older copy is refused BEFORE the stand is touched, exactly as the
 # base runners do.
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Log "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
-# Multi-channel answer format (to=self analysis + final to=user channel) - keep only the final channel,
-# otherwise format-strict graders see the analysis + special tokens. See bench_lcpp_suite.ps1 for the full note.
-function Final-Channel([string]$r){
-  if ([string]::IsNullOrEmpty($r)) { return $r }
-  $m = [regex]::Matches($r, 'to=user<\|message\|>(.*?)(?:<\|eot\|>|<\|eom\|>|$)', 'Singleline')
-  if ($m.Count -gt 0) { return $m[$m.Count-1].Groups[1].Value.Trim() }
-  $m = [regex]::Matches($r, '<\|message\|>(.*?)(?:<\|eot\|>|<\|eom\|>|$)', 'Singleline')
-  if ($m.Count -gt 0) { return $m[$m.Count-1].Groups[1].Value.Trim() }
-  return $r
-}
-function Strip-Think([string]$r){
-  if ([string]::IsNullOrEmpty($r)) { return $r }
-  $s = [regex]::Replace($r, '<think>.*?</think>', '', 'Singleline, IgnoreCase').Trim()
-  if ([string]::IsNullOrWhiteSpace($s)) { return $r }
-  return $s
-}
 # Same completion test as bench_wtf.ps1: this model's distinct WTF cells that have a usable row. This
 # runner had no such test at all - it said ALL DONE even when every request had failed.
 # "Usable" is the resume's own test (Test-RowUsable, below), so the two cannot disagree: a cell named
@@ -82,7 +66,7 @@ function Assert-Rows([string]$resFile, [string]$model, $ids, [string]$suiteName)
     foreach ($ln in (Get-Content $resFile -Encoding UTF8)) {
       if (-not $ln.Trim()) { continue }
       try { $o = $ln | ConvertFrom-Json } catch { continue }
-      if ($o.model -ne $model) { continue }
+      if ([string]$o.model -cne $model) { continue }
       if (-not $ids.ContainsKey([string]$o.test_id)) { continue }
       if (-not (Test-RowUsable $o)) { continue }
       $seen[[string]$o.test_id] = $true
@@ -152,13 +136,16 @@ if ($refuse) { Log ($refuse + "; nothing was started"); return }
 
 # resume: skip a cell only if a row holds an ANSWER for it (the call succeeded and the text is not this
 # runner's own "ERROR: ..." marker); failed calls are run again. Same rule as bench_wtf.ps1.
-function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and ($o.response -notlike 'ERROR:*')) }
-$done=@{}
+# (the marker in exactly that case, as scoring.py reads it - str.startswith; the case-blind -notlike
+# took a model's own "error: ..." answer for a failed call until 2026-12-11, external audit 2.2.c)
+function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and (-not ([string]$o.response).StartsWith("ERROR:", [StringComparison]::Ordinal))) }
+$done = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)   # keys compared exactly (2.2.a)
 if (Test-Path $resF) { foreach ($ln in (Get-Content $resF -Encoding UTF8)) { if ($ln.Trim()) { try { $o=$ln|ConvertFrom-Json; if (Test-RowUsable $o) { $done["$($o.model)|$($o.test_id)"]=$true } } catch {} } } }
 
 # GPU lock (audit #16): record this process as the owner of the lock it runs under. One request below
-# may take 40 minutes without a single log line; bench_lock.ps1 never reclaims a lock whose owner is
-# alive. Nothing is taken or released here - the orchestrator does that (LOCKING.md).
+# may take 40 minutes without a single log line; bench_lock.ps1 does not reclaim a lock whose owner is
+# alive before it is 168 h old (its last resort). Nothing is taken or released here - the orchestrator
+# does that (LOCKING.md).
 Log (Register-BenchLockOwner $bench ("bench_lcpp_wtf.ps1 " + $Model))
 
 $T0=Get-Date
@@ -194,15 +181,21 @@ foreach ($id in $order) {
     $r = $null; $callErr = $null; $resp = $null; $timedOut = $false
     try {
       $r=Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $WtfTimeoutSec
-      $msg=$r.choices[0].message   # a reply without choices is a failed call, not an answer
-      $resp = if ($msg.content -and $msg.reasoning_content) { [string]$msg.reasoning_content + [string]$msg.content } elseif ($msg.content) { $msg.content } else { $msg.reasoning_content }
+      # HTTP 200 that is no reply - an "error" field, no choices - is a failed call, an ERROR row drawn
+      # again by the next run; until 2026-12-11 it was stored as an empty answer (external audit 2.5.f)
+      $why = Get-BenchReplyProblem $r "llama.cpp"; if ($why) { throw $why }
+      $msg=$r.choices[0].message
+      # blank content is no content; when both fields are there the reasoning goes between <think>
+      # tags in front of the content, where the graders cut it (Get-BenchLcppText, 2.5.c)
+      $resp = (Get-BenchLcppText $msg).text
     } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
     if ($null -ne $callErr) { $rec.response="ERROR: "+$callErr }
     else {
       # The answer goes into the record first; extraction and the derived numbers come after it, each on
       # its own, so an exception there cannot turn a delivered answer into an ERROR row.
       $rec.ok_http=$true; $rec.response=$resp; $rec.eval_count=$r.usage.completion_tokens
-      try { $rec.response=(Strip-Think (Final-Channel $resp)) } catch {}
+      # stored as it came, as every coding row since 2026-12-11: grader.answer_text cuts the reasoning
+      # at grade time and knows markers a runner-side cut erased (external audit 2.1.a / 2.1.c)
       try { if ($r.timings){ if($r.timings.predicted_per_second){$rec.tok_s=[math]::Round($r.timings.predicted_per_second,1)}; $rec.total_s=[math]::Round((($r.timings.prompt_ms+$r.timings.predicted_ms)/1000),1) } } catch {}
       # done_reason ("stop" / "length" as the server reported it), the prompt tokens it counted, and -
       # for a reply without a token count and without a finish reason - reply_cut
@@ -211,7 +204,7 @@ foreach ($id in $order) {
     }
     if (-not $meta.Contains("done_reason")) { $meta["done_reason"] = "" }   # a failed call: no reply, no reason
     # the server died on the one card auto picked: back to both cards, this cell once more
-    $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id
+    $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id -Meta $meta
     if (($null -ne $fb) -and $fb.repeat) { $discarded = $fb.note; continue }
     break
   }

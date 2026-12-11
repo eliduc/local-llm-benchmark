@@ -58,7 +58,15 @@ not mistaken for the owner. A lock file written by the old script has the `held`
 and is read as "no owner recorded".
 
 A second file, `bench\.bench.lock.guard`, is opened exclusively for the duration of one
-`acquire` or `adopt` call. It serialises those calls; it is not the lock and may be left lying.
+`acquire`, `adopt` or `release` call. It serialises those calls; it is not the lock and may be left lying.
+Changed on 2026-12-11 after the external audit of the public repository (2.3.1a, 2.3.2):
+`release` takes the guard as well (it waits up to `-GuardWaitSec`, 60 s, and releases without
+it after that, saying so in a `NOTE:` line); `adopt` waits up to 60 s for it and, when it cannot
+have it, writes nothing (`LOCKED: not adopted - another bench_lock.ps1 call held the guard ...`).
+Until then an adopt went ahead without the guard, and a release could remove the lock between an
+adopt's look and its write - which then created a lock nobody held. `adopt` now rewrites the file
+in place only (it fails on a missing file instead of creating one) and answers
+`UNLOCKED (nothing adopted - the lock was released while adopting)` when it is gone.
 
 ## The four actions
 
@@ -102,7 +110,9 @@ reason to take a lock from a live owner; its age is one only as the last resort.
    or no owner was recorded): **quiet period first.** The GPUs may still be in use - an
    orchestrator between two launches, something that does not register - so the lock is
    reclaimed only when BOTH the lock file and the benchmark logs have been untouched for more
-   than `-QuietMin` minutes (45), or after `-MaxAgeHours`. Until then the answer is
+   than `-QuietMin` minutes (45), or after `-MaxAgeHours`. Both ages are measured in UTC (the
+   log age was local time until 2026-12-11: in the hour after the clocks go back a log written
+   a minute ago read as 61 minutes quiet - external audit 2.3.3). Until then the answer is
    `LOCK BUSY (...; logs active N min ago [<log>], lock age N min; reclaimable after 45 quiet min)`.
 
 **Ignored logs.** "Benchmark logs" are `bench\*.log` except the patterns in `-IgnoreLogs`.
@@ -129,7 +139,7 @@ take, by the limits in the staged scripts:
 | retry runners | 2400 to 7200 s |
 | `bench_v2.ps1 -Suite agentic` | the harness writes nothing into `bench\*.log` until it has ended, which is after every run of the model: tasks x samples runs, each limited by the harness's own wall clock (the wrapper passes none) |
 | `bench_speed.ps1` | 1800 s (nine requests, a log line after each) |
-| a model pull | no limit |
+| a model pull | 12 h (`$script:BenchPullTimeoutSec` in `repro_meta.ps1`). Until 2026-12-11 the runners passed `-TimeoutSec 7200000` - two hours written in milliseconds, which Windows PowerShell 5.1 clamps to 24.86 days, longer than the 168 h age limit (external audit 2.5.t1-t3) |
 
 So 45 minutes (2700 s) covers one request of the base runners on the corpus suites, of
 `bench_speed.ps1`, and of a v2 suite whose largest budget is at most 33,600 tokens (600 +
@@ -152,7 +162,8 @@ orchestrator sends it over ssh, records no owner - the process that ran it is go
 bench_lock.ps1 -Action adopt -OwnerPid $PID -Owner "<runner> <model>"
 ```
 
-A live owner is never displaced by an adopt, and an adopt never creates a lock. The time the
+A live owner is never displaced by an adopt, and an adopt never creates a lock (since 2026-12-11
+also not when a release removes it during the adopt, see the guard above). The time the
 lock was first taken (`held`) is kept. Since the integration pass of 2026-12-06 **every runner
 of the staged set adopts, before it stops or starts any server and before a model pull**:
 
@@ -168,7 +179,10 @@ of the staged set adopts, before it stops or starts any server and before a mode
 | `driver_drain.ps1` | `driver_drain.ps1 <model>` |
 
 The runners that `driver_drain.ps1` starts run inside its process: their adopt finds the
-driver already recorded under the same pid and changes nothing. Each runner writes the lock
+driver already recorded under the same pid and changes nothing in the file but its stamp - since
+2026-12-11 the file is rewritten as it is, so the 168 h last resort counts from the last adopt of a
+live owner; until then a drain that kept adopting lost its lock 168 h after the first adopt
+(external audit, refuter finding x3-B). Each runner writes the lock
 script's answer into its own log as the line `lock: ...` (`LOCK ADOPTED ...`, `UNLOCKED ...`
 when it was started with no lock held, `LOCKED: ... not displaced` when another live process
 owns the lock). `-DryRun` adopts nothing. A run that is refused before the stand is touched

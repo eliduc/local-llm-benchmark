@@ -1,6 +1,9 @@
 # Regression tests for the auxiliary runners and the GPU lock:
 #   bench_wtf.ps1, bench_lcpp_wtf.ps1, runbench_retrunc.ps1, retrunc_coding.ps1, retrunc_lcpp.ps1,
 #   retrunc_lcpp_coding.ps1, retrunc_minicpm.ps1 (parse only), driver_drain.ps1, bench_lock.ps1
+# and, since 2026-12-11, what the external audit of the public repository found in the shared library
+# (repro_meta.ps1) and in the base runners: the scenarios "audit 2026-12-11 ..." (one per group of
+# claims, the claim ids in their names). This file is in the repository; selftest_runners.ps1 is not.
 #
 # Usage:  powershell -NoProfile -ExecutionPolicy Bypass -File selftest_aux_runners.ps1
 #         ... -RunnerDir <dir>   test the copies in another folder (the files as they were before
@@ -249,6 +252,8 @@ function global:nvidia-smi {
   foreach ($i in @("0", "1")) {
     $used = $idle[$i]
     if ($M.loaded) { if ($M.serverCvd -eq $i) { $used += [int]$M.modelMiB } elseif ($M.serverCvd -eq "0,1") { $used += [int]($M.modelMiB / 2) } }
+    # memory of another server on a card this one was not given (set by a scenario; unset = none)
+    if ($M.loaded -and $M.foreignMiB -and ($M.serverCvd -ne "0,1") -and ($M.serverCvd -ne $i)) { $used += [int]$M.foreignMiB }
     if ($flat -match "memory\.total") { "{0}, {1}, {2}" -f $i, $total[$i], $used } else { "{0}, {1}" -f $i, $used }
   }
 }
@@ -754,7 +759,7 @@ Scenario "wtf / retrunc: a missing or older repro_meta.ps1 is refused before the
   $cases = @(
     @{ name = "bench_wtf.ps1"; p = @{ Model = "m-a:q4" }; log = "run_wtf.log"; res = "results_new.jsonl"; seed = { } },
     @{ name = "bench_lcpp_wtf.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_wtf.log"; res = "results_new.jsonl"; seed = { } },
-    @{ name = "runbench_retrunc.ps1"; p = @{}; log = "run_retrunc.log"; res = "results_reason3.jsonl"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 20000 "cut off" @{ num_predict = 20000 }) } },
+    @{ name = "runbench_retrunc.ps1"; p = @{ All = $true }; log = "run_retrunc.log"; res = "results_reason3.jsonl"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 20000 "cut off" @{ num_predict = 20000 }) } },
     @{ name = "retrunc_coding.ps1"; p = @{ Model = "m-a:q4" }; log = "run_new.log"; res = "results_new.jsonl"; seed = { Add-Row "results_new.jsonl" (New-Row "new" "m-a:q4" "t01_a" $true 20000 "cut off" @{ num_predict = 20000 }) } },
     @{ name = "retrunc_lcpp.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_retrunc.log"; res = "results_reason3.jsonl"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "Lcpp-Model" "t01" $true 20000 "cut off" @{ num_predict = 20000 }) } },
     @{ name = "retrunc_lcpp_coding.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_new.log"; res = "results_new.jsonl"; seed = { Add-Row "results_new.jsonl" (New-Row "new" "Lcpp-Model" "t01_a" $true 20000 "cut off" @{ num_predict = 20000 }) } }
@@ -872,7 +877,7 @@ Scenario "retrunc-reason: only cells cut at the budget they ran under are retrie
   Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-b:q4" "t01" $true 16000 "cut at a smaller budget" @{ num_predict = 16000 })
   Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-b:q4" "t02" $true 20000 "finished inside a larger budget" @{ num_predict = 60000 })
   Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-b:q4" "t99_unknown" $true 20000 "a test that no longer exists" $NP20)
-  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
   Check "retried: exactly the three capped cells" ((Get-GenKeys) -eq "m-a:q4|t01 m-a:q4|t03 m-b:q4|t01") (Get-GenKeys)
   $log = Get-LogText "run_retrunc.log"
   Check "ALL DONE retrunc is logged" ($log -match "ALL DONE retrunc")
@@ -887,16 +892,16 @@ Scenario "retrunc-reason: a failed retry is tried again every time; -MaxTries is
   Add-Row "results_reason3.jsonl" (New-Row "reason3_big" "m-a:q4" "t07" $false 0 $TIMEOUT_TEXT)
   Add-Row "results_reason3.jsonl" (New-Row "reason3_big" "m-a:q4" "t07" $false 0 $TIMEOUT_TEXT)
   $global:AuxMock.failTests = @("t03", "t07")
-  Invoke-Runner "runbench_retrunc.ps1" @{ MaxTries = 2 }
+  Invoke-Runner "runbench_retrunc.ps1" @{ MaxTries = 2; All = $true }
   Check "-MaxTries 2: only the cell with one failed retry is run" ((Get-GenKeys) -eq "m-a:q4|t03") (Get-GenKeys)
   Check "-MaxTries 2: the cell left alone is named in the log" ((Get-LogText "run_retrunc.log") -match "not retried again after 2 failed attempts.*m-a:q4\|t07")
   # by default nothing is ever given up: t03 has failed twice by now, t07 twice before
   Reset-Mock
-  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
   Check "default: cells whose retries timed out twice are run again (a timeout never marks a cell done)" ((Get-GenKeys) -eq "m-a:q4|t03 m-a:q4|t07") (Get-GenKeys)
   Check "default: nothing is reported as left alone" ((Get-LogText "run_retrunc.log") -notmatch "(?s)not retried again.*not retried again")
   Reset-Mock
-  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
   Check "once answered, they are not run again" (@(Get-Gen).Count -eq 0) (Get-GenKeys)
 }
 
@@ -907,7 +912,7 @@ Scenario "retrunc-reason: .thinking fallback, final-answer extraction and proven
   $global:AuxMock.reply["t01"] = [pscustomobject]@{ response = ""; thinking = "long reasoning. Final answer: 42"; done_reason = "stop"; eval_count = 30000; eval_duration = 600000000000; total_duration = 601000000000 }
   $global:AuxMock.reply["t02"] = [pscustomobject]@{ response = "chain of thought with a draft Final answer: 9 </think>`nFinal answer: 7"; thinking = $null; done_reason = "stop"; eval_count = 25000; eval_duration = 500000000000; total_duration = 501000000000 }
   $global:AuxMock.failTests = @("t04")
-  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
   $big = @(Get-Rows "results_reason3.jsonl" | Where-Object { $_.tier -eq "reason3_big" })
   Check "five retry rows" ($big.Count -eq 5) ([string]$big.Count)
   $a = @($big | Where-Object { $_.model -eq "m-a:q4" })
@@ -1021,7 +1026,7 @@ Scenario "retrunc: a base row that has no tier field is a base row; a row of a f
   Clear-Bench; Reset-Mock
   Add-Row "results_reason3.jsonl" (New-TierlessRow "m-a:q4" "t01")
   Add-Row "results_reason3.jsonl" (New-Row "text" "m-a:q4" "t02" $true 20000 "a row of another suite's tier" $NP20)
-  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
   Check "runbench_retrunc.ps1: the same" ((Get-GenKeys) -eq "m-a:q4|t01") (Get-GenKeys)
   Clear-Bench; Reset-Mock
   Add-Row "results_reason3.jsonl" (New-TierlessRow "Lcpp-Model" "t01")
@@ -1065,7 +1070,7 @@ Scenario "placement: the WTF and retry runners decide the devices like the base 
     Check "$who auto: one row per cell" ($rows.Count -eq $n) ([string]$rows.Count)
     # Third external review, finding 3: the stamp is the name of the runner set, under the key that says
     # so and under the key it always had, with the version of the shared library next to it.
-    Check "${who}: every row carries the stamp of the runner set - meta.runner_set = meta.protocol_version = 'v2', meta.runner_lib = 9" (@($rows | Where-Object { $_.meta.runner_set -ceq "v2" -and $_.meta.protocol_version -ceq "v2" -and $_.meta.runner_lib -eq 9 }).Count -eq $n) (($rows | Select-Object -First 1 | ForEach-Object { "{0} / {1} / {2}" -f $_.meta.runner_set, $_.meta.protocol_version, $_.meta.runner_lib }))
+    Check "${who}: every row carries the stamp of the runner set - meta.runner_set = meta.protocol_version = 'v2', meta.runner_lib = 10" (@($rows | Where-Object { $_.meta.runner_set -ceq "v2" -and $_.meta.protocol_version -ceq "v2" -and $_.meta.runner_lib -eq 10 }).Count -eq $n) (($rows | Select-Object -First 1 | ForEach-Object { "{0} / {1} / {2}" -f $_.meta.runner_set, $_.meta.protocol_version, $_.meta.runner_lib }))
     Check "$who auto, a model that fits one card: every row ran on the 32 GB card alone and says what was asked, what was used and what was measured" (@($rows | Where-Object { $_.meta.devices -eq "1" -and $_.meta.devices_requested -eq "auto" -and $_.meta.gpus -eq "RTX5090-32G" -and $_.meta.vram_idle -eq "0, 524 | 1, 2212" -and $_.meta.vram_after_load -eq "0, 524 | 1, 19212" }).Count -eq $n) (($rows | Select-Object -First 1 | ForEach-Object { $_.meta | ConvertTo-Json -Compress }))
     $g = @(Get-Gen)
     Check "$who auto: every request was served by a server started on that card" ($g.Count -eq $n -and @($g | Where-Object { $_.cvd -ne "1" }).Count -eq 0) ((@($g | ForEach-Object { $_.cvd })) -join " ")
@@ -1320,7 +1325,7 @@ Scenario "lock: every long-running runner records itself as the owner of the loc
   $cases = @(
     @{ name = "bench_wtf.ps1"; p = @{ Model = "m-a:q4" }; log = "run_wtf.log"; seed = { } },
     @{ name = "bench_lcpp_wtf.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_wtf.log"; seed = { } },
-    @{ name = "runbench_retrunc.ps1"; p = @{}; log = "run_retrunc.log"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 20000 "cut off" $NP20) } },
+    @{ name = "runbench_retrunc.ps1"; p = @{ All = $true }; log = "run_retrunc.log"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 20000 "cut off" $NP20) } },
     @{ name = "retrunc_coding.ps1"; p = @{ Model = "m-a:q4" }; log = "run_new.log"; seed = { Add-Row "results_new.jsonl" (New-Row "new" "m-a:q4" "t01_a" $true 20000 "cut off" $NP20) } },
     @{ name = "retrunc_lcpp.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_retrunc.log"; seed = { Add-Row "results_reason3.jsonl" (New-Row "reason3" "Lcpp-Model" "t01" $true 20000 "cut off" $NP20) } },
     @{ name = "retrunc_lcpp_coding.ps1"; p = @{ Model = "Lcpp-Model"; Gguf = $GGUF }; log = "run_new.log"; seed = { Add-Row "results_new.jsonl" (New-Row "new" "Lcpp-Model" "t01_a" $true 20000 "cut off" $NP20) } }
@@ -1377,7 +1382,8 @@ function Invoke-Lock {
   $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lockScript @args 2>&1)
   return @{ code = $LASTEXITCODE; out = ((@($out | ForEach-Object { [string]$_ })) -join "`n") }
 }
-function Set-Age([string]$path, [double]$minutes) { [IO.File]::SetLastWriteTime($path, (Get-Date).AddMinutes(-$minutes)) }
+# in UTC, as bench_lock.ps1 measures every age since 2026-12-11 (external audit 2.3.3)
+function Set-Age([string]$path, [double]$minutes) { [IO.File]::SetLastWriteTimeUtc($path, [DateTime]::UtcNow.AddMinutes(-$minutes)) }
 function Set-LogAge([string]$name, [double]$minutes) { $p = Join-Path $bench $name; if (-not (Test-Path -LiteralPath $p)) { [IO.File]::WriteAllText($p, "log") }; Set-Age $p $minutes }
 function Start-Helper([string]$exe, [string]$arguments) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -1738,6 +1744,534 @@ Scenario-Lock "lock: six callers reclaim the same stale lock at once -> exactly 
   }
   $r = Invoke-Lock -Action acquire
   Check "afterwards the lock itself answers and is simply busy (no guard left behind)" (($r.code -eq 1) -and ($r.out -match "^LOCK BUSY \(no owner recorded")) ("{0}: {1}" -f $r.code, $r.out)
+}
+
+# ====================================================== external audit of the public repository, 2026-12-11
+# One scenario per group of claims (audit report sections 2.1 to 2.5, claim ids in the names). The library
+# functions are exercised in this process against the mocks above; the runners as everywhere else here.
+function Use-AuditLib { . (Join-Path $bench "repro_meta.ps1") }
+
+Scenario "audit 2026-12-11 lib: what is stored is what the readers make of it (2.1.b, 2.1.d, 2.2.c, 2.5.c, 2.5.e, 2.5.f, 2.5.y)" {
+  . (Join-Path $bench "repro_meta.ps1")
+  Check "the library is file version 10" ($script:ReproMetaVersion -eq 10)
+  $old = { param($t) [regex]::Replace($t, '<think>.*?</think>', '', 'Singleline, IgnoreCase') }
+  $shapes = @("", "plain", "<think>a</think>b", "x<THINK>a</think>b<think>c</Think>d", "<think>a<think>b</think>c", "</think>a", "a<think>b", "a<think>b</think>c<think>d", "<think></think>", "q<think>1</think><think>2")
+  Check "2.1.d Remove-BenchThinkBlocks returns what the lazy regex returns, on every shape" (@($shapes | Where-Object { (Remove-BenchThinkBlocks $_) -cne (& $old $_) }).Count -eq 0)
+  $sw = [Diagnostics.Stopwatch]::StartNew(); $null = Remove-BenchThinkBlocks ("<think>loop " * 8000); $ms = $sw.ElapsedMilliseconds
+  Check "2.1.d 8,000 opening tags that are never closed: one pass, well under 2 s" ($ms -lt 2000) ("{0} ms" -f $ms)
+  Check "2.1.b final channel: the named 'final' channel of a reply whose blocks end in <|end|> (response_norm.final_channel)" ((Get-BenchFinalChannel "<|channel|>analysis<|message|>think<|end|><|start|>assistant<|channel|>final<|message|>ANSWER<|return|>") -ceq "ANSWER")
+  Check "2.1.b final channel: to=user, ended by <|end|>" ((Get-BenchFinalChannel "<|channel|>analysis<|message|>t<|end|><|start|>assistant to=user<|message|> HI <|end|>") -ceq "HI")
+  Check "2.1.b final channel: a text without markers is kept as it is" ((Get-BenchFinalChannel "no markers") -ceq "no markers")
+  Check "2.2.c a model's own 'error: ...' is an answer; the runner's 'ERROR: ...' is not" ((Test-BenchRowAnswer ([pscustomobject]@{ ok_http = $true; response = "error: the input is empty" })) -and (-not (Test-BenchRowAnswer ([pscustomobject]@{ ok_http = $true; response = "ERROR: timed out" }))))
+  $ws = Get-BenchLcppText ([pscustomobject]@{ content = "`n"; reasoning_content = "R1" })
+  $both = Get-BenchLcppText ([pscustomobject]@{ content = "C"; reasoning_content = "R" })
+  Check "2.5.c content that is only white space is no content: the reasoning is stored, and the field says so" ($ws.text -ceq "R1" -and $ws.field -eq "reasoning_content")
+  Check "2.5.c both fields: the reasoning between <think> tags in front of the content" ($both.text -ceq "<think>R</think>C" -and $both.field -eq "reasoning_content+content")
+  Check "2.5.f HTTP 200 with an error field / without choices is no reply; an ordinary reply is one" ((Get-BenchReplyProblem ([pscustomobject]@{ error = "boom" }) "ollama") -match "with an error: boom" -and (Get-BenchReplyProblem ([pscustomobject]@{ choices = @() }) "llama.cpp") -match "without choices" -and (Get-BenchReplyProblem ([pscustomobject]@{ response = "x" }) "ollama") -eq "")
+  Check "2.5.e an argument with a blank is quoted for Start-Process, others are left alone" ((ConvertTo-BenchProcessArg "My Models\a.gguf") -ceq '"My Models\a.gguf"' -and (ConvertTo-BenchProcessArg "-m") -ceq "-m")
+  $b = { param($v) Get-BenchRowBudget ([pscustomobject]@{ meta = [pscustomobject]@{ num_predict = $v } }) 20000 }
+  Check "2.5.y a recorded budget that is not one is no budget (0); digits, whole numbers and no record as scoring.budget reads them" ((& $b (-1)) -eq 0 -and (& $b 0) -eq 0 -and (& $b 20000.5) -eq 0 -and (& $b "64k") -eq 0 -and (& $b "20000") -eq 20000 -and (& $b 32000) -eq 32000 -and (Get-BenchRowBudget ([pscustomobject]@{ meta = [pscustomobject]@{} }) 20000) -eq 20000)
+  # review of these fixes (2026-12-11): every field that is there is read, as scoring.budget_problem reads them
+  $bm = { param($m) Get-BenchRowBudget ([pscustomobject]@{ meta = [pscustomobject]$m }) 20000 }
+  Check "2.5.y review: a damaged later field makes the row damaged although num_predict holds a budget (scoring.budget_problem); the first budget is taken when all are sound; a null field is no field" ((& $bm @{ num_predict = 20000; max_tokens = -1 }) -eq 0 -and (& $bm @{ num_predict = 20000; n_predict = "64k" }) -eq 0 -and (& $bm @{ num_predict = 2000; max_tokens = 1000 }) -eq 2000 -and (& $bm @{ num_predict = $null; n_predict = 30000 }) -eq 30000)
+  # review of these fixes (2026-12-11): the runner-side cut is the first two steps of response_norm and no
+  # more. Pinned to what response_norm.final_channel / _drop_think_blocks return for these texts (computed
+  # with response_norm.py on 2026-12-11); the live comparison below repeats it where response_norm.py is.
+  $an = "<|channel|>analysis<|message|>We need the draft ..."; $ts = "<|start|>assistant to=self<|message|>draft text"
+  Check "2.1.c text/reasoning (argued, parity): an unfinished analysis-only or to=self reply loses its marker in Get-BenchFinalChannel exactly as in response_norm.final_channel, which the readers run first on the raw text" ((Get-BenchFinalChannel $an) -ceq "We need the draft ..." -and (Get-BenchFinalChannel $ts) -ceq "draft text")
+  Check "2.1.b (argued, parity): a bare </think> and the other dialects are NOT cut by Remove-BenchThinkBlocks, as response_norm._drop_think_blocks does not cut them (strip_think does, at grade time)" ((Remove-BenchThinkBlocks "reasoning here</think>answer") -ceq "reasoning here</think>answer" -and (Remove-BenchThinkBlocks "<ifm|think>r</ifm|think>answer") -ceq "<ifm|think>r</ifm|think>answer")
+  $rnDir = @($RunnerDir, (Split-Path $RunnerDir -Parent)) | Where-Object { Test-Path -LiteralPath (Join-Path $_ "response_norm.py") -PathType Leaf } | Select-Object -First 1
+  $py = @(Get-Command python -CommandType Application -ErrorAction SilentlyContinue)[0]
+  if ($rnDir -and $py) {
+    $all = @($shapes + @($an, $ts, "reasoning here</think>answer", "<ifm|think>r</ifm|think>answer", "<|channel|>analysis<|message|>think<|end|><|start|>assistant<|channel|>final<|message|>ANSWER<|return|>",
+                          "<|channel|>analysis<|message|>t<|end|><|start|>assistant to=user<|message|> HI <|end|>", "no markers", "a<|message|>b<|eom|>c<|message|>d"))
+    $in = Join-Path $sandbox "rn_parity_in.json"; [IO.File]::WriteAllText($in, (ConvertTo-Json -InputObject $all -Compress), (New-Object Text.UTF8Encoding($false)))
+    $code = "import sys, json; sys.path.insert(0, sys.argv[1]); import response_norm as rn; xs = json.load(open(sys.argv[2], encoding='utf-8')); sys.stdout.write(json.dumps([[rn.final_channel(x), rn._drop_think_blocks(x)] for x in xs], ensure_ascii=True))"
+    $outTxt = (@(& $py.Source -I -B -c $code $rnDir $in 2>&1) | ForEach-Object { [string]$_ }) -join ""
+    $res = $null; try { $res = $outTxt | ConvertFrom-Json } catch { $res = $null }
+    $bad = @()
+    if ($null -ne $res) { for ($i = 0; $i -lt $all.Count; $i++) { if (((Get-BenchFinalChannel $all[$i]) -cne [string]$res[$i][0]) -or ((Remove-BenchThinkBlocks $all[$i]) -cne [string]$res[$i][1])) { $bad += $all[$i] } } }
+    Check ("2.1.b / 2.1.c live parity with " + (Join-Path $rnDir "response_norm.py") + ": Get-BenchFinalChannel = final_channel and Remove-BenchThinkBlocks = _drop_think_blocks on all " + $all.Count + " shapes") (($null -ne $res) -and @($res).Count -eq $all.Count -and $bad.Count -eq 0) $(if ($null -eq $res) { $outTxt } else { ($bad -join " | ") })
+    Remove-Item -LiteralPath $in -Force
+  } else { Write-Output "  note: live parity with response_norm.py skipped (response_norm.py or python not found next to the runner set); the pinned checks above stand" }
+  Check "2.5.e (the note corrected): only white space makes an argument quoted - a double quote is passed as it is, and no argument the runners pass can hold one" ((ConvertTo-BenchProcessArg 'a"b') -ceq 'a"b' -and (ConvertTo-BenchProcessArg "a`tb") -ceq "`"a`tb`"")
+}
+
+Scenario "audit 2026-12-11 lib: resume, completion and spelling (2.2.a, 2.2.b, 2.5.a, 2.5.b, 2.5.g, 2.5.h)" {
+  . (Join-Path $bench "repro_meta.ps1")
+  Clear-Bench
+  $f = Join-Path $bench "results_text.jsonl"
+  Add-Row "results_text.jsonl" (New-Row "text" "Qwen4:latest" "t01" $true 100 "an answer")
+  $r = Get-BenchResume -ResFile $f -Model "qwen4:latest"
+  Check "2.2.a rows of 'Qwen4:latest' do not count for -Model qwen4:latest: the name is .alias" ($r.done.Count -eq 0 -and $r.alias -match "Qwen4:latest")
+  Check "2.2.a the refusal names letter case" ((Get-BenchResumeRefusal $f $r $false "qwen4:latest") -match "^MODEL_SPELLING .*differ only in letter case or by a trailing ':latest'")
+  Check "2.2.a the maps compare their keys exactly" (-not (Get-BenchResume -ResFile $f -Model "Qwen4:latest").done.ContainsKey("qwen4:latest|t01"))
+  Clear-Bench
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t01" $true 100 "x")
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t01" $true 100 "x again")
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t02" $true $null "cut by the engine")
+  Add-Row "results_text.jsonl" (New-Row "text_big" "m-a:q4" "t03" $true 900 "a retry row")
+  Check "2.5.a / 2.5.b distinct cells of the run's set: two rows of t01 count once, a reply without a token count counts, a retry row does not" ((Measure-BenchDoneCells -ResFile $f -Model "m-a:q4" -TestIds @("t01", "t02", "t03", "t04")) -eq 2)
+  Check "2.5.h a retry row never marks a base cell done" (-not (Get-BenchResume -ResFile $f -Model "m-a:q4").done.ContainsKey("m-a:q4|t03"))
+  Clear-Bench
+  $row = New-Row "text" "m-a:q4" "t01" $true 10 'the reply ended in "sample'
+  Add-Row "results_text.jsonl" $row
+  $raw = [IO.File]::ReadAllText($f)
+  $r = Get-BenchResume -ResFile $f -Sampled $true -Model "m-a:q4"
+  Check "2.5.g a row without a sample index whose text ends in '""sample' is seen by a sampled run (MIXED_SAMPLES)" (($raw.IndexOf('"sample"', [StringComparison]::Ordinal) -ge 0) -and [bool]$r.mix) $r.mix
+  # the other form the ruling named: the key is there, its value null
+  Clear-Bench
+  Add-Row "results_text.jsonl" ([ordered]@{ tier = "text"; model = "m-a:q4"; test_id = "t01"; sample = $null; ok_http = $true; eval_count = 10; response = "x" })
+  $raw = [IO.File]::ReadAllText($f)
+  $r = Get-BenchResume -ResFile $f -Sampled $true -Model "m-a:q4"
+  Check "2.5.g a row whose key ""sample"" is there with the value null is a row without a sample index for a sampled run (MIXED_SAMPLES)" (($raw -match '"sample":null') -and ($r.mix -match "test t01, no sample index") -and ((Get-BenchResumeRefusal $f $r $true "m-a:q4") -match "^MIXED_SAMPLES ")) $r.mix
+  # review of these fixes (2026-12-11): a reply a dying runner cut off is a stand failure, not an answer
+  Clear-Bench
+  $gone = @{ done_reason = ""; reply_cut = "runner_gone"; runner_state = "gone" }
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t01" $true 100 "an answer" @{ done_reason = "stop" })
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t02" $true $null "PARTIAL TEXT" $gone)
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t03" $true $null "PARTIAL TEXT" $gone)
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t03" $true 100 "a later answer" @{ done_reason = "stop" })
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t04" $true 100 "an answer" @{ done_reason = "stop" })
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t04" $true $null "PARTIAL TEXT" $gone)
+  Add-Row "results_text.jsonl" (New-Row "text" "m-a:q4" "t05" $true $null "looping 1111" @{ done_reason = ""; reply_cut = "repeat_guard"; runner_state = "loaded" })
+  $cnt = Get-BenchCellCount -ResFile $f -Model "m-a:q4" -TestIds @("t01", "t02", "t03", "t04", "t05", "t06")
+  Check "review: a cell whose FIRST answer row is runner_gone is named (.gone) - t02, and t03 although a later row answered; t04 (answered first) and t05 (the model's own cut) are not" ($cnt.done -eq 5 -and ((@($cnt.gone) -join ",") -ceq "t02,t03") -and (Measure-BenchDoneCells -ResFile $f -Model "m-a:q4" -TestIds @("t01", "t02", "t03", "t04", "t05", "t06")) -eq 5) ((@($cnt.gone) -join ",") + " / " + $cnt.done)
+  Check "review: the resume still takes such a row as the cell's row (the readers do too), so no later run draws it again" ((Get-BenchResume -ResFile $f -Model "m-a:q4").done.ContainsKey("m-a:q4|t02"))
+  $line = Format-BenchRunnerGone "text" "m-a:q4" @($cnt.gone) 6 $f
+  Check "review: the RUNNER GONE line names the count, the file and the cells, and holds none of the words other checks wait for" ($line -match "^RUNNER GONE !! text m-a:q4 - 2 of the 6 cell\(s\) " -and $line -match "move these rows out of results_text\.jsonl" -and $line -match ": t02, t03$" -and $line -notmatch "ALL DONE|NO USABLE ROWS|PARTIAL ROWS") $line
+  Clear-Bench
+  Add-Row "results_text.jsonl" ([ordered]@{ tier = "text"; model = "m-a:q4"; test_id = "t01"; sample = 1; ok_http = $true; eval_count = $null; response = "P"; meta = $gone })
+  Add-Row "results_text.jsonl" ([ordered]@{ tier = "text"; model = "m-a:q4"; test_id = "t01"; sample = 2; ok_http = $true; eval_count = 100; response = "A"; meta = @{ done_reason = "stop" } })
+  $cnt = Get-BenchCellCount -ResFile $f -Model "m-a:q4" -TestIds @("t01") -Sampled $true -Samples 2 -Tier "text"
+  Check "review: sampled - the sample whose row is runner_gone is named by its index" ($cnt.done -eq 2 -and ((@($cnt.gone) -join ",") -ceq "t01 sample 1")) ((@($cnt.gone) -join ","))
+  Clear-Bench
+}
+
+Scenario "audit 2026-12-11 lib: stand handling and the sampler record (2.5.i, 2.5.k, 2.5.l, 2.5.o, 2.5.p, 2.5.q, 2.5.r, 2.5.aa, 2.5.d)" {
+  . (Join-Path $bench "repro_meta.ps1")
+  Reset-Mock
+  $keepEnv = @{ cvd = $env:CUDA_VISIBLE_DEVICES; order = $env:CUDA_DEVICE_ORDER }
+  # 2.5.k / 2.5.i: a failed /api/show or /api/version is asked again; num_ctx after character 400 is read
+  $global:AuxOrigIrm = ${function:global:Invoke-RestMethod}
+  $global:AuxFailShow = 1; $global:AuxFailVersion = 1
+  try {
+    Set-Item -Path function:global:Invoke-RestMethod -Value {
+      param([Parameter(Position = 0)][string]$Uri, $Method, $Body, $ContentType, $TimeoutSec)
+      if (($Uri -like "*/api/show") -and ($global:AuxFailShow -gt 0)) { $global:AuxFailShow--; throw "(500) Internal Server Error (simulated)" }
+      if (($Uri -like "*/api/version") -and ($global:AuxFailVersion -gt 0)) { $global:AuxFailVersion--; throw "Unable to connect (simulated)" }
+      if ($Uri -like "*/api/show") { return [pscustomobject]@{ parameters = ((("stop `"<|unused_token_with_a_long_name|>`"`n") * 30) + "num_ctx 65536`n") } }
+      return (& $global:AuxOrigIrm -Uri $Uri -Method $Method -Body $Body -ContentType $ContentType -TimeoutSec $TimeoutSec)
+    }
+    $d1 = Get-BenchOllamaDeclared "m-a:q4"; $d2 = Get-BenchOllamaDeclared "m-a:q4"
+    Check "2.5.k a failed /api/show is not kept: the next row asks again and gets the answer" ((-not $d1.ok) -and $d2.ok)
+    Check "2.5.i num_ctx declared after character 400 of the PARAMETER text is in the parsed lines (bench_v2.ps1 reads those)" ($d2.text.Length -le 403 -and $d2.text -notmatch "num_ctx" -and $d2.params["num_ctx"] -eq "65536") $d2.text.Length
+    $v1 = Get-ReproOllamaVersion; $v2 = Get-ReproOllamaVersion
+    Check "2.5.k a failed /api/version is not kept either" ($v1 -eq "?" -and $v2 -eq "0.99.0") ("{0} / {1}" -f $v1, $v2)
+  } finally { Set-Item -Path function:global:Invoke-RestMethod -Value $global:AuxOrigIrm }
+  Check "2.5.i bench_v2.ps1 takes num_ctx from the parsed lines, not from the cut text" (((Get-FileText "bench_v2.ps1") -notmatch 'model_params"\]\s*-match\s*''[^'']*num_ctx') -and ((Get-FileText "bench_v2.ps1") -match '\.params\.ContainsKey\("num_ctx"\)'))
+  # 2.5.l
+  $cd = Join-Path $sandbox "cardtest"; $null = New-Item -ItemType Directory -Force -Path $cd
+  [IO.File]::WriteAllText((Join-Path $cd "vendor_cards.json"), '{"cards":[{"model":"m-a:q4","url":"https://example.invalid/card","date":"2026-12-01","sampler":{"top_k":20.0,"temperature":0.6}}]}')
+  $card = Get-BenchVendorCard "m-a:q4" $cd
+  Check "2.5.l a whole-number top_k of a card is handed over as an integer (20, never 20.0)" ((-not $card.error) -and ($card["sampler"]["top_k"] -is [long]) -and ($card["sampler"]["top_k"] -eq 20) -and ((@{ k = $card["sampler"]["top_k"] } | ConvertTo-Json -Compress) -ceq '{"k":20}')) ($card | ConvertTo-Json -Compress -Depth 4)
+  # 2.5.d: a card with nothing the agentic endpoint can carry asks the harness nothing
+  $onlyK = [ordered]@{ sampler = [ordered]@{ top_k = [long]20 } }
+  Check "2.5.d a card that gives only top_k sends nothing on Ollama's OpenAI-compatible endpoint, and bench_v2.ps1 asks the harness only for a card that sends something" (((Split-BenchVendorCard $onlyK "ollama" "openai").send.Count -eq 0) -and ((Get-FileText "bench_v2.ps1") -match 'if \(\$card -and \(\(Split-BenchVendorCard \$card \$engine \$cardEndpoint\)\.send\.Count -gt 0\)\)'))
+  # 2.5.o
+  $global:AuxMock.loaded = "x"; $global:AuxMock.serverCvd = "1"
+  $busy = Wait-BenchGpuIdle 3
+  $global:AuxMock.loaded = $null
+  $idle = Wait-BenchGpuIdle 3
+  Check "2.5.o a card still holding a model is not taken for drained: the reading says so, and the rows would say idle_not_drained" (($busy["drained"] -eq $false) -and (Test-BenchIdleNotDrained $busy) -and ($idle["drained"] -eq $true) -and (-not (Test-BenchIdleNotDrained $idle)))
+  # 2.5.r
+  $e400 = "The remote server returned an error: (400) Bad Request."
+  $e500 = "The remote server returned an error: (500) Internal Server Error."
+  Check "2.5.r before the model was ever in place, an HTTP error that names no memory gives up nothing (400, and a 500 such as a template error)" ((Get-BenchFallbackReason -GpuPct -1 -CallErr $e400 -RunnerState "gone" -WasLoaded $false) -eq "" -and (Get-BenchFallbackReason -GpuPct -1 -CallErr ($e500 + ' {"error":"template: :1: unexpected EOF"}') -RunnerState "gone" -WasLoaded $false) -eq "")
+  Check "2.5.r ... a 500 whose body says the model does not fit or its runner died loading does" ((Get-BenchFallbackReason -GpuPct -1 -CallErr ($e500 + ' {"error":"model requires more system memory (40.1 GiB) than is available (31.2 GiB)"}') -RunnerState "gone" -WasLoaded $false) -match "call failed" -and (Get-BenchFallbackReason -GpuPct -1 -CallErr ($e500 + ' {"error":"llama runner process has terminated: exit status 0xc0000409"}') -RunnerState "gone" -WasLoaded $false) -match "call failed")
+  Check "2.5.r ... a failure that is no HTTP answer, and any failure after the model was in place, fall back as before" ((Get-BenchFallbackReason -GpuPct -1 -CallErr "Unable to connect to the remote server" -RunnerState "unknown" -WasLoaded $false) -match "does not answer" -and (Get-BenchFallbackReason -GpuPct -1 -CallErr $e500 -RunnerState "gone" -WasLoaded $true) -match "no longer loaded")
+  # review of these fixes (2026-12-11): the load-failure wordings the reviewer named, and an HTTP 200 that is no reply
+  $fb = { param($err, [bool]$loaded = $false) Get-BenchFallbackReason -GpuPct -1 -CallErr $err -RunnerState "gone" -WasLoaded $loaded }
+  Check "2.5.r review: a runner that died or never came up while loading falls back - 'no longer running', 'unexpectedly stopped', 'timed out waiting for llama runner to start'" ((& $fb ($e500 + ' {"error":"llama runner process no longer running: -1 "}')) -match "call failed" -and (& $fb ($e500 + ' {"error":"timed out waiting for llama runner to start - progress 0.00 - "}')) -match "call failed" -and (& $fb 'HTTP 200 with an error: model runner has unexpectedly stopped, this may be due to resource limitations or an internal error') -match "call failed")
+  Check "2.5.r review: an HTTP 200 that is no reply is an answer of the server - before the load it gives up nothing unless it names memory; after the load it falls back as before" ((& $fb 'HTTP 200 with an error: template: :1:2: executing "" at <.Foo>: unknown') -eq "" -and (& $fb "HTTP 200 without a reply") -eq "" -and (& $fb 'HTTP 200 with an error: cudaMalloc failed: out of memory') -match "call failed" -and (& $fb 'HTTP 200 with an error: template error' $true) -match "no longer loaded")
+  $er = New-Object System.Management.Automation.ErrorRecord((New-Object System.Net.WebException($e500)), "selftest", [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
+  $er.ErrorDetails = New-Object System.Management.Automation.ErrorDetails(('{"error":"model requires more system memory' + "`n" + ' than is available"}'))
+  $plain = New-Object System.Management.Automation.ErrorRecord((New-Object System.Net.WebException("The operation has timed out.")), "selftest", [System.Management.Automation.ErrorCategory]::OperationTimeout, $null)
+  Check "2.5.r Get-BenchCallError: the message, then the server's error body (white space collapsed); a call without a body keeps its message as it was" ((Get-BenchCallError $er) -ceq ($e500 + ' {"error":"model requires more system memory than is available"}') -and (Get-BenchCallError $plain) -ceq "The operation has timed out.") (Get-BenchCallError $er)
+  # 2.5.q / 2.5.p: the llama.cpp fallback
+  $P = New-BenchLcppPlacement -Model "unit" -Gguf $GGUF -Requested "auto" -Ctx 4096 -SrvExe $fakeSrv -SrvArgs @("-m", $GGUF) -BenchDir $bench -What "unit" -Polls 2
+  $P.cur = "1"; $global:AuxMock.serverCvd = "1"; $global:AuxMock.lcppUp = { param($cvd) $cvd -ne "1" }
+  $rec = [ordered]@{ ok_http = $true; response = "cut"; eval_count = $null; tok_s = 0; meta = [ordered]@{ devices = "1" } }
+  $none = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $null -TimedOut $false -TestId "u1" -Meta ([ordered]@{ done_reason = "stop" })
+  $cut = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $null -TimedOut $false -TestId "u1" -Meta ([ordered]@{ reply_cut = "runner_gone"; runner_state = "gone" })
+  Check "2.5.q a finished reply does not fall back; a reply cut with the server gone does, onto both cards" (($null -eq $none) -and $cut -and $cut.repeat -and $P.cur -eq "0,1" -and $P.fallbackWhy -match "mid-generation")
+  $P2 = New-BenchLcppPlacement -Model "unit" -Gguf $GGUF -Requested "auto" -Ctx 4096 -SrvExe $fakeSrv -SrvArgs @("-m", $GGUF) -BenchDir $bench -What "unit" -Polls 2
+  $P2.cur = "1"; $P2.vramLoaded = "0, 524 | 1, 19212"; $P2.smi = "0, 524 | 1, 19212"; $P2.srvDefaults = "temperature 0.8"; $P2.placementNote = "a note"
+  $global:AuxMock.lcppUp = { param($cvd) $false }
+  $dead = Invoke-BenchLcppFallback -P $P2 -Rec $rec -CallErr "The underlying connection was closed" -TimedOut $false -TestId "u2" -Meta ([ordered]@{})
+  Check "2.5.p a restart that fails leaves no reading of the dead server in the rows, and no row claims a fallback that did not happen" ($dead -and (-not $dead.repeat) -and $P2.vramLoaded -eq "?" -and $P2.smi -eq "" -and $P2.srvDefaults -eq "?" -and $P2.placementNote -eq "" -and $P2.fallbackWhy -eq "") ($P2.fallbackWhy)
+  $disc = Join-Path $bench "discarded_attempts.jsonl"; if (Test-Path -LiteralPath $disc) { Remove-Item -LiteralPath $disc -Force }
+  $env:CUDA_VISIBLE_DEVICES = $keepEnv.cvd; $env:CUDA_DEVICE_ORDER = $keepEnv.order
+  Reset-Mock
+  # 2.5.aa
+  $res = & {
+    $keepC = [Threading.Thread]::CurrentThread.CurrentCulture
+    try {
+      [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo("de-DE")
+      $probe = ("{0}" -f 0.95)
+      $si = New-BenchSamplerInfo -Engine "llama.cpp" -Sent @{} -Declared @{ ok = $true; params = @{ temperature = "0.7" }; other = $null; text = "temperature 0.7" } -Props @{ ok = $true; values = @{ temperature = 0.95; top_k = 40; top_p = 0.9; min_p = 0.05; repeat_penalty = 1.0 } }
+      @{ probe = $probe; note = (@($si.notes) -join "; ") }
+    } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $keepC }
+  }
+  Check "2.5.aa under a decimal-comma locale the note writes 0.95, not 0,95" (($res.probe -eq "0,95") -and ($res.note -match "the server reports 0\.95") -and ($res.note -notmatch "0,95")) $res.note
+}
+
+Scenario "audit 2026-12-11 runners: what a base runner stores and when it says ALL DONE (2.2.a, 2.4.a, 2.5.a, 2.5.f, 2.5.r, 2.5.s, 2.5.t, 1.3.a)" {
+  # 2.5.a: a reply the engine cut (no token count) is the cell's answer; the run is complete
+  Clear-Bench; Reset-Mock
+  $global:AuxMock.reply["t02"] = [pscustomobject]@{ response = "partial answer"; thinking = $null; done_reason = ""; eval_count = $null; eval_duration = $null; total_duration = 1000000000 }
+  $global:AuxMock.reply["t01"] = [pscustomobject]@{ response = "A"; thinking = ("x" * 15000); done_reason = "stop"; eval_count = 100; eval_duration = 2000000000; total_duration = 3000000000 }
+  Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+  $log = Get-LogText "run_newtext.log"; $rows = @(Get-Rows "results_text.jsonl")
+  Check "2.5.a a reply the engine cut is an answer: ALL DONE, no PARTIAL ROWS" (($log -match "ALL DONE") -and ($log -notmatch "PARTIAL ROWS") -and $rows.Count -eq 4) ($log -split "`n" | Select-Object -Last 2)
+  $r1 = @($rows | Where-Object { $_.test_id -eq "t01" })[0]
+  Check "1.3.a an answer with reasoning: the answer is stored, the last 12,000 characters of the reasoning are in meta.thinking_tail" ($r1.response -ceq "A" -and ([string]$r1.meta.thinking_tail).Length -eq 12000 -and $r1.meta.thinking_chars -eq 15000)
+  Check "1.3.a a reply without reasoning carries no thinking_tail" (@($rows | Where-Object { $_.test_id -ne "t01" -and $null -ne $_.meta.thinking_tail }).Count -eq 0)
+  # 2.5.f
+  Clear-Bench; Reset-Mock
+  $global:AuxMock.reply["t03"] = [pscustomobject]@{ error = "model runner has unexpectedly stopped" }
+  Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+  $r3 = @(@(Get-Rows "results_text.jsonl") | Where-Object { $_.test_id -eq "t03" })
+  Check "2.5.f HTTP 200 with an error field is an ERROR row, not an empty answer" ($r3.Count -eq 1 -and $r3[0].ok_http -eq $false -and ([string]$r3[0].response).StartsWith("ERROR: HTTP 200 with an error: model runner has unexpectedly stopped")) ($r3 | ConvertTo-Json -Compress -Depth 3)
+  # 2.2.a
+  Clear-Bench; Reset-Mock
+  Add-Row "results_text.jsonl" (New-Row "text" "M-A:q4" "t01" $true 100 "stored under another letter case")
+  Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+  Check "2.2.a rows under the name in another letter case: MODEL_SPELLING, nothing sent, nothing written" (((Get-LogText "run_newtext.log") -match "MODEL_SPELLING") -and @(Get-Gen).Count -eq 0 -and @(Get-Rows "results_text.jsonl").Count -eq 1)
+  # 2.4.a
+  Clear-Bench; Reset-Mock
+  $tf = Join-Path $bench "tests_text.json"; $keepT = [IO.File]::ReadAllText($tf)
+  try {
+    Write-Json $tf @{ tests = @(@{ id = "t01"; prompt = ("PROMPT t01 costs 5 " + [char]0x20AC) }) }
+    Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+    $sent = @($global:AuxMock.http | Where-Object { $_.uri -like "*/api/generate" } | ForEach-Object { [string]$_.body })
+    Check "2.4.a the euro sign goes on the wire as a JSON escape: the body is ASCII" ($sent.Count -eq 1 -and $sent[0] -match '\\u20ac' -and $sent[0] -notmatch '[^\x00-\x7F]') $sent[0]
+  } finally { [IO.File]::WriteAllText($tf, $keepT) }
+  # 2.5.s
+  Clear-Bench; Reset-Mock
+  Invoke-Runner "bench_new_text.ps1" @{ Model = "absent:q4" }
+  $st = @($global:AuxMock.starts)
+  Check "2.5.s PULL_FAILED frees the stand: the daemon is started again on both cards, its environment removed" (((Get-LogText "run_newtext.log") -match "PULL_FAILED") -and $st.Count -eq 2 -and $st[$st.Count - 1].cvd -eq "0,1" -and @(Get-Rows "results_text.jsonl").Count -eq 0) ("starts {0}" -f $st.Count)
+  # 2.5.t
+  Clear-Bench; Reset-Mock
+  $global:AuxOrigIrm = ${function:global:Invoke-RestMethod}
+  try {
+    Set-Item -Path function:global:Invoke-RestMethod -Value {
+      param([Parameter(Position = 0)][string]$Uri, $Method, $Body, $ContentType, $TimeoutSec)
+      if ($Uri -like "*/api/version") { throw "Unable to connect to the remote server (simulated)" }
+      return (& $global:AuxOrigIrm -Uri $Uri -Method $Method -Body $Body -ContentType $ContentType -TimeoutSec $TimeoutSec)
+    }
+    Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+  } finally { Set-Item -Path function:global:Invoke-RestMethod -Value $global:AuxOrigIrm }
+  $log = Get-LogText "run_newtext.log"
+  Check "2.5.t a daemon that does not come up is SERVE_FAILED, not PULL_FAILED; nothing is sent" (($log -match "SERVE_FAILED") -and ($log -notmatch "PULL_FAILED") -and @(Get-Gen).Count -eq 0) ($log -split "`n" | Select-Object -Last 2)
+  # 2.5.r: the first cell fails before the model was ever in place
+  foreach ($case in @(@{ err = "The remote server returned an error: (500) Internal Server Error."; fb = $false }, @{ err = "The remote server returned an error: (500) Internal Server Error. cudaMalloc failed: out of memory"; fb = $true })) {
+    Clear-Bench; Reset-Mock
+    $global:AuxFirstErr = $case.err
+    $global:AuxMock.gen = { param($o) $tid = ([string]$o.prompt -replace '^PROMPT ', '')
+      if (($tid -eq "t01") -and $global:AuxFirstErr -and ($global:AuxMock.serverCvd -eq "1")) { $global:AuxMock.loaded = $null; $x = $global:AuxFirstErr; $global:AuxFirstErr = $null; throw $x }
+      return [pscustomobject]@{ response = "ANSWER " + $tid; thinking = $null; done_reason = "stop"; eval_count = 100; eval_duration = 2000000000; total_duration = 3000000000 } }
+    Invoke-Runner "bench_new_text.ps1" @{ Model = "m-a:q4" }
+    $rows = @(Get-Rows "results_text.jsonl"); $log = Get-LogText "run_newtext.log"
+    $r1 = @($rows | Where-Object { $_.test_id -eq "t01" })
+    if ($case.fb) {
+      Check "2.5.r a 500 that names memory on the first cell: AUTO-FALLBACK, the cell repeated on both cards" (($log -match "AUTO-FALLBACK t01") -and $r1.Count -eq 1 -and $r1[0].ok_http -eq $true -and $r1[0].meta.devices -eq "0,1") ($r1 | ConvertTo-Json -Compress -Depth 3)
+    } else {
+      Check "2.5.r a 500 that names no memory on the first cell: the cell's ERROR row, no fallback, every row on the one card" (($log -notmatch "AUTO-FALLBACK") -and $r1.Count -eq 1 -and $r1[0].ok_http -eq $false -and ([string]$r1[0].response).StartsWith("ERROR: ") -and @($rows | Where-Object { $_.meta.devices -eq "1" }).Count -eq $rows.Count -and $rows.Count -eq 4) ($r1 | ConvertTo-Json -Compress -Depth 3)
+    }
+  }
+  Reset-Mock; Clear-Bench
+}
+
+# Review of the audit fixes (2026-12-11): the first version of 2.5.a counted a cell whose row is a reply a
+# dying runner cut off (meta.reply_cut runner_gone) as done, so a run in which the runner died under every
+# cell said ALL DONE. On 931675d eval_count > 0 had kept such rows out. An explicit device list, so that
+# no fallback repeats the cell.
+Scenario "audit 2026-12-11 review runners: a reply a dying runner cut off is a stand failure - RUNNER GONE, not counted as done (2.5.a / 2.5.b)" {
+  $partial = "PARTIAL TEXT cut when the runner di"
+  foreach ($c in @($ALLR | Where-Object { @("bench_new_model.ps1", "bench_new_text.ps1", "bench_new_reason.ps1", "bench_lcpp_suite.ps1") -contains $_.name })) {
+    $who = $c.name; $n = $c.ids.Count; $second = $c.ids[1]
+    $mq = [regex]::Escape($c.model)
+    # (a) the runner dies under every cell
+    Clear-Bench; Clear-Side; Reset-Mock; $global:AuxGenN = 0; $global:AuxDead = $false; $global:AuxGoneAt = 0
+    $global:AuxMock.gen = { param($o) $global:AuxGenN++
+      if (($global:AuxGoneAt -eq 0) -or ($global:AuxGenN -eq $global:AuxGoneAt)) { $global:AuxMock.loaded = $null; return [pscustomobject]@{ response = "PARTIAL TEXT cut when the runner di"; thinking = $null } }
+      & $global:OkGen $global:AuxGenN }
+    $global:AuxMock.lcppUp = { param($cvd) -not $global:AuxDead }
+    $global:AuxMock.chat = { param($o) $global:AuxGenN++
+      if (($global:AuxGoneAt -eq 0) -or ($global:AuxGenN -eq $global:AuxGoneAt)) { $global:AuxDead = $true; return [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = $null; message = [pscustomobject]@{ content = "PARTIAL TEXT cut when the runner di"; reasoning_content = $null } }); usage = [pscustomobject]@{ completion_tokens = $null } } }
+      $global:AuxDead = $false; & $global:OkChat $global:AuxGenN }
+    Invoke-Runner $c.name ($c.p + @{ Devices = "0,1" })
+    $rows = Get-NewRows $c; $log = Get-LogText $c.log
+    Check "${who}: every cell's row is the cut reply, marked runner_gone" ($rows.Count -eq $n -and @($rows | Where-Object { $_.ok_http -eq $true -and $_.response -ceq $partial -and $_.meta.reply_cut -eq "runner_gone" }).Count -eq $n) (($rows | Select-Object -First 1 | ForEach-Object { $_.meta | ConvertTo-Json -Compress -Depth 3 }))
+    Check "${who}: the runner died under every cell -> RUNNER GONE names all of them, NO USABLE ROWS, no ALL DONE (as on 931675d)" ($log -match ("RUNNER GONE !! \S+ {0} - {1} of the {1} cell\(s\)" -f $mq, $n) -and $log -match "NO USABLE ROWS" -and $log -notmatch "\] ALL DONE ") ($log -split "`n" | Select-Object -Last 3 | Out-String)
+    # (b) the runner dies under the second cell only
+    Clear-Bench; Clear-Side; Reset-Mock; $global:AuxGenN = 0; $global:AuxDead = $false; $global:AuxGoneAt = 2
+    $global:AuxMock.gen = { param($o) $global:AuxGenN++
+      if (($global:AuxGoneAt -eq 0) -or ($global:AuxGenN -eq $global:AuxGoneAt)) { $global:AuxMock.loaded = $null; return [pscustomobject]@{ response = "PARTIAL TEXT cut when the runner di"; thinking = $null } }
+      & $global:OkGen $global:AuxGenN }
+    $global:AuxMock.lcppUp = { param($cvd) -not $global:AuxDead }
+    $global:AuxMock.chat = { param($o) $global:AuxGenN++
+      if (($global:AuxGoneAt -eq 0) -or ($global:AuxGenN -eq $global:AuxGoneAt)) { $global:AuxDead = $true; return [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = $null; message = [pscustomobject]@{ content = "PARTIAL TEXT cut when the runner di"; reasoning_content = $null } }); usage = [pscustomobject]@{ completion_tokens = $null } } }
+      $global:AuxDead = $false; & $global:OkChat $global:AuxGenN }
+    Invoke-Runner $c.name ($c.p + @{ Devices = "0,1" })
+    $rows = Get-NewRows $c; $log = Get-LogText $c.log
+    $goneIds = @($rows | Where-Object { $_.meta.reply_cut -eq "runner_gone" } | ForEach-Object { [string]$_.test_id })
+    Check "${who}: one cell cut by a dying runner -> RUNNER GONE names it, PARTIAL ROWS $($n - 1)/$n, then ALL DONE (as on 931675d)" ($goneIds.Count -eq 1 -and $log -match ("(?m)RUNNER GONE !! \S+ {0} - 1 of the {1} cell\(s\) .*: {2}$" -f $mq, $n, [regex]::Escape($goneIds[0])) -and $log -match ("PARTIAL ROWS !! \S+ {0} - {1}/{2} usable" -f $mq, ($n - 1), $n) -and $log -match "\] ALL DONE ") ($log -split "`n" | Select-Object -Last 4 | Out-String)
+    # (c) the same command again: nothing is drawn again (the resume takes the row), and the line says it again
+    Reset-Mock; $global:AuxGenN = 0
+    Invoke-Runner $c.name ($c.p + @{ Devices = "0,1" })
+    $log2 = Get-LogText $c.log
+    Check "${who}: run again, nothing is generated and RUNNER GONE is said again - the rows have to be moved out by hand" (@(Get-Gen).Count -eq 0 -and @(($log2 -split "`n") | Where-Object { $_ -match "RUNNER GONE !!" }).Count -eq 2) ([string]@(Get-Gen).Count)
+  }
+  $global:AuxDead = $false; $global:AuxGoneAt = 0
+  Reset-Mock; Clear-Bench; Clear-Side
+}
+
+# Review of the audit fixes (2026-12-11): 2.2.b at the level the verdict asked for - the agentic suite of
+# bench_v2.ps1 refuses a case variant before the harness is called.
+Scenario "audit 2026-12-11 review: bench_v2.ps1 -Suite agentic refuses a model name in another letter case before the harness or the stand is touched (2.2.b)" {
+  Clear-Bench; Reset-Mock
+  $ad = Join-Path $bench "v2\agentic"; $null = New-Item -ItemType Directory -Force -Path $ad
+  Write-Json (Join-Path $ad "tests.json") @{ suite = "agentic"; seed = "aux-agentic-1"; samples_per_cell = 1; tests = @(@{ id = "a1"; prompt = "PROMPT a1"; budget_tokens = 1000; num_ctx = 8192 }) }
+  [IO.File]::WriteAllText((Join-Path $ad "harness.py"), "raise SystemExit('the selftest never runs this')`n")
+  $pyStub = Join-Path $sandbox "pystub.cmd"; $pyMark = Join-Path $sandbox "pystub_called.txt"
+  [IO.File]::WriteAllText($pyStub, "@echo called> `"$pyMark`"`r`n")
+  if (Test-Path -LiteralPath $pyMark) { Remove-Item -LiteralPath $pyMark -Force }
+  Add-Row "results_v2_agentic.jsonl" ([ordered]@{ tier = "v2_agentic"; model = "M-A:q4"; test_id = "a1"; sample = 1; sampling = "engine_default"; ok_http = $true; response = "x"; meta = @{ tests_seed = "aux-agentic-1" } })
+  Invoke-Runner "bench_v2.ps1" @{ Suite = "agentic"; Model = "m-a:q4"; Isolation = "docker"; Python = $pyStub }
+  $log = Get-LogText "run_v2_agentic.log"
+  Check "2.2.b the case variant is refused (MODEL_SPELLING, nothing was started), the harness is never called, no server is started, nothing is sent" (($log -match "MODEL_SPELLING results_v2_agentic\.jsonl already holds rows of 'M-A:q4'") -and ($log -match "nothing was started") -and (-not (Test-Path -LiteralPath $pyMark)) -and $global:AuxMock.starts.Count -eq 0 -and $global:AuxMock.http.Count -eq 0) ($log -split "`n" | Select-Object -Last 2 | Out-String)
+  Invoke-Runner "bench_v2.ps1" @{ Suite = "agentic"; Model = "m-a:q4"; Isolation = "docker"; Python = $pyStub; DryRun = $true }
+  Check "2.2.b ... and the dry run says the same" (((@($script:lastOut | ForEach-Object { [string]$_ }) -join "`n") -match "DRYRUN MODEL_SPELLING ") -and (-not (Test-Path -LiteralPath $pyMark)))
+  Remove-Item -LiteralPath $ad -Recurse -Force; Remove-Item -LiteralPath $pyStub -Force
+  Reset-Mock; Clear-Bench
+}
+
+Scenario "audit 2026-12-11 runners: llama.cpp replies are stored as they came, coding and WTF rows uncut (2.1.a, 2.1.c, 2.5.c, 2.5.e, 2.5.f)" {
+  Clear-Bench; Reset-Mock
+  $spaced = Join-Path $ggufDir "With Space-Q4_K_M.gguf"; Copy-Item -LiteralPath $GGUF -Destination $spaced -Force
+  $ok = { param($content, $reason) [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = "stop"; message = [pscustomobject]@{ content = $content; reasoning_content = $reason } }); usage = [pscustomobject]@{ completion_tokens = 100 }; timings = [pscustomobject]@{ predicted_per_second = 50.0; prompt_ms = 1000; predicted_ms = 2000 } } }
+  $global:AuxMock.reply["wtf_a_mincut"] = (& $ok "<think>draft ```python`nx```</think>FINAL" $null)
+  $global:AuxMock.reply["wtf_b_window"] = (& $ok "`n" "R1")
+  $global:AuxMock.reply["wtf_c_descents"] = [pscustomobject]@{ choices = @(); usage = [pscustomobject]@{ completion_tokens = 0 } }
+  $global:AuxMock.reply["wtf_d_adjswap"] = (& $ok "C" "R")
+  Invoke-Runner "bench_lcpp_wtf.ps1" @{ Model = "Lcpp-Model"; Gguf = $spaced }
+  $rows = @(Get-Rows "results_new.jsonl"); $by = @{}; foreach ($x in $rows) { $by[[string]$x.test_id] = $x }
+  Check "2.1.a / 2.1.c a WTF row (graded by the coding grader) is stored as it came, reasoning and markers included" ($by.ContainsKey("wtf_a_mincut") -and ([string]$by["wtf_a_mincut"].response) -ceq "<think>draft ```python`nx```</think>FINAL") ([string]$by["wtf_a_mincut"].response)
+  Check "2.5.c content that is only a line break: the reasoning is the stored text, answer_field says so" ($by.ContainsKey("wtf_b_window") -and ([string]$by["wtf_b_window"].response) -ceq "R1" -and $by["wtf_b_window"].meta.answer_field -eq "reasoning_content")
+  Check "2.5.c both fields: <think>reasoning</think>content" ($by.ContainsKey("wtf_d_adjswap") -and ([string]$by["wtf_d_adjswap"].response) -ceq "<think>R</think>C" -and $by["wtf_d_adjswap"].meta.answer_field -eq "reasoning_content+content")
+  Check "2.5.f HTTP 200 without choices is an ERROR row" ($by.ContainsKey("wtf_c_descents") -and $by["wtf_c_descents"].ok_http -eq $false -and ([string]$by["wtf_c_descents"].response) -match "^ERROR: HTTP 200 without choices")
+  $a = @($global:AuxMock.starts | Select-Object -First 1 | ForEach-Object { $_.args })
+  Check "2.5.e a GGUF path with a blank reaches llama-server as one quoted argument" ($a -contains ('"' + $spaced + '"')) ($a -join " ")
+  Remove-Item -LiteralPath $spaced -Force
+  # review of these fixes (2026-12-11): the two other coding writers - bench_lcpp_suite -Suite coding (the
+  # corpus path, not -Raw) and retrunc_lcpp_coding - store the reply as it came as well
+  $draft = "<think>draft ```python`nx```</think>FINAL"
+  $unfinished = "<|channel|>analysis<|message|>draft ```python`nx``` and still thinking"
+  Clear-Bench; Reset-Mock
+  $global:AuxMock.reply["t01_a"] = (& $ok $draft $null)
+  $global:AuxMock.reply["t02_b"] = (& $ok $unfinished $null)
+  Invoke-Runner "bench_lcpp_suite.ps1" @{ Model = "Lcpp-Model"; Gguf = $GGUF; Suite = "coding" }
+  $rows = @(Get-Rows "results_new.jsonl"); $by = @{}; foreach ($x in $rows) { $by[[string]$x.test_id] = $x }
+  Check "2.1.a bench_lcpp_suite.ps1 -Suite coding stores the reply as it came: the </think> pair and the analysis marker stay" ($by.ContainsKey("t01_a") -and ([string]$by["t01_a"].response) -ceq $draft -and $by.ContainsKey("t02_b") -and ([string]$by["t02_b"].response) -ceq $unfinished) ([string]$by["t02_b"].response)
+  Clear-Bench; Reset-Mock
+  Add-Row "results_new.jsonl" (New-Row "new" "Lcpp-Model" "t01_a" $true 20000 "cut off" $NP20)
+  Add-Row "results_new.jsonl" (New-Row "new" "Lcpp-Model" "t02_b" $true 20000 "cut off" $NP20)
+  $global:AuxMock.reply["t01_a"] = (& $ok $draft $null)
+  $global:AuxMock.reply["t02_b"] = (& $ok $unfinished $null)
+  Invoke-Runner "retrunc_lcpp_coding.ps1" @{ Model = "Lcpp-Model"; Gguf = $GGUF }
+  $big = @(Get-Rows "results_new.jsonl" | Where-Object { $_.tier -eq "new_big" }); $by = @{}; foreach ($x in $big) { $by[[string]$x.test_id] = $x }
+  Check "2.1.a retrunc_lcpp_coding.ps1 stores the retried reply as it came" ($big.Count -eq 2 -and ([string]$by["t01_a"].response) -ceq $draft -and ([string]$by["t02_b"].response) -ceq $unfinished) (($big | ForEach-Object { [string]$_.response }) -join " / ")
+  Reset-Mock; Clear-Bench
+}
+
+Scenario "audit 2026-12-11 retry runners and the driver (2.5.u, 2.5.v, 2.5.w, 2.5.x, 2.5.y, 2.5.z)" {
+  # 2.5.v
+  Clear-Bench; Reset-Mock
+  Add-Row "results_new.jsonl" (New-Row "new" "M-A:q4" "t01_a" $true 20000 "cut off" @{ num_predict = 20000 })
+  Invoke-Runner "retrunc_coding.ps1" @{ Model = "m-a:q4" }
+  Check "2.5.v retrunc_coding.ps1: rows under another letter case are refused (MODEL_SPELLING), nothing is sent" (((Get-LogText "run_new.log") -match "MODEL_SPELLING") -and @(Get-Gen).Count -eq 0)
+  # 2.5.y
+  Clear-Bench; Reset-Mock
+  Add-Row "results_new.jsonl" (New-Row "new" "m-a:q4" "t01_a" $true 20000 "cut off?" @{ num_predict = -1 })
+  Invoke-Runner "retrunc_coding.ps1" @{ Model = "m-a:q4" }
+  Check "2.5.y a row whose recorded budget is -1 is named (BAD_BUDGET) and not retried" (((Get-LogText "run_new.log") -match "BAD_BUDGET m-a:q4 t01_a") -and @(Get-Gen).Count -eq 0)
+  # 2.5.u
+  Clear-Bench; Reset-Mock
+  Add-Row "results_new.jsonl" (New-Row "new" "m-a:q4" "t01_a" $true 20000 "cut off" @{ num_predict = 20000 })
+  Invoke-Runner "retrunc_coding.ps1" @{ Model = "m-a:q4" }
+  Check "2.5.u the ALL DONE line says what was retried and how it ended" ((Get-LogText "run_new.log") -match "ALL DONE retrunc-coding m-a:q4 - 1 cell\(s\) retried: 1 answered, 0 failed calls")
+  # 2.5.w
+  Clear-Bench; Reset-Mock
+  Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 20000 "cut off" @{ num_predict = 20000 })
+  Invoke-Runner "runbench_retrunc.ps1" @{}
+  Check "2.5.w runbench_retrunc.ps1 without -Only or -All: NO_FILTER, nothing sent, the lock not adopted" (((Get-LogText "run_retrunc.log") -match "NO_FILTER") -and @(Get-Gen).Count -eq 0 -and ((Get-LogText "run_retrunc.log") -notmatch "lock: "))
+  Clear-Bench; Reset-Mock
+  Add-Row "results_reason3.jsonl" (New-Row "reason3" "Lcpp-Model" "t01" $true 20000 "cut off" @{ num_predict = 20000; engine = "llama.cpp" })
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
+  Check "2.5.w a llama.cpp row is not retried through Ollama: no pull, nothing sent" ($global:AuxMock.pulls.Count -eq 0 -and @(Get-Gen).Count -eq 0)
+  # review of these fixes (2026-12-11): a row that records no engine but carries the label
+  Clear-Bench; Reset-Mock
+  Add-Row "results_reason3.jsonl" (New-Row "reason3" "Foo-Q4_K_M (llama.cpp)" "t01" $true 20000 "cut off" @{ num_predict = 20000 })
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
+  Check "2.5.w review: a row labelled '(llama.cpp)' without meta.engine is skipped too: no pull, nothing sent" ($global:AuxMock.pulls.Count -eq 0 -and @(Get-Gen).Count -eq 0 -and ((Get-LogText "run_retrunc.log") -match "nothing to retry"))
+  # review of these fixes: a retry runner names a layout refusal by its own word, not MODEL_SPELLING
+  Clear-Bench; Reset-Mock
+  Add-Row "results_new.jsonl" ([ordered]@{ tier = "new"; model = "m-a:q4"; test_id = "t01_a"; sample = 1; ok_http = $true; eval_count = 20000; response = "cut off"; meta = @{ num_predict = 20000 } })
+  Invoke-Runner "retrunc_coding.ps1" @{ Model = "m-a:q4" }
+  $o = (@($script:lastOut | ForEach-Object { [string]$_ }) -join "`n")
+  Check "review: retrunc_coding.ps1 on a file with a sampled row says MIXED_SAMPLES (log and output), never MODEL_SPELLING; nothing is sent" (((Get-LogText "run_new.log") -match "MIXED_SAMPLES") -and ($o -match "(?m)^MIXED_SAMPLES$") -and ($o -notmatch "MODEL_SPELLING") -and @(Get-Gen).Count -eq 0) $o
+  # 2.5.x (the lock of a dead owner, untouched for two hours, stays untouched)
+  Clear-Bench; Reset-Mock
+  Add-Row "results_reason3.jsonl" (New-Row "reason3" "m-a:q4" "t01" $true 5000 "Final answer: 1" @{ num_predict = 20000 })
+  Set-OwnerlessLock; $lk0 = Get-LockText; [IO.File]::SetLastWriteTimeUtc($lockFile, [DateTime]::UtcNow.AddMinutes(-120))
+  Invoke-Runner "runbench_retrunc.ps1" @{ All = $true }
+  $age = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($lockFile)).TotalMinutes
+  Check "2.5.x a sweep with nothing to retry does not adopt: the stale lock keeps its age and its text" ((Get-LockText) -ceq $lk0 -and $age -gt 100 -and ((Get-LogText "run_retrunc.log") -match "nothing to retry")) ("age {0:N0} min" -f $age)
+  # 2.5.z
+  Clear-Bench; Reset-Mock
+  Push-Location; try { Invoke-Runner "driver_drain.ps1" @{ Model = "m-a:q4"; Suites = "reasoning" } } finally { Pop-Location }
+  $flag = Join-Path $bench "driver_done_m_a_q4.flag"
+  $ft = $(if (Test-Path -LiteralPath $flag) { [IO.File]::ReadAllText($flag) } else { "" })
+  Check "2.5.z driver_drain.ps1: an unknown suite is an error, nothing runs" ($ft -match "^error unknown suite\(s\): reasoning" -and @(Get-Rows "results_reason3.jsonl").Count -eq 0) $ft
+  Clear-Bench; Reset-Mock
+  $lc = Join-Path $bench "tests_longctx.json"; $lcOff = $lc + ".off"; [IO.File]::Move($lc, $lcOff)
+  Push-Location; try { Invoke-Runner "driver_drain.ps1" @{ Model = "m-a:q4"; Suites = "coding" } } finally { Pop-Location; [IO.File]::Move($lcOff, $lc) }
+  $ft = $(if (Test-Path -LiteralPath $flag) { [IO.File]::ReadAllText($flag) } else { "" })
+  Check "2.5.z ... and a missing tests file is an error, not a suite of 0 tests that is complete" ($ft -match "^error tests file tests_longctx\.json is missing") $ft
+  Reset-Mock; Clear-Bench
+}
+
+Scenario "audit 2026-12-11 runners: bench_speed warms the model up and labels its conditions (2.5.m, 2.5.n)" {
+  # what the engines answer to a speed request: the load (no prompt), the warm-up, a prefill (1 token)
+  # or a decode (512 tokens, ended by the limit); the prompt tokens are its words
+  $global:AuxSpeedGen = { param($o)
+    if ($null -eq $o.prompt) { return [pscustomobject]@{ response = ""; done_reason = "load"; load_duration = 4200000000; total_duration = 4300000000 } }
+    if (([string]$o.prompt).StartsWith("WARM-UP")) { $global:AuxWarm++; if ($global:AuxWarmFail) { throw "warm-up failed (simulated)" }; return [pscustomobject]@{ response = "Libraries lend books."; thinking = $null; done_reason = "length"; eval_count = 8; eval_duration = 9000000000; total_duration = 9500000000 } }
+    $global:AuxSpeedN++
+    $w = @(([string]$o.prompt) -split '\s+' | Where-Object { $_ }).Count
+    if ([int]$o.options.num_predict -ne 1) { return [pscustomobject]@{ response = "A public library is ..."; thinking = $null; done_reason = "length"; eval_count = 512; eval_duration = 5120000000; prompt_eval_count = $w; prompt_eval_duration = 100000000; load_duration = 1000000; total_duration = 5300000000 } }
+    return [pscustomobject]@{ response = "OK"; thinking = $null; done_reason = "length"; eval_count = 1; eval_duration = 20000000; prompt_eval_count = $w; prompt_eval_duration = [long]($w / 2000.0 * 1e9); load_duration = 1000000; total_duration = [long]($w / 2000.0 * 1e9) + 30000000 }
+  }
+  $global:AuxSpeedChat = { param($o)
+    $c = [string]$o.messages[0].content
+    if ($c.StartsWith("WARM-UP")) { $global:AuxWarm++; return [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = "length"; message = [pscustomobject]@{ content = "Libraries lend books."; reasoning_content = $null } }); usage = [pscustomobject]@{ prompt_tokens = 12; completion_tokens = 8 }; timings = [pscustomobject]@{ prompt_n = 12; prompt_ms = 10; predicted_n = 8; predicted_ms = 9000 } } }
+    $global:AuxSpeedN++
+    $w = @($c -split '\s+' | Where-Object { $_ }).Count
+    $dec = ([int]$o.max_tokens -ne 1); $n = $(if ($dec) { 512 } else { 1 })
+    return [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = "length"; message = [pscustomobject]@{ content = $(if ($dec) { "A public library is ..." } else { "OK" }); reasoning_content = $null } }); usage = [pscustomobject]@{ prompt_tokens = $w; completion_tokens = $n }; timings = [pscustomobject]@{ prompt_n = $w; prompt_ms = $(if ($dec) { 100 } else { [double]($w / 2.0) }); predicted_n = $n; predicted_ms = $(if ($dec) { 5120 } else { 20 }) } }
+  }
+  function Invoke-AuxSpeed([hashtable]$p, [switch]$Lcpp) {
+    Clear-Bench; $global:AuxWarm = 0; $global:AuxSpeedN = 0
+    if ($Lcpp) { $global:AuxMock.chat = $global:AuxSpeedChat } else { $global:AuxMock.gen = $global:AuxSpeedGen }
+    Invoke-Runner "bench_speed.ps1" $p
+    return @(Get-Rows "results_speed.jsonl")
+  }
+  function Get-AuxPrompts { return @($global:AuxMock.http | Where-Object { $_.uri -like "*/api/generate" } | ForEach-Object { $_.body | ConvertFrom-Json } | Where-Object { $null -ne $_.prompt }) }
+
+  # (a) 2.5.m Ollama: one unmeasured warm-up right after the load, before repetition 1
+  Reset-Mock; $global:AuxWarmFail = $false
+  $rows = Invoke-AuxSpeed @{ Model = "m-a:q4" }
+  $pr = Get-AuxPrompts; $log = Get-LogText "run_speed.log"
+  Check "2.5.m one warm-up generation, the first request with a prompt: 8 tokens at the fixed context" ($global:AuxWarm -eq 1 -and $pr.Count -eq 10 -and ([string]$pr[0].prompt).StartsWith("WARM-UP") -and $pr[0].options.num_predict -eq 8 -and $pr[0].options.num_ctx -eq 40960 -and @($pr | Select-Object -Skip 1 | Where-Object { ([string]$_.prompt).StartsWith("WARM-UP") }).Count -eq 0) ((@($pr | ForEach-Object { ([string]$_.prompt).Substring(0, 12) })) -join " / ")
+  Check "2.5.m the warm-up is no repetition: nine measured requests, nine rows, none of them the warm-up's reply" ($global:AuxSpeedN -eq 9 -and $rows.Count -eq 9 -and @($rows | Where-Object { ([string]$_.response) -eq "Libraries lend books." }).Count -eq 0 -and @($rows | Where-Object { $_.sample -eq 1 }).Count -eq 3) ([string]$rows.Count)
+  Check "2.5.m every row says the warm-up went through (meta.warmup = true), the rows are valid, the log says so, ALL DONE" (@($rows | Where-Object { $_.meta.warmup -eq $true -and $_.meta.speed_valid -eq $true }).Count -eq 9 -and $log -match "warm-up before the measurement: done" -and $log -match "ALL DONE speed m-a:q4") ($log -split "`n" | Where-Object { $_ -match "warm-up|ALL DONE|INCOMPLETE" } | Select-Object -First 3 | Out-String)
+  Check "2.5.m with every card fully used there is no speed_condition label" (@($rows | Where-Object { $null -ne $_.meta.speed_condition }).Count -eq 0)
+
+  # (b) 2.5.m a warm-up that fails does not stop the measurement; the rows say it failed
+  Reset-Mock; $global:AuxWarmFail = $true
+  $rows = Invoke-AuxSpeed @{ Model = "m-a:q4" }
+  $log = Get-LogText "run_speed.log"
+  Check "2.5.m a failed warm-up: logged, the nine rows say meta.warmup = false, the measurement still completes" ($rows.Count -eq 9 -and @($rows | Where-Object { $_.meta.warmup -eq $false }).Count -eq 9 -and $log -match "WARM-UP failed: warm-up failed \(simulated\)" -and $log -match "warm-up before the measurement: FAILED" -and $log -match "ALL DONE speed m-a:q4")
+  $global:AuxWarmFail = $false
+
+  # (c) 2.5.n Ollama with part of the model on the CPU: labelled, not invalidated
+  Reset-Mock; $global:AuxMock.psPct = { param($cvd) 70 }
+  $rows = Invoke-AuxSpeed @{ Model = "m-a:q4"; Devices = "0,1" }
+  Check "2.5.n Ollama at 70% on GPU: every row says speed_condition cpu_offload 70% and stays valid" ($rows.Count -eq 9 -and @($rows | Where-Object { ([string]$_.meta.speed_condition) -ceq "cpu_offload: 70% of the model on GPU" -and $_.meta.speed_valid -eq $true -and [int]$_.meta.gpu_pct -eq 70 }).Count -eq 9) (($rows | Select-Object -First 1 | ForEach-Object { [string]$_.meta.speed_condition + " valid=" + [string]$_.meta.speed_valid }) -join "")
+
+  # (d) 2.5.n llama.cpp: the control run is valid, and a placement warning invalidates every row
+  Reset-Mock
+  $rows = Invoke-AuxSpeed @{ Model = "Lcpp-Model"; Gguf = $GGUF } -Lcpp
+  $log = Get-LogText "run_speed.log"
+  Check "2.5.m / 2.5.n llama.cpp control: one warm-up, nine valid rows that say meta.warmup = true, no placement warning, ALL DONE" ($global:AuxWarm -eq 1 -and $global:AuxSpeedN -eq 9 -and $rows.Count -eq 9 -and @($rows | Where-Object { $_.meta.speed_valid -eq $true -and $_.meta.warmup -eq $true -and $null -eq $_.meta.placement_warning }).Count -eq 9 -and $log -match "ALL DONE speed Lcpp-Model") (($rows | Select-Object -First 1 | ForEach-Object { [string]$_.meta.speed_note }) -join "")
+  Reset-Mock; $global:AuxMock.foreignMiB = 6000
+  $rows = Invoke-AuxSpeed @{ Model = "Lcpp-Model"; Gguf = $GGUF } -Lcpp
+  $log = Get-LogText "run_speed.log"
+  Check "2.5.n llama.cpp with memory on a card the server was not given: every row is invalid and names the warning" ($rows.Count -eq 9 -and @($rows | Where-Object { $_.meta.speed_valid -eq $false -and ([string]$_.meta.speed_note) -match "GPU 0 holds \d+ MiB more than at idle" -and ([string]$_.meta.placement_warning) -match "GPU 0 holds" }).Count -eq 9) (($rows | Select-Object -First 1 | ForEach-Object { [string]$_.meta.speed_note }) -join "")
+  Check "2.5.n ... so no median is reported and ALL DONE is not signalled" ($log -match "SPEED INCOMPLETE !!" -and $log -notmatch "ALL DONE speed Lcpp-Model")
+  Reset-Mock; Clear-Bench
+}
+
+Scenario "audit 2026-12-11 static: pull limit, lock comments, UTF-8, no lazy think regex (2.5.ab, 2.5.t1-t3, 2.4.b, 2.1.d, 2.3.3)" {
+  . (Join-Path $bench "repro_meta.ps1")
+  $files = @("bench_lcpp_suite.ps1", "bench_lcpp_wtf.ps1", "bench_new_model.ps1", "bench_new_reason.ps1", "bench_new_text.ps1", "bench_speed.ps1", "bench_v2.ps1",
+             "bench_wtf.ps1", "retrunc_coding.ps1", "retrunc_lcpp.ps1", "retrunc_lcpp_coding.ps1", "runbench_retrunc.ps1", "driver_drain.ps1", "repro_meta.ps1")
+  Check "2.5.ab the pull limit is in seconds, below the lock's last resort (604800 s) and below what PowerShell 5.1 can wait (2147483 s)" (($script:BenchPullTimeoutSec -gt 0) -and ($script:BenchPullTimeoutSec -lt 604800))
+  # code lines only: the comments that say what changed quote the old text
+  function Get-CodeLines([string]$name) { return @(((Get-FileText $name) -split "`n") | Where-Object { $_ -notmatch '^\s*#' }) }
+  foreach ($f in $files) {
+    $code = Get-CodeLines $f; $t = Get-FileText $f
+    Check "2.5.ab ${f}: no -TimeoutSec 7200000, every pull waits `$script:BenchPullTimeoutSec" ((@($code | Where-Object { $_ -match '-TimeoutSec\s+7200000' }).Count -eq 0) -and (@($code | Where-Object { $_ -match '/api/pull' -and $_ -match 'Invoke-RestMethod' -and $_ -notmatch 'BenchPullTimeoutSec' }).Count -eq 0))
+    Check "2.5.t1-t3 ${f}: no comment says a live owner's lock is never reclaimed, or that a model pull has no time limit" (($t -notmatch 'never reclaims a lock whose owner') -and ($t -notmatch 'model pull has no time limit'))
+    Check "2.1.d ${f}: no lazy <think> regex left" (@($code | Where-Object { $_ -match "'<think>\.\*\?</think>'" }).Count -eq 0)
+    Check "2.4.b ${f}: every tests file is read as UTF-8" (@($code | Where-Object { $_ -match 'Get-Content[^|]*tests' -and $_ -match 'ConvertFrom-Json' -and $_ -notmatch '-Encoding UTF8' }).Count -eq 0)
+  }
+  $code = Get-CodeLines "bench_lock.ps1"
+  Check "2.3.3 bench_lock.ps1 measures file ages in UTC only" ((@($code | Where-Object { $_ -match '\.LastWriteTime\b(?!Utc)' -or $_ -match '\(Get-Date\)\s*-\s*\$' }).Count -eq 0) -and (@($code | Where-Object { $_ -match 'LastWriteTimeUtc' }).Count -gt 0))
+  Check "2.3.1b bench_lock.ps1 never reads GetLastWriteTime of the lock (1601-01-01 for a missing file)" (@($code | Where-Object { $_ -match 'GetLastWriteTime\(' }).Count -eq 0)
+  # review of these fixes (2026-12-11)
+  Check "review: bench_lock.ps1 no longer says a model pull has no timeout; it names the 12 h limit" (((Get-FileText "bench_lock.ps1") -notmatch "a model pull, which has no timeout") -and ((Get-FileText "bench_lock.ps1") -match "up to 12 hours"))
+  foreach ($f in @("bench_new_text.ps1", "bench_new_reason.ps1")) {
+    Check "review 2.1.b ${f}: no comment says the llama.cpp runners have the bare-</think> guard" ((Get-FileText $f) -notmatch "llama\.cpp runners have had this guard")
+  }
+  foreach ($f in @("bench_new_model.ps1", "bench_new_text.ps1", "bench_new_reason.ps1", "bench_lcpp_suite.ps1")) {
+    $code = Get-CodeLines $f
+    Check "review 2.5.a ${f}: the completion test counts with Get-BenchCellCount and names runner_gone cells (Format-BenchRunnerGone)" ((@($code | Where-Object { $_ -match 'Get-BenchCellCount ' }).Count -eq 1) -and (@($code | Where-Object { $_ -match 'Format-BenchRunnerGone ' }).Count -eq 1) -and (@($code | Where-Object { $_ -match '\$ok = Measure-BenchDoneCells' }).Count -eq 0))
+  }
+}
+
+Scenario-Lock "audit 2026-12-11 lock: adopt and release under the guard, no lock left behind, the owner's stamp renewed (2.3.1a, 2.3.1b, 2.3.2, x3-B)" {
+  # 2.3.1a / 2.3.1b: a release that removes the lock between the adopt's look and its write
+  $hooked = Join-Path $sandbox "bench_lock_hooked.ps1"
+  $src = [IO.File]::ReadAllText($lockScript)
+  $anchor = "      `$held = `$info.held`n"
+  Check "(the hook anchor is in bench_lock.ps1 once)" (([regex]::Matches($src, [regex]::Escape($anchor))).Count -eq 1)
+  [IO.File]::WriteAllText($hooked, $src.Replace($anchor, "      [System.IO.File]::Delete(`$lock)   # SELFTEST HOOK: a release at this moment`n" + $anchor))
+  [IO.File]::WriteAllText($lockFile, "pid=$DEAD`r`npstart=2026-12-05T09:00:00.0000000Z`r`nowner=crashed runner`r`n")
+  $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $hooked -Action adopt -OwnerPid $ALIVE -Owner "audit hook" 2>&1) -join "`n"
+  Check "2.3.1a / 2.3.1b the lock released while adopting: UNLOCKED, and no lock file appears (none with held 1601)" (($out -match "^UNLOCKED \(nothing adopted - the lock was released while adopting\)") -and (-not (Test-Path -LiteralPath $lockFile))) $out
+  Remove-Item -LiteralPath $hooked -Force
+  # 2.3.2: adopt without the guard writes nothing; release without it says so
+  Clear-Bench
+  Set-OwnerlessLock; $lk0 = Get-LockText
+  $g = [IO.File]::Open(($lockFile + ".guard"), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try {
+    $r = Invoke-Lock -Action adopt -OwnerPid $ALIVE -Owner "no guard" -GuardWaitSec 1
+    Check "2.3.2 adopt while another call holds the guard: not adopted, nothing written" (($r.out -match "^LOCKED: not adopted - another bench_lock.ps1 call held the guard") -and ((Get-LockText) -ceq $lk0)) $r.out
+    $r = Invoke-Lock -Action release -GuardWaitSec 1
+    Check "2.3.1a release waits for the guard; without it it releases and says so" (($r.out -match "^NOTE: another bench_lock.ps1 call held the guard") -and ($r.out -match "LOCK RELEASED$") -and (-not (Test-Path -LiteralPath $lockFile))) $r.out
+  } finally { $g.Close() }
+  # x3-B: the live owner adopting again renews the stamp the 168 h last resort counts from
+  Clear-Bench
+  $real = Get-StartText $ALIVE
+  [IO.File]::WriteAllText($lockFile, "held 2026-12-05T10:00:00`r`npid=$ALIVE`r`npstart=$real`r`nowner=the drain`r`n"); $lk0 = Get-LockText
+  Set-Age $lockFile 6000
+  $r = Invoke-Lock -Action adopt -OwnerPid $ALIVE -Owner "a runner inside the drain"
+  $age = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($lockFile)).TotalMinutes
+  Check "x3-B the owner adopting again: LOCK ADOPTED, the text as it was, the stamp renewed" (($r.out -match "^LOCK ADOPTED \(pid $ALIVE already is the owner") -and ((Get-LockText) -ceq $lk0) -and ($age -lt 5)) ("{0} / age {1:N0} min" -f $r.out, $age)
 }
 
 # The helper process started before the lock scenarios has by now lived longer than the ten seconds

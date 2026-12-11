@@ -7,6 +7,10 @@
 # STATUS: written on 2026-12-07 and tested against mocked servers and with -DryRun only. IT HAS NEVER
 # RUN ON A MODEL. What the engines really report in the counters it reads is listed as "not verified"
 # in DEPLOY.md, section 8.
+# Since 2026-12-11 (external audit 2.5.m / 2.5.n) one unmeasured warm-up generation comes before
+# repetition 1 (meta.warmup says whether it went through); a llama.cpp row with a placement warning is
+# not valid, as an Ollama row with one was not; an Ollama row with part of the model on the CPU says so
+# (meta.speed_condition) and stays valid - it is a condition of the measurement, not an error in it.
 # The definition is "speed-2" since 2026-12-08 (fourth external review, 3.5). What changed against
 # "speed-1" is the decode test: llama.cpp is told to ignore the end-of-text token, a repetition counts
 # when 504 to 516 tokens were generated and the engine says the token limit ended it (speed-1 asked for
@@ -163,7 +167,7 @@ function Flush($s) { if ($DryRun) { return }; ($s | ConvertTo-Json -Compress) | 
 
 # The shared library: placement, provenance, the row writer. An old copy is refused before anything is touched.
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Say "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Say "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Say "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
 
 # ---- the fixed prompts -----------------------------------------------------------------------------
@@ -275,7 +279,7 @@ function Read-SpeedSets([string]$Path) {
   foreach ($ln in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
     if (-not $ln.Trim()) { continue }
     try { $o = $ln | ConvertFrom-Json } catch { continue }
-    if (($o.tier -ne "speed") -or ($o.model -ne $Model) -or ($null -eq $o.meta)) { continue }
+    if (($o.tier -ne "speed") -or ([string]$o.model -cne $Model) -or ($null -eq $o.meta)) { continue }
     if ([string]$o.meta.speed_set -cne $SpeedSet) {
       $other = $(if ([string]$o.meta.speed_set) { [string]$o.meta.speed_set } else { "(none named)" })
       if (-not $script:speedOther.Contains($other)) { $script:speedOther[$other] = 0 }
@@ -426,21 +430,22 @@ $loadS = $null
 if ($engine -eq "ollama") {
   $P = New-BenchOllamaPlacement -Model $Model -Requested $Devices -KvType $KvType -BenchDir $bench -OllamaExe $ollama -Log ${function:Log}
   $sel0 = Enter-BenchOllamaPlacement $P $SpeedCtx
+  if (-not $P.up) { Log "SERVE_FAILED: ollama serve did not answer within 60 s - aborting (no rows written)"; $null = Reset-BenchOllama $P; return }   # 2.5.t: not reported as PULL_FAILED any more
   Log ("devices: requested={0} using={1} [{2}] - {3}; idle vram(MiB): {4}" -f $Devices, $P.cur, (Get-BenchGpuLabel $P.cur), $sel0.why, $P.vramIdle)
   function Has-Model($have, $m){ $b = $m -replace ':latest$',''; foreach ($h in $have) { if (($h -eq $m) -or (($h -replace ':latest$','') -eq $b)) { return $true } }; return $false }
   $tags = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
   if (-not (Has-Model $tags $Model)) {
     Flush ([ordered]@{ phase="pull"; model=$Model; updated=(Get-Date -Format HH:mm:ss) }); Log "pulling $Model"
-    try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body ((@{ name = $Model; stream = $false }) | ConvertTo-Json) -ContentType "application/json" -TimeoutSec 7200000 | Out-Null } catch { Log ("pull ERROR: " + $_.Exception.Message) }
+    try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body ((@{ name = $Model; stream = $false }) | ConvertTo-Json) -ContentType "application/json" -TimeoutSec $script:BenchPullTimeoutSec | Out-Null } catch { Log ("pull ERROR: " + $_.Exception.Message) }
     $tags = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
   }
-  if (-not (Has-Model $tags $Model)) { Log "PULL_FAILED $Model - not in tags after pull; aborting (no rows written)"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); return }
+  if (-not (Has-Model $tags $Model)) { Log "PULL_FAILED $Model - not in tags after pull; aborting (no rows written)"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); $null = Reset-BenchOllama $P; return }   # Reset: 2.5.s
   Sync-BenchOllamaModelSize $P
   Update-BenchOllamaPlacement $P $SpeedCtx
   # An empty prompt loads the model at the context every request will name, and generates nothing.
   function Load-Model {
     $m = [ordered]@{}; $r = $null; $err = $null
-    try { $r = Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body ((@{ model = $Model; stream = $false; keep_alive = "15m"; options = @{ num_ctx = $SpeedCtx } }) | ConvertTo-Json -Depth 4) -ContentType "application/json" -TimeoutSec 1800 } catch { $err = [string]$_.Exception.Message }
+    try { $r = Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body ((@{ model = $Model; stream = $false; keep_alive = "15m"; options = @{ num_ctx = $SpeedCtx } }) | ConvertTo-Json -Depth 4) -ContentType "application/json" -TimeoutSec 1800 } catch { $err = Get-BenchCallError $_ }
     $fin = Complete-BenchOllamaCall -P $P -Meta $m -Reply ([pscustomobject]@{ done_reason = "load"; eval_count = 1 }) -CallErr $err -TimedOut $false -Raw ""
     $ls = $null; try { if ($r -and $r.load_duration) { $ls = [math]::Round($r.load_duration / 1e9, 1) } } catch {}
     return @{ err = $err; meta = $m; giveUp = $fin.giveUp; after = $fin.after; load_s = $ls }
@@ -466,6 +471,21 @@ if ($engine -eq "ollama") {
   if (-not $P.up) { Log "SERVER_FAILED to start (see lcpp_err.log)"; return }
 }
 $rel = if ($srv) { try { Split-Path (Split-Path $srv -Parent) -Leaf } catch { "?" } } else { "?" }
+# One generation before anything is timed (external audit 2.5.m, 2026-12-11): the first request a freshly
+# loaded model serves pays for one-time work - kernels compiled or chosen, buffers allocated, caches
+# filled - and until then that cost went into repetition 1 of the first test. The warm-up asks for a
+# few tokens on a short prompt of its own (no measured prompt is cached by it), is never stored, and
+# every row says whether it went through (meta.warmup).
+$SpeedWarmupPrompt = "WARM-UP request before the measurement. Reply with one short sentence about libraries."
+$warmBody = $(if ($engine -eq "ollama") { @{ model = $Model; prompt = $SpeedWarmupPrompt; stream = $false; options = @{ temperature = 0; num_ctx = $SpeedCtx; num_predict = 8 } } }
+              else { @{ messages = @(@{ role = "user"; content = $SpeedWarmupPrompt }); max_tokens = 8; temperature = 0 } })
+$warmed = $false
+try {
+  $wu = $(if ($engine -eq "ollama") { "http://127.0.0.1:11434/api/generate" } else { "http://127.0.0.1:8080/v1/chat/completions" })
+  $wr = Invoke-RestMethod $wu -Method Post -Body (ConvertTo-BenchAsciiJson ($warmBody | ConvertTo-Json -Depth 6)) -ContentType "application/json" -TimeoutSec $SpeedTimeout
+  $warmed = (-not (Get-BenchReplyProblem $wr $engine))
+} catch { Log ("WARM-UP failed: {0} - the measurement goes on; its rows say meta.warmup = false" -f $_.Exception.Message) }
+Log ("warm-up before the measurement: {0}" -f $(if ($warmed) { "done (8 tokens, not stored)" } else { "FAILED" }))
 # the devices the measurement runs on - kept aside: after the measurement the stand is reset, and
 # what the idle daemon is left on (both cards) is not where anything was timed
 $devUsed = [string]$P.cur
@@ -494,6 +514,7 @@ for ($rep = 1; ($rep -le $Repeats) -and (-not $aborted); $rep++) {
     if ($t.measure -eq "prefill") { $meta["prompt_tokens_estimated"] = $pp.estimate; $meta["nonce"] = $pp.nonce }
     else { $meta["decode_window"] = ("{0}..{1}" -f $SpeedDecodeMin, $SpeedDecodeMax); if ($bh.Contains("ignore_eos")) { $meta["ignore_eos"] = [bool]$bh["ignore_eos"] } }
     if ($null -ne $loadS) { $meta["load_s"] = $loadS }
+    $meta["warmup"] = $warmed
     $rec = [ordered]@{ tier = "speed"; model = $Model; test_id = $t.id; sampling = "speed"; sample = $rep; measure = $t.measure; ok_http = $false
                        prompt_tok_s = 0; tok_s = 0; prompt_tokens = 0; eval_count = 0; total_s = 0; response = ""; meta = $meta }
     $r = $null; $callErr = $null; $raw = ""; $timedOut = $false
@@ -505,9 +526,9 @@ for ($rep = 1; ($rep -le $Repeats) -and (-not $aborted); $rep++) {
       } else {
         $r = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $SpeedTimeout
         $msg = $r.choices[0].message
-        $raw = [string]$(if ($msg.content -and $msg.reasoning_content) { [string]$msg.reasoning_content + [string]$msg.content } elseif ($msg.content) { $msg.content } else { $msg.reasoning_content })
+        $raw = [string](Get-BenchLcppText $msg).text   # blank content is no content (2.5.c)
       }
-    } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
+    } catch { $callErr = Get-BenchCallError $_; $timedOut = Test-BenchTimeout $_ }
     $note = @(); $pEval = $null     # $pEval: prompt tokens the engine EVALUATED (llama.cpp reports them apart from the count)
     $decN = $null                   # $decN: the tokens the decode rate was measured over (the numerator of tok_s)
     if ($null -ne $callErr) { $rec.response = "ERROR: " + $callErr; $note += "the call failed" }
@@ -535,8 +556,14 @@ for ($rep = 1; ($rep -le $Repeats) -and (-not $aborted); $rep++) {
       $fin = Complete-BenchOllamaCall -P $P -Meta $meta -Reply $r -CallErr $callErr -TimedOut $timedOut -Raw $raw
       $meta["cards_holding_model"] = (Get-SpeedCardsHolding $P.idle $fin.after.gpu)
       if ($fin.after.placement) { $note += $fin.after.placement }
+      # part of the model on the CPU is a condition of the measurement, not an error in it: the row is
+      # labelled, not invalidated (external audit 2.5.n, 2026-12-11)
+      try { $gp = [int]$meta["gpu_pct"]; if (($gp -ge 0) -and ($gp -lt 100)) { $meta["speed_condition"] = ("cpu_offload: {0}% of the model on GPU" -f $gp) } } catch {}
     } else {
       if ($null -eq $callErr) { $am = Get-BenchLcppAfterCall -Reply $r -Text $raw; foreach ($k in @($am.Keys)) { $meta[$k] = $am[$k] } }
+      # memory of another server on a card this one was not given: the same warning as an Ollama row
+      # gets from Complete-BenchOllamaCall, which until 2026-12-11 a llama.cpp row did not (2.5.n)
+      if ($P.placementNote) { $note += $P.placementNote }
       if (-not $meta.Contains("done_reason")) { $meta["done_reason"] = "" }
       $gNow = Get-BenchGpuState
       $meta["cards_holding_model"] = (Get-SpeedCardsHolding $P.idle $gNow)
