@@ -118,12 +118,14 @@ pass rate, pbar (1 - pbar) / (n k) with pbar = (passes + 1/2) / (n k + 1) (suite
 it would be, the suite's deviations are scaled up to it, and a suite in which every task has the
 same p - all 1, say - draws its deviations from a normal distribution of that variance. Until
 then a model that passed every sample of every task had the interval [1, 1], and near the
-ceiling the interval covered the pass rate of the task population in as few as 59% of simulated
+ceiling the interval covered the pass rate of the task population in as few as 58% of simulated
 runs. On a grid of 17 simulated task populations (1000 runs each, k = 3, the sizes and weights of
-the headline table) the interval now covers it in 91% to 100% of runs; the lowest figures, 91.0%
-and 91.8%, are populations in which 95% or 90% of the tasks are always solved and the others with
-a chance of 0.3 - a suite of six tasks then often holds none of the others, and no interval built
-from the tasks one has can see them. A known limit.
+the headline table; measured on 2026-12-11 with score_interval itself, before and after) the
+interval now covers it in about 90% to 100% of runs, against 58% to 100% before; the lowest
+figures, 91.0% and 91.7%, are populations in which 90% or 80% of the tasks are always solved and
+the others have a chance of 0.3 - a suite of six tasks then often holds none of the others, and
+no interval built from the tasks one has can see them. A known limit (the figures carry about a
+point of noise: 200 runs of the first gave 89.5%).
 
 THE LEAGUE (rewritten on 2026-12-11 after an external audit, 1.1; assign_leagues). The leaders of
 league 1 are the ranked models with the highest I - all of them when two or more have the same I,
@@ -152,9 +154,11 @@ at most 5% for comparisons fixed in advance. A known limit remains: the leader i
 same data, which the adjustment does not cover. Pools of equal models (92 tasks, k = 3, every
 task's chance drawn uniformly, 1000 replicates) are still split in 8% of pools of 5 models, 12% of
 10 and 18% of 15 and of 20 - against 27%, 62%, 83% and 93% under the old rule (200 to 400 pools
-each, measured on 2026-12-11; the selftest repeats a small version, part_audit_1211_league).
-Exact control of that error asks for another procedure (a step-down max-T over permutations of
-the models inside a task, or a model confidence set); it is not used.
+each, measured on 2026-12-11; a second run, 100 pools at 500 replicates, found 17% for 10 and for
+15; the selftest repeats a small version, part_audit_1211_league). The error is REDUCED, NOT
+REMOVED: three to four times the 5% of comparisons fixed in advance. Exact control of it asks for
+another procedure (a step-down max-T over permutations of the models inside a task, or a model
+confidence set); it is not used, and whether to adopt one is an open decision.
 Why both (fourth external review, 3.3). The percentile interval is too narrow when few tasks
 differ: four tasks that each differ in the same direction put it off 0 - a resample misses all
 four with a chance of about e^-4 = 1.8%, below the 2.5% of the tail - where the sign-flip test
@@ -1213,17 +1217,19 @@ def score_interval(p_by_suite, weights, name, replicates=BOOT_REPLICATES, k_by_s
     samples per cell of each suite (default: read from the fractions, infer_k).
 
     Two corrections since 2026-12-11 (external audit, 1.2; the construction was chosen on a grid
-    of 17 simulated task populations, 1000 runs each, on that day; the selftest repeats a small
-    version, part_audit_1211_interval): the deviations of every suite are
+    of 17 simulated task populations with a copy of the method, and the coverage then measured
+    on the same grid with this function, 1000 runs each, on that day; the selftest repeats a
+    small version, part_audit_1211_interval): the deviations of every suite are
     scaled by sqrt(n / (n - 1)) (_inflated), and the variance of a suite's replicate means is
     never below suite_floor - when it is, the suite's deviations are scaled up to it, and a suite
     whose tasks all carry the same p (a suite at the ceiling, or at the floor) draws them from a
-    normal distribution of that variance (_normal_deviate). Without the floor a model that passed
-    every sample of every task had the interval (1, 1, 1), and near the ceiling the interval
-    covered the score of the task population in 59% of simulated runs (99% of the tasks always
-    solved, the others with a chance of 0.3); with both corrections no population of the grid
-    stays below 91% (90% and 95% of the tasks always solved: 91.8% and 91.0% - a task of the
-    others is often not in a suite at all) - a known limit. The interval is widened to contain I
+    normal distribution of that variance (_normal_deviate). Without the corrections a model that
+    passed every sample of every task had the interval (1, 1, 1), and near the ceiling the
+    interval covered the score of the task population in 58% of simulated runs (99% of the tasks
+    always solved, the others with a chance of 0.3; width 0 in 42% of them); with both the
+    coverage on the grid is about 90% to 100% (90% and 80% of the tasks always solved: 91.0% and
+    91.7%, about a point of noise - a task of the others is often not in a suite at all) - a
+    known limit. The interval is widened to contain I
     and kept inside [0, 1]. floor=False: the bootstrap without the floor (the selftest checks the
     resampling against values known by hand with it)."""
     suites = [s for s in weights if weights[s] > 0]

@@ -4656,13 +4656,14 @@ def part_audit_1211_league():
     check(inversions == 0, "%d pools of eight models with real differences: %d pair(s) where a model of a lower league has a higher I"
           % (pools, inversions))
     # 1.1.c, THE ERROR UNDER THE NULL. Pools of ten models that do not differ (every task's chance drawn uniformly, 92
-    # tasks, k = 3, 300 replicates, 60 pools, a fixed seed): the rule of 2026-12-08 split them into two or more leagues
-    # in 44 of 60, the rule of 2026-12-11 in 14 (about 12% in 400 pools at 1000 replicates; the rest is the leader's
-    # selection, which Holm does not cover - a known limit, THE LEAGUE in aggregate.py).
+    # tasks, k = 3, 300 replicates, 150 pools, a fixed seed): the rule of 2026-12-08 split them into two or more leagues
+    # in 100 of 150, the rule of 2026-12-11 in 19. Reduced, not removed: the rest is the leader's selection, which Holm
+    # does not cover - a known limit, THE LEAGUE in aggregate.py. The bounds leave room: under 16 seeds the counts were
+    # 11 to 26 of 150 now and 74 to 100 before (60 pools, the first version of this check, gave 14 against a bound of 15).
     rnd = random.Random(20261211)
     names = [s.name for s in suites]
     old_split = new_split = 0
-    runs = 60
+    runs = 150
     sizes = dict(FIVE_SIZES)
     for _ in range(runs):
         q = dict((s, [rnd.random() for _ in range(n)]) for s, n in FIVE_SIZES)
@@ -4682,9 +4683,10 @@ def part_audit_1211_league():
         old_split += 1 if any(versus(lead, r["model"])["separated"] for r in ranked[1:]) else 0
         A.assign_leagues(ranked, versus)
         new_split += 1 if any(r["league"] != 1 for r in ranked) else 0
-    check(names == list(sizes) and old_split >= 0.5 * runs and new_split <= 0.25 * runs and 2 * new_split <= old_split,
+    check(names == list(sizes) and old_split >= 0.4 * runs and new_split <= 0.25 * runs and 2 * new_split <= old_split,
           "pools of ten equal models split into two or more leagues: %d of %d under the rule of 2026-12-08, %d of %d now "
-          "(at most a quarter, and at most half the old count)" % (old_split, runs, new_split, runs))
+          "(at most a quarter, and at most half the old count; still above the 5%% of one comparison - a known limit)"
+          % (old_split, runs, new_split, runs))
     print("      equal models, ten per pool: split in %d of %d pools (rule of 2026-12-08: %d)" % (new_split, runs, old_split))
 
 
@@ -4707,7 +4709,7 @@ def part_audit_1211_interval():
           "a model that passed every sample of every task gets an interval below 1: %s" % pm["interval"])
     # coverage near the ceiling, a small version of the grid of 2026-12-11: 99% of the tasks always solved, the others
     # with a chance of 0.3, k = 3, 150 runs. The bootstrap without the floor covers the score of that population in about
-    # 59% of runs (it has no width when no unsolved task is drawn); with it, in about all.
+    # 60% of runs (it has no width when no unsolved task is drawn); with it, in about all.
     rnd = random.Random(1211)
     w = A.default_weights([s for s, _ in FIVE_SIZES])
     truth = sum(w[s] * (0.99 + 0.01 * 0.3) for s, _ in FIVE_SIZES)
@@ -4842,7 +4844,38 @@ def part_audit_1211_pilot():
           and P.run_looks_like_loop({"response": honest, "meta": {"last_generation_tail": honest}}) is None,
           "a tail the response already holds (or that holds the response) is read once, never twice - text read twice would "
           "look like a loop")
-    aliased = [{"n": i, "tool": "read_file", "ok": True} for i in range(1, 9)]
+    # a reasoning that drafts the answer and a response that copies the draft - whole, or cut at the cap a few lines before
+    # its end - look like one text said twice when joined, though neither part repeats itself (sceptic of the fix, round 1)
+    draft = ["    result = compute_value(item_%03d, factor=%d)  # step" % (i, i) for i in range(60)]
+    think = "\n".join(["reasoning %02d: weighing the approach" % i for i in range(10)] + ["Final code:"] + draft)
+    copies = ["\n".join(draft), "\n".join(draft[:57])]
+    check(all(P.looks_like_loop(P.row_text({"response": c, "meta": {"thinking_tail": think}})) for c in copies)
+          and all(P.run_looks_like_loop({"response": c, "meta": {"thinking_tail": think}}) is None for c in copies)
+          and all(P.run_looks_like_loop({"response": c, "thinking": think}) is None for c in copies),
+          "a draft in the reasoning (meta.thinking_tail or the field thinking) copied by the response is no loop, though the "
+          "joined text looks like one: each part is judged on its own")
+    false_loops = cases = 0
+    for pre_n in (0, 10, 30):
+        for draft_n in (20, 60, 120):
+            d = ["    result = compute_value(item_%03d, factor=%d)  # step" % (i, i) for i in range(draft_n)]
+            t = "\n".join(["reasoning %02d: weighing the approach" % i for i in range(pre_n)] + ["Final code:"] + d)
+            for cut in range(draft_n // 2, draft_n + 1, 3):
+                for row in ({"response": "\n".join(d[:cut]), "meta": {"thinking_tail": t}},
+                            {"response": "\n".join(d[:cut]), "thinking": t}):
+                    cases += 1
+                    false_loops += P.run_looks_like_loop(row) is not None
+    check(cases > 100 and false_loops == 0, "drafts of 20 to 120 lines copied whole or cut from half way: %d of %d are a loop"
+          % (false_loops, cases))
+    fresh = "\n".join("line %d of the answer: something new" % i for i in range(40))
+    check(P.run_looks_like_loop({"response": fresh, "meta": {"thinking_tail": loop}}) is None
+          and P.run_looks_like_loop({"response": fresh, "thinking": loop}) is None
+          and P.run_looks_like_loop({"response": "42", "thinking": loop}) == "text"
+          and P.run_looks_like_loop({"response": "", "meta": {"thinking_tail": loop}}) == "text"
+          and P.run_looks_like_loop({"response": loop, "meta": {"thinking_tail": think}}) == "text"
+          and P.run_looks_like_loop({"response": "\n".join(["Let me check."] * 5), "meta": {"thinking_tail": think}}) is None,
+          "the end of the generation decides: a loop the model left behind before 40 new lines is no loop; a loop before a short "
+          "response ('42', '') is one; a response that loops is one; five repeated lines are too few to judge")
+    aliased =[{"n": i, "tool": "read_file", "ok": True} for i in range(1, 9)]
     pathed = [{"n": i, "tool": "read_file", "ok": True, "path": "src/a.py"} for i in range(1, 9)]
     check(P.call_rounds(aliased) == [1] * 8 and not P.calls_look_like_loop(aliased) and P.calls_look_like_loop(pathed)
           and P.call_rounds([{"n": 1, "tool": "run_tests", "ok": True}, {"n": 2, "tool": "run_tests", "ok": True}]) == [1, 2],

@@ -242,10 +242,11 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    suite), and the variance of a suite is never below the binomial variance of its pass rate,
    pbar(1-pbar)/(n k) with pbar = (passes + 1/2)/(n k + 1): a suite whose tasks all carry the
    same `p` (all 1, say) no longer gives an interval of width 0. On a grid of 17 simulated
-   task populations the interval covers the population's pass rate in 91% to 100% of runs
-   (it fell to 59% near the ceiling before); the two lowest, 91.0% and 91.8%, are populations
-   in which 95% or 90% of the tasks are always solved and the rest rarely - a six-task suite
-   often holds none of the rest. A known limit.
+   task populations (1000 runs each, measured with `score_interval` itself) the interval
+   covers the population's pass rate in about 90% to 100% of runs (it fell to 58% near the
+   ceiling before); the two lowest, 91.0% and 91.7%, are populations in which 90% or 80% of
+   the tasks are always solved and the rest rarely - a six-task suite often holds none of the
+   rest. A known limit.
 5. **League.** Changed on 2026-12-11 after an external audit (1.1). The leaders of league 1
    are the ranked models with the highest `I` - all of them when two or more have the same
    `I`, so that no name decides. For every other ranked model the paired difference to each
@@ -275,10 +276,12 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    and with it the league of a third model; and pools of models that do not differ at all were
    split into two or more leagues in 27% of simulated pools of 5 models, 62% of 10, 83% of 15
    and 93% of 20, because each comparison was made at 5% on its own and the leader is the
-   luckiest model of the pool. The rule of 2026-12-11 splits such pools in 8%, 12%, 18% and
-   18%. That rest is a known limit: the leader is chosen by the same data, which Holm's
+   luckiest model of the pool. The rule of 2026-12-11 still splits such pools in about 8%,
+   12% to 17%, 17% to 18% and 18% (two runs of the simulation, 100 to 400 pools each):
+   reduced, not removed - three to four times the 5% that comparisons fixed in advance would
+   allow. That rest is a known limit: the leader is chosen by the same data, which Holm's
    adjustment does not cover; exact control asks for another procedure (a step-down max-T or a
-   model confidence set), which is not used.
+   model confidence set), which is not used - whether to adopt one is an open decision.
 6. **Two stages.** Every model takes `k = 3`. Every ranked model with `I >= I_leader - 0.05`,
    and every model of league 1 (since 2026-12-11, external audit 1.1: a model the data cannot
    tell from the leader stayed at `k = 3` below the margin while a model of league 2 inside it
@@ -411,8 +414,15 @@ and, per model, the share of unfinished generations by kind and how many of thos
 budget look like a loop. A loop is looked for in the text a row holds (the same lines over
 and over) - the engine's reasoning field, and since 2026-12-11 (external audit, 1.3) also the
 tail of it a row keeps in `meta.thinking_tail` and the tail of the last generation of an
-agentic run in `meta.last_generation_tail`, where the runners write them, then the response -
-and, for an agentic run, in the list of tool calls its row carries (`meta.calls`):
+agentic run in `meta.last_generation_tail`, where the runners write them, then the response.
+Each part is judged on its own: the end of the generation (the last part long enough to judge
+- 20 lines or 2000 characters; before a short response such as "42", the reasoning) must look
+like a loop by itself, and the parts joined must too. A reasoning that drafts the answer and a
+response that copies the draft look like one text said twice when joined, though neither
+repeats itself; that is no loop. A llama.cpp row that keeps the reasoning glued in front of
+the answer in one response (`meta.answer_field` `reasoning_content+content`) cannot be split,
+a known limit. For an agentic run, a loop is also looked for in the list of tool calls its
+row carries (`meta.calls`):
 at least 6 of the last 8 calls of the run repeat calls it had already made since it last
 changed a file, one of them for at least the third time (of a run with 6 or 7 calls: three
 quarters of them; a run with fewer calls is never a loop; and a run that read its files a

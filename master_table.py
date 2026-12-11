@@ -361,8 +361,8 @@ def recorded_temps(row):
     one of SENT_CONTAINERS, in meta or at the top level (meta.sent.temperature,
     meta.options.temperature, options.temperature) - read for top-p and top-k by sent_records,
     and for the temperature too since 2026-12-11 (external audit, 1.7). No corpus row holds such a
-    record (counted again on 2026-12-11: 0 of the 13 141 rows of bench/results_*.jsonl), so no
-    verdict of the published tables moves."""
+    record (counted again on 2026-12-11: 0 of the 13 332 rows of the 19 files bench/results*.jsonl
+    - RESFILES and every results_*.jsonl), so no verdict of the published tables moves."""
     meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
     out = []
     for where, key in TEMP_FIELDS:
@@ -1213,8 +1213,9 @@ def _measured(xs):
     """The values that are a measurement: numbers, not booleans, finite and above zero. (Until
     2026-12-11 _cell took any truthy number: True as 1.0, a negative count, NaN and -Infinity,
     which then reached the median and master_cells.json - external audit, 1.7. No stored row
-    holds such a value: on 2026-12-11 the 13 141 rows of bench/results_*.jsonl held 84 speeds and
-    55 token counts of 0, which were left out before too, and none of the others.)"""
+    holds such a value: on 2026-12-11 the 13 332 rows of the 19 files bench/results*.jsonl -
+    RESFILES and every results_*.jsonl - held 85 speeds and 56 token counts of 0, which were left
+    out before too, and none of the others.)"""
     return [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0]
 
 
@@ -1225,8 +1226,9 @@ def _speeds(xs):
     multi-sample cell up, [100, 150000] to 75 050, under the cap and into the averages (external
     audit of 2026-12-11, 1.7). A cell that holds ONLY sentinels keeps one: the matrices print the
     speed of every cell, and summarize and build_combined leave it out of every average. On
-    2026-12-11 the 13 stored cells with a sentinel held nothing else (no cell of the corpus mixes
-    the two), so no published number moves."""
+    2026-12-11 the 13 stored cells with a sentinel held nothing else (no cell of the 19 files
+    bench/results*.jsonl mixes the two, in one file or across files), so no published number
+    moves."""
     good = _measured(xs)
     below = [x for x in good if x < SPEED_CAP]
     return below or good

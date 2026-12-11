@@ -339,16 +339,17 @@ def judge_share(x, n, share=TAIL_SHARE, confidence=GATE_CONFIDENCE):
     return "undecided"
 
 
-def row_text(row):
-    """What the model wrote: the engine's reasoning field, if the row has one, then the response.
-    Since 2026-12-11 (external audit, 1.3) also what a row keeps of the reasoning in meta: the
-    tail of the engine's reasoning field (meta.thinking_tail - the single-turn runner on Ollama
-    keeps the field only when the response is empty, so a loop in it next to a short response
-    at the budget was read as an honest cut), and the tail of the last generation of an agentic
-    run (meta.last_generation_tail). A tail is read only when the response does not already hold
-    it, and the response only when the tail does not hold it: text read twice would look like a
-    loop (every line twice), and a loop that is not there would take a cut answer out of the
-    budget rule. Before the response, so that the response stays the end of the text."""
+def text_parts(row):
+    """[the reasoning, the tail of the last generation, the response]: the parts of what the model
+    wrote that the row holds, in the order they were written; a part the row does not hold is
+    left out. The reasoning is the engine's reasoning field, if the row has one. Since 2026-12-11
+    (external audit, 1.3) also what a row keeps of the reasoning in meta: the tail of the engine's
+    reasoning field (meta.thinking_tail - the single-turn runner on Ollama keeps the field only
+    when the response is empty, so a loop in it next to a short response at the budget was read
+    as an honest cut), and the tail of the last generation of an agentic run
+    (meta.last_generation_tail). A tail is read only when the response does not already hold it,
+    and the response is left out when the tail of the last generation holds it: the same text
+    kept twice is one part, not two."""
     meta = A._meta(row)
     resp = row.get("response") if isinstance(row.get("response"), str) else ""
 
@@ -360,8 +361,12 @@ def row_text(row):
     last = meta.get("last_generation_tail") if unseen(meta.get("last_generation_tail")) else None
     if last is not None and resp.strip() and resp.strip() in last:
         resp = ""                                 # the tail of the last generation holds the response
-    parts = [think, last, resp]
-    return "\n".join(p for p in parts if isinstance(p, str) and p)
+    return [p for p in (think, last, resp) if isinstance(p, str) and p]
+
+
+def row_text(row):
+    """What the model wrote, as one text: the parts of text_parts, the response last."""
+    return "\n".join(text_parts(row))
 
 
 def looks_like_loop(text):
@@ -376,6 +381,43 @@ def looks_like_loop(text):
         return len(set(lines)) / float(len(lines)) < LOOP_UNIQUE_LINES
     raw = tail.encode("utf-8", "replace")
     return len(raw) >= LOOP_MIN_CHARS and len(zlib.compress(raw, 9)) / float(len(raw)) < LOOP_ZLIB_RATIO
+
+
+def judgeable(text):
+    """The tail of the text is long enough for looks_like_loop to judge by: LOOP_MIN_LINES
+    non-empty lines, or LOOP_MIN_CHARS characters. A shorter text is never a loop on its own."""
+    tail = (text or "")[-LOOP_TAIL_CHARS:]
+    return (len([ln for ln in tail.splitlines() if ln.strip()]) >= LOOP_MIN_LINES
+            or len(tail.encode("utf-8", "replace")) >= LOOP_MIN_CHARS)
+
+
+def text_looks_like_loop(row):
+    """The text the row holds ends in a loop (looks_like_loop), judged for the careful side - a
+    loop that is not there would take a cut answer out of the budget rule, which can let a budget
+    pass. Two views must agree:
+    - the last part of text_parts that is long enough to judge on its own (judgeable) - the end
+      of the generation - looks like a loop by itself. A reasoning that drafts the answer and a
+      response that copies the draft (whole, or cut at the cap a few lines before its end) look
+      like one text said twice when they are joined, though neither part repeats itself; and a
+      loop the model left behind in its reasoning, after which it wrote new text until the
+      budget ran out, is no generation that ran into the budget while repeating itself. A short
+      response ("42") is no view at all: then the part before it decides;
+    - the parts joined (row_text) look like a loop too, as before 2026-12-11 - so a row that holds
+      no meta tail is a loop only where it was one before.
+    When no part is judgeable, there is no loop. Where the views disagree the run counts as an
+    honest answer the budget cut, which can only make a budget look tighter (NOT OK: a person
+    looks), never pass one (external audit of 2026-12-11, 1.3: the reader of meta.thinking_tail
+    must not make loops out of texts read side by side). KNOWN LIMIT: a row that keeps the
+    reasoning glued in front of the answer in its response (meta.answer_field
+    "reasoning_content+content", the llama.cpp runners) is one part, which nothing here can split:
+    a draft the answer copies can still look like a loop there."""
+    parts = text_parts(row)
+    if not looks_like_loop("\n".join(parts)):
+        return False
+    for part in reversed(parts):
+        if judgeable(part):
+            return looks_like_loop(part)
+    return False
 
 
 def call_rounds(calls):
@@ -440,10 +482,10 @@ def calls_look_like_loop(calls):
 
 
 def run_looks_like_loop(row):
-    """What the row holds of the generation looks like a loop: its text (the engine's reasoning
-    field and the response), or - a run with tools - the list of its tool calls (meta.calls).
+    """What the row holds of the generation looks like a loop: its text (the reasoning and the
+    response: text_looks_like_loop), or - a run with tools - the list of its tool calls (meta.calls).
     -> None | "text" | "tool calls"."""
-    if looks_like_loop(row_text(row)):
+    if text_looks_like_loop(row):
         return "text"
     if calls_look_like_loop(A._meta(row).get("calls")):
         return "tool calls"
