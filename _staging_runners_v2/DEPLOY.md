@@ -71,23 +71,20 @@ state in a folder of its own:
 
 What a copy replaced on the GPU machine is kept there; the receipt names the folder.
 
-**The selftests of the set as it is.** Run on the workstation on 2026-12-09, from `bench\`,
-after the change of section 20: `python -B selftest_runner_deploy.py` ended `RUNNER DEPLOY
-OK`; `selftest_runners.ps1` ended `RUNNERS SELFTEST OK (2540 checks)`;
-`selftest_aux_runners.ps1` ended `SELFTEST OK` with 897 checks passed and none failed.
-The scenario of the first selftest that starts the real agentic harness met the
-file that was in `bench\v2\agentic` at that hour (it says 1.7);
-if that file changes afterwards, that one scenario speaks about the earlier file. The
-copies of the two selftests in this folder are the same bytes as those in `bench\` (the first
-of the three checks says so) and were not run in full from here. Whoever changes a file of
-the set replaces this paragraph after the new runs (section 9).
+**The selftests of the set as it is.** Run on the workstation on 2026-12-12, in a working copy
+of the repository with all fixes of the external audit of 2026-12-11 merged (section 21), the
+set as it stands in this folder and the selftest files that are not published copied in:
+`python -B selftest_runner_deploy.py` ended `RUNNER DEPLOY OK`; `selftest_runners.ps1` ended
+`RUNNERS SELFTEST OK (2534 checks)`; `selftest_aux_runners.ps1` ended `SELFTEST OK` with 1071
+checks passed and none failed. The scenario of the first selftest that starts the real agentic
+harness met the `v2\agentic\harness.py` of that copy (1.8.1); if that file changes afterwards,
+that one scenario speaks about the earlier file. Whoever changes a file of the set replaces
+this paragraph after the new runs (section 9).
 
-**Changed after those runs, on 2026-12-09 and 2026-12-10: comments only.** Comments of
-`bench_v2.ps1`, `repro_meta.ps1` and `bench_lcpp_wtf.ps1` were reworded - no line of
-code changed - and `SHA256SUMS.txt` was regenerated; the two selftests of the set were not run
-again in `bench\` after that edit. Until the next copy the GPU machine holds the three files as they were, so
-its copy is older than this set: the `RECEIPT gpu-host:` line says `STALE` and names them
-among the changed files.
+**The GPU machine holds an older set.** 17 of the 21 files listed in `SHA256SUMS.txt` changed
+after the copy of 2026-12-09 (section 21; the list was regenerated on 2026-12-12). Benchmark
+v2.0 runs on the GPU machine with the files of that copy; this set is copied there after that
+run, and until then the `RECEIPT gpu-host:` line says `STALE`.
 
 ## 1. Files to copy to `~\bench` on the GPU machine
 
@@ -2184,7 +2181,10 @@ copy: the same five entries under the comment of section 19. The next copy bring
 An external auditor read the public repository at commit 931675d (report sections 2.1 to 2.5,
 claims of the runner and lock areas). What the audit and its verification found real is
 changed here; nothing is copied to the GPU machine while Benchmark v2.0 runs there (the
-coordinator deploys the set after the run, and `SHA256SUMS.txt` is regenerated then). No stored
+coordinator deploys the set after the run). `SHA256SUMS.txt` was regenerated on 2026-12-12, when
+the fixes of all areas were brought together: 17 of the 21 hashes changed (every file of the
+set except `device_overrides.json`, `vendor_cards.json`, `retrunc_minicpm.ps1` and
+`tools\make_reason.py`), so until that copy the `RECEIPT gpu-host:` line says `STALE`. No stored
 row is changed, and no published table moves: the runners write rows, and the rows already
 written stay as they are.
 
@@ -2213,14 +2213,20 @@ written stay as they are.
    `response_norm._drop_think_blocks` cut them (`Get-BenchFinalChannel`, `Remove-BenchThinkBlocks`,
    which is linear in the length of the reply) - nothing more: the dialects and the close-only
    `</think>` rule of `response_norm.strip_think` are left to the readers, which apply them at
-   grade time. A reply that ends inside its analysis channel loses that marker in the stored text
-   (`final_channel`'s generic `<|message|>` fallback), exactly as it loses it in the reader, which
-   runs `final_channel` first on the raw text; only the coding and WTF rows keep it.
+   grade time. A reply that ends inside its analysis channel is stored as an open `<think>` block,
+   as `final_channel` returns it since protocol v4.2 (audit 3.1.2), and `bench_lcpp_suite.ps1`
+   keeps a text or reasoning reply that holds a reasoning marker as it came, because the readers
+   look for the channel outside closed reasoning only (audit 3.1.3). Until the integration of
+   2026-12-12 the runner copy dropped the analysis marker and cut out a channel quoted inside the
+   reasoning; the review of the merged fixes found both (`selftest_aux_runners.ps1` compares the
+   copy with `response_norm.py` on 26 shapes). The coding and WTF rows are never cut.
    Blank `content` is no content; reasoning and content together are stored as
    `<think>reasoning</think>content`. An HTTP 200 with an `error` field or without `choices`
    is a failed call (an `ERROR:` row), drawn again by the next run.
 5. **What is sent (2.4.a, 2.4.b).** Every request body is ASCII on the wire (JSON escapes), the
-   corpus suites included; `tests_all.json` / `tests_longctx.json` are read as UTF-8. The corpus
+   corpus suites included (`bench_lcpp_wtf.ps1`, `retrunc_lcpp.ps1` and `retrunc_lcpp_coding.ps1`
+   since the integration of 2026-12-12 - the review of these fixes found them sending the plain
+   text; `selftest_aux_runners.ps1` now reads every runner that sends a prompt for it); `tests_all.json` / `tests_longctx.json` are read as UTF-8. The corpus
    rows already stored for text `t02` were generated with `?` for the euro sign.
 6. **Stand handling (2.5.e, 2.5.k, 2.5.o-t).** A GGUF path with a blank reaches llama-server as
    one argument; failed `/api/show` / `/api/version` / `/api/tags` answers are asked again; the
