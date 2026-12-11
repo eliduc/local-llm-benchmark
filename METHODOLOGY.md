@@ -1888,7 +1888,19 @@ they scored the last stored row, called the graders without the row, numbered ti
   since 2026-12-11 pairs each terminator with the block it closes (the Inkling pair was paired
   in `grader.py` already). An answer that writes text after the terminator of its own final
   channel is graded on that text alone - a false FAIL. No stored coding row has the shape: one
-  row holds two such tags, side by side at its start, and both rules give it the same answer. Where a test asks
+  row holds two such tags, side by side at its start, and both rules give it the same answer.
+  In `response_norm.py` only a Gemma block of the `final` channel is answer text; a block of any
+  other named channel is closed as before the audit, so what stands up to its terminator counts
+  as reasoning (review of the fix, 2026-12-12: the first version read every named channel like
+  `final`). No stored row names a Gemma channel other than `thought`. On the one task that bans
+  `eval` (t12), an evaluator whose node classes have their own `eval` method passes only when
+  the whole module is closed - it imports nothing but listed names of `re`, `math`, `operator`
+  and `typing` and uses no reflection, no dunder name or attribute but `__init__`, `__name__`
+  and `__class__`, no frame and no text that spells `builtins`; any other `.eval` counts as the
+  banned call, as before the audit (review of 2026-12-12: the first version looked only at the
+  expression in front of `.eval`, and builtins handed over through a parameter passed). So an
+  evaluator that also imports, say, `sys` still fails as a banned call - a false FAIL kept on
+  purpose. No stored t12 answer defines such a method. Where a test asks
   for a fraction in lowest terms, the reasoning grader passes "9/19, so 18/38": the line writes
   the reduced fraction and neither denies it nor takes it back, the shape of "9/19 = 0.4737"
   that 2.9 lets pass. The audit asked for that line to fail; the rule stands as written, and
