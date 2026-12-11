@@ -176,6 +176,12 @@ def read_rows(path, warn):
                 warn("WARN: %s line %d is not valid JSON - row skipped" % (os.path.basename(path), no))
                 continue
             if isinstance(r, dict) and isinstance(r.get("model"), str) and isinstance(r.get("test_id"), str):
+                if r.get("meta") is not None and not isinstance(r.get("meta"), dict):
+                    # refused as master_table.load_rows refuses it; until 2026-12-11 such a row ended the program
+                    # with an AttributeError deep in the scoring (external audit, 1.7)
+                    raise StudyError("%s line %d (model %r, test %r): its `meta` field is a %s, not an object - a row whose "
+                                     "meta cannot be read cannot be scored; no runner writes one: repair it or remove it"
+                                     % (os.path.basename(path), no, r["model"], r["test_id"], type(r.get("meta")).__name__))
                 rows.append(r)
             else:
                 warn("WARN: %s line %d has no model name or no test id - row skipped" % (os.path.basename(path), no))
@@ -202,10 +208,17 @@ def score_runs(runs, tests, order, grade):
          n           len(order)            attempted  cells with a base row, per run
          generations scored rows           unfinished {stop kind: count} over the scored rows
          unfinished_passed  how many of the unfinished scored rows the grader passes
-    """
+         unfinished_passed_by_kind  the same, {stop kind: count} - doc_table prints the passes among
+                     the rows cut at the token cap next to the count of those rows, and until
+                     2026-12-11 printed the passes of every kind there (external audit, 1.7)
+    A run (one sample of a model and setting) that has a scored row for fewer than all tests of
+    `order` is refused (StudyError): its figure would count every test it does not hold as a
+    failed one. Until 2026-12-11 it was averaged that way (external audit, 1.7); the study's runs
+    are all complete."""
     out = {}
     for key, by_sample in runs.items():
-        e = {"runs": [], "attempted": [], "n": len(order), "generations": 0, "unfinished": {}, "unfinished_passed": 0}
+        e = {"runs": [], "attempted": [], "n": len(order), "generations": 0, "unfinished": {}, "unfinished_passed": 0,
+             "unfinished_passed_by_kind": {}}
         for s in sorted(by_sample):
             passes, attempted = 0.0, 0
             for tid in order:
@@ -231,6 +244,10 @@ def score_runs(runs, tests, order, grade):
                         e["unfinished"][k] = e["unfinished"].get(k, 0) + 1
                         if id(r) in passed:
                             e["unfinished_passed"] += 1
+                            e["unfinished_passed_by_kind"][k] = e["unfinished_passed_by_kind"].get(k, 0) + 1
+            if attempted < len(order):
+                raise StudyError("%s / %s, sample %s: %d of the %d tests have a scored row - a run with tests missing would "
+                                 "count them as failed; the study's runs are complete" % (key[0], key[1], s, attempted, len(order)))
             e["runs"].append(passes)
             e["attempted"].append(attempted)
         e["mean"] = (sum(e["runs"]) / len(e["runs"])) if e["runs"] else None
@@ -346,14 +363,16 @@ def doc_table(result):
         cc, cn = _n_of(c)
         tc, tn = _n_of(t)
         rc, rn = _n_of(r)
-        passed = (c or {}).get("unfinished_passed", 0) + (t or {}).get("unfinished_passed", 0)
+        # the passes among the rows CUT AT THE CAP, the rows the column counts (not the passes of every kind)
+        cap_passed = lambda e: ((e or {}).get("unfinished_passed_by_kind") or {}).get("cap", 0)
+        passed = cap_passed(c) + cap_passed(t)
         cap = "%d of %d" % (cc + tc, cn + tn)
         if cc + tc:
             cap += " (%d of %d coding, %d of %d text; %s)" % (
                 cc, cn, tc, tn, "every one a fail" if not passed else "%d of them graded as a pass" % passed)
         rcap = "%d of %d" % (rc, rn)
-        if rc and (r or {}).get("unfinished_passed", 0):
-            rcap += " (%d of them graded as a pass)" % r["unfinished_passed"]
+        if rc and cap_passed(r):
+            rcap += " (%d of them graded as a pass)" % cap_passed(r)
         lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
             label(m), arm_text(arm, result.get("declared", {}).get(m)), cap,
             ", ".join(MT.fmt_num(x) for x in (c or {}).get("runs", [])) or "-",
