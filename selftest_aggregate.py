@@ -5664,12 +5664,15 @@ def test_redesign(root, html):
           and "white-space:nowrap}" in re.search(r"\.tabs button\{[^}]*\}", html).group(0)
           and ".folds{padding:0 8px}" not in html
           and "@media (min-width:1100px){\n.mx th.ml{min-width:240px;max-width:240px}\n}" in html
-          and "@media (min-width:1355px){\n.mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1203px,240px);" in html
-          and html.count("clamp(160px,100vw - 1203px,240px)") == 2,
+          and "@media (min-width:1355px){\n.mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1230px,240px);" in html
+          and html.count("clamp(160px,100vw - 1230px,240px)") == 2
+          and "@media (min-width:720px) and (max-width:819px){.hbar{column-gap:12px}h1{font-size:18px}}" in html,
           "the focus ring of a mark and of a fold's heading keeps 8px clear of the edge; a tab's name stays on one line; the folds "
           "keep 16px at the sides on a phone, as the rest of the page; from 1100px the name column is 240px, the coding matrix's "
           "too where it scrolls sideways anyway, and from 1355px the coding matrix's takes as much as still fits the screen "
-          "(follow-up check of 9c6257d: 160px at 1100-1354px bought nothing but broken names)")
+          "(follow-up check of 9c6257d: 160px at 1100-1354px bought nothing but broken names), with room for the page's scrollbar "
+          "and the wider columns at 24/48 GB (second follow-up check: 1,203px overflowed at 1366-1459px); at 720-819px the header "
+          "keeps the Russian title on two lines")
     # the family mark is one box that moves to a line of its own when it does not fit beside the name (follow-up check of
     # 9c6257d: held on one line by a nowrap, it ran out of the coding matrix's 160px name column over the GB number)
     css = "".join(re.findall(r"(?s)<style>(.*?)</style>", html))

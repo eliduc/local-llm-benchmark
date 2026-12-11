@@ -1850,12 +1850,14 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
    check of 2026-12-11): 240px. So the coding matrix too, where it scrolls sideways anyway: below 1355px it does not fit the
    window even with a 160px name column (its other columns take 1,162px, the margins and the scrollbar 33px), and a narrow
    column bought nothing there but names broken in two (follow-up check of 9c6257d). From 1355px it takes what the window
-   leaves beside its other columns (with 8px to spare), from 160px to 240px, so that it still fits a 1366px screen */
+   leaves beside its other columns, from 160px to 240px. 100vw counts the page's own scrollbar, and at 24/48 GB or "show
+   all" the other columns are a little wider, so 1,203px overflowed by a few pixels at 1366-1459px (second follow-up
+   check); 1,230px keeps the 160px of before up to 1390px and from there at least 24px more room than before */
 @media (min-width:1100px){
   .mx th.ml{min-width:240px;max-width:240px}
 }
 @media (min-width:1355px){
-  .mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1203px,240px);max-width:clamp(160px,100vw - 1203px,240px)}
+  .mx table[data-suite=c] th.ml{min-width:clamp(160px,100vw - 1230px,240px);max-width:clamp(160px,100vw - 1230px,240px)}
 }
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
 .mx td.sc{text-align:left;min-width:88px;padding:0 8px}
@@ -2080,6 +2082,8 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 }
 /* 600-719px: the title takes a line of its own (squeezed beside the tabs it broke into four lines) */
 @media (min-width:600px) and (max-width:719px){.hbar{flex-wrap:wrap;padding-top:8px;padding-bottom:4px;gap:4px 8px}h1{flex:1 1 100%}}
+/* the tabs no longer break, so at 720-819px the Russian title took three lines: less gap and a slightly smaller title */
+@media (min-width:720px) and (max-width:819px){.hbar{column-gap:12px}h1{font-size:18px}}
 @media (max-width:359px){.ranksw{display:grid;grid-template-columns:1fr 1fr}}
 </style>
 </head>
