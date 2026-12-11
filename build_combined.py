@@ -487,7 +487,9 @@ def matrix_table(letter, lst, base, wtf=()):
             if cell is None:
                 row.append("-")
                 continue
-            t = str(round(cell["tok"])) if cell["tok"] else "–"     # a cell without a speed is not "0 tok/s"
+            # a cell without a speed is not "0 tok/s"; a speed at or above MT.SPEED_CAP is a sentinel of a failed
+            # measurement, not a speed (external audit 5.4, 2026-12-11: the PDF printed 1000000 in a cell)
+            t = str(round(cell["tok"])) if cell["tok"] and cell["tok"] < MT.SPEED_CAP else "–"
             if c in ann:
                 row.append(t)                    # an annulled task: the number, no verdict mark
                 continue
@@ -652,6 +654,8 @@ story.append(Paragraph("<b>Протокол подсчёта " + esc(PROTO) + ("
                        "<b>^N</b> — сколько проходит при повторе. Место (№) — группа равных: «54–58» значит, что пять моделей делят эти места; "
                        "внутри группы порядок алфавитный, скорость на место не влияет. <b>Колонка ток/с* — условия не унифицированы</b>: "
                        + SPEED_FOOT + " "
+                       "«–» вместо числа в ячейке: скорость не записана или равна " + _sp(MT.SPEED_CAP) + " ток/с и выше (сбой замера, "
+                       "в среднее не входит); вердикт ячейки от этого не меняется. "
                        "Метка «1к» / «2к» после числа — на скольких картах шёл прогон: " + PLACEMENT_NOTE + ". "
                        "Знак <b>+</b> после числа в ячейке: генерация заняла больше токенов, чем бюджет таблицы на задачу (" + BUDGET_RU + "), "
                        "то есть эта ячейка получена с бюджетом больше табличного. "
@@ -709,12 +713,24 @@ for key, title, order, ann in DSUITES:
 if ARGS.no_pdf:
     print("skipped the PDF (--no-pdf)")
 else:
+    # The PDF is written to a file of its own next to the target and then put in its place, so the target is
+    # either the new PDF or untouched. A target that cannot be replaced (held open by a viewer) STOPS the build
+    # (external audit, 2026-12-11): it used to print a warning and exit 0, and publish.ps1 then copied the
+    # PDF of an earlier build to the site next to the new page.
+    _pdf = os.path.join(OUT, "benchmark_combined_report.pdf")
+    _pdf_tmp = _pdf + ".part"
     try:
-        SimpleDocTemplate(os.path.join(OUT, "benchmark_combined_report.pdf"), pagesize=landscape(A4),
+        SimpleDocTemplate(_pdf_tmp, pagesize=landscape(A4),
                           leftMargin=10 * mm, rightMargin=10 * mm, topMargin=11 * mm, bottomMargin=10 * mm).build(story)
-        print("wrote %s" % os.path.join(OUT, "benchmark_combined_report.pdf"))
-    except PermissionError:
-        print("WARN: benchmark_combined_report.pdf is LOCKED (open in a viewer) — skipped PDF, HTML still written.")
+        os.replace(_pdf_tmp, _pdf)
+    except PermissionError as e:
+        try:
+            os.remove(_pdf_tmp)
+        except OSError:
+            pass
+        die("benchmark_combined_report.pdf is LOCKED (open in a viewer?) and was NOT written: %s. The PDF in %s is the one "
+            "of an earlier build. Close the viewer and build again, or build with --no-pdf." % (e, OUT))
+    print("wrote %s" % _pdf)
 
 # ============================ HTML: the web page (presentation only) ============================
 # Everything below turns the rows above into benchmark_combined.html. Places, scores, ties, families
@@ -1007,8 +1023,8 @@ def _xpct(v):
 
 def _whisker(r):
     a, b, c = _xpct(r["lo"]), _xpct(r["hi"]), _xpct(r["I"])
-    return ('<span class="wk%s" style="left:%d%%;width:%d%%"></span><span class="dt" style="left:%d%%"></span>'
-            % (" clip" if r["lo"] < 0.6 else "", a, b - a, c))
+    return ('<span class="wk%s" style="left:%d%%;width:%d%%"></span><span class="dt%s" style="left:%d%%"></span>'
+            % (" clip" if r["lo"] < 0.6 else "", a, b - a, " clip" if r["I"] < 0.6 else "", c))
 
 _AX = '<span class="ax" aria-hidden="true"><i style="left:0%">0.6</i><i style="left:50%">0.8</i><i style="left:100%">1</i></span>'
 
@@ -1756,6 +1772,7 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .trk .wk::after{right:0}
 .trk .wk.clip::before{content:"\2039";width:auto;height:auto;background:none;color:var(--acc);top:-10px;left:-1px;font-size:13px;line-height:1}
 .trk .dt{position:absolute;top:6px;width:7px;height:7px;transform:translateX(-50%);border-radius:50%;background:var(--acc);z-index:2}
+.trk .dt.clip{background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--acc)}
 .ans tr.tx{display:none}
 .ans tbody.open tr.tx{display:table-row}
 .ans tr.more td,.ans tr.mem td{height:auto;padding-top:2px;padding-bottom:10px}
@@ -2298,7 +2315,7 @@ function render(){
         // (collapsedPos), which can differ from its neighbours'. The row always says so in words, "своё место" (own
         // place): after +N, or - when no other row of the family is shown - as "семейство: своё место"; the tip says why,
         // and only a row at the best row's place has the tip "показана лучшая". The rule texts of the page name this
-        const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos;
+        const bs=best[s.f], weaker=mine&&famWeaker(s,bs);
         s.weaker=!!weaker;
         fb.textContent=n>0?('+'+n+(weaker?tr(uiLang,'fam_own'):'')):(weaker?tr(uiLang,'fam_mark'):'');
         if(fb.classList) fb.classList.toggle('fw',!!weaker);
@@ -2352,7 +2369,7 @@ function render(){
   document.querySelectorAll('.ranksw button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.mode===uiMode?'true':'false'));
   const iOn=buildIntegral(b,re);
   // The search counter counts the models the tables show: a matching row visible in a matrix, or in the overall table
-  // under its own name (a collapsed family's row shown there for a matching member is not that member). The models the
+  // under its own name (a collapsed family is shown there by its best row that the search matches). The models the
   // search matches but no table shows are said apart: those that do not fit the memory, and those folded into a family.
   // (Live check of 2026-12-11: the counter counted every match - «найдено: 52» over tables of 2 rows.)
   if(re){ (iOn||[]).forEach(k=>onM.add(k));
@@ -2418,21 +2435,42 @@ function computeIntegral(MD,keys,w,collapse,match){
     return r;
   });
   // Best first; a tie is ordered by label - never by tok/s or VRAM, which say nothing about quality.
-  rows.sort((a,b)=>(a.ranked!==b.ranked)?(a.ranked?-1:1):(a.ranked&&a.I!==b.I)?(b.I-a.I):lcmp(a.label,b.label));
+  const order=(a,b)=>(a.ranked!==b.ranked)?(a.ranked?-1:1):(a.ranked&&a.I!==b.I)?(b.I-a.I):lcmp(a.label,b.label);
+  rows.sort(order);
+  // the family's rows, best first, and which of them stands for it: its best row; among equally scored rows the base model
+  const pick=(c,r)=>!c||(r.ranked&&c.ranked&&r.I===c.I&&r.base&&!c.base);
+  const rep={},names={},byFam={};
   if(collapse){
-    // One row per family: its best row; among equally scored rows the family's base model.
-    const rep={},size={},names={};
-    rows.forEach(r=>{ if(!r.fam) return; size[r.fam]=(size[r.fam]||0)+1; (names[r.fam]=names[r.fam]||[]).push(r.label); const c=rep[r.fam];
-      if(!c||(r.ranked&&c.ranked&&r.I===c.I&&r.base&&!c.base)) rep[r.fam]=r; });
+    // One row per family.
+    rows.forEach(r=>{ if(!r.fam) return; (byFam[r.fam]=byFam[r.fam]||[]).push(r); (names[r.fam]=names[r.fam]||[]).push(r.label);
+      if(pick(rep[r.fam],r)) rep[r.fam]=r; });
     rows=rows.filter(r=>!r.fam||rep[r.fam]===r);
-    rows.forEach(r=>{ if(r.fam){ r.hidden=size[r.fam]-1; r.members=names[r.fam].filter(n=>n!==r.label); } });
+    rows.forEach(r=>{ if(r.fam){ r.hidden=byFam[r.fam].length-1; r.members=names[r.fam].filter(n=>n!==r.label); } });
   }
   // Positions are TIE GROUPS: five models with the same I are all "54–58".
   const R=rows.filter(r=>r.ranked);
   for(let i=0;i<R.length;){ let j=i; while(j+1<R.length&&R[j+1].I===R[i].I) j++;
     for(let x=i;x<=j;x++){ R[x].pos1=i+1; R[x].pos2=j+1; } i=j+1; }
-  // The search hides rows, nothing else. A collapsed family stays visible when any of its hidden
-  // members matches: the row stands for all of them.
+  // The search hides rows; it moves no other row. A collapsed family whose row (its best) the search does not match,
+  // while another of its rows does, is represented by its best row that the search matches - as in the matrices
+  // (famReps): that row stands where it would stand as the family's only row (the place of every other row stays as
+  // it is), and r.own says so when that place is not the best row's (the mark «своё место»). External audit 5.4,
+  // 2026-12-11: the table kept showing the family's best row, which the search did not match.
+  if(collapse&&match){
+    let moved=false;
+    rows.slice().forEach(b=>{
+      if(!b.fam||match(b.label)) return;
+      let a=null; byFam[b.fam].forEach(x=>{ if(x!==b&&match(x.label)&&pick(a,x)) a=x; });
+      if(!a) return;
+      a.hidden=b.hidden; a.members=names[b.fam].filter(n=>n!==a.label);
+      if(a.ranked){ let gt=0,eq=0; R.forEach(x=>{ if(x===b) return; if(x.I>a.I) gt++; else if(x.I===a.I) eq++; });
+        a.pos1=gt+1; a.pos2=gt+1+eq; }
+      a.own=a.ranked&&(a.pos1!==b.pos1||a.pos2!==b.pos2);
+      rows=rows.filter(x=>x!==b); rows.push(a); moved=true;
+    });
+    if(moved) rows.sort(order);
+  }
+  // A collapsed family stays visible when any of its hidden members matches: the row stands for all of them.
   rows.forEach(r=>{ r.shown=!match||match(r.label)||(r.members||[]).some(match); });
   return {K:K,need:need,rows:rows};
 }
@@ -2456,6 +2494,11 @@ function famReps(rows,all){
   });
   return {rep:rep,cnt:cnt};
 }
+// Is the row that stands for a family in a matrix a weaker one (marked «своё место»)? PURE (no DOM).
+//   s  the row shown, best  the family's best row; each {pos: place text as printed among all rows}
+// Only a row WITH a place can stand at a place of its own: a row without one ('—', a suite run in part, or unranked)
+// carries no such mark (external audit 5.4, 2026-12-11: the old test did not look at '—').
+function famWeaker(s,best){ return !!s&&!!best&&best!==s&&best.pos!==s.pos&&s.pos!=='—'; }
 // Places in ONE matrix when families are collapsed. PURE (no DOM).
 //   sc  {model key: pass fraction of the suite}, only models that ran the whole suite
 //   fam {model key: family id}, only models that belong to a family
@@ -2570,8 +2613,9 @@ function leadText(A,MD,lang){
 }
 // the interval on the shared 0.6 .. 1 axis of the list
 function xPct(v){ return Math.max(0,Math.min(100,Math.round((v-0.6)*250))); }
+// a score or a bound below the axis' 0.6 is drawn at its edge and marked: the whisker with '‹', the dot hollow (clip)
 function whisker(r){ const a=xPct(r.lo),b=xPct(r.hi),c=xPct(r.I);
-  return '<span class="wk'+(r.lo<0.6?' clip':'')+'" style="left:'+a+'%;width:'+(b-a)+'%"></span><span class="dt" style="left:'+c+'%"></span>'; }
+  return '<span class="wk'+(r.lo<0.6?' clip':'')+'" style="left:'+a+'%;width:'+(b-a)+'%"></span><span class="dt'+(r.I<0.6?' clip':'')+'" style="left:'+c+'%"></span>'; }
 const AXIS='<span class="ax" aria-hidden="true"><i style="left:0%">0.6</i><i style="left:50%">0.8</i><i style="left:100%">1</i></span>';
 // The list (HTML). Rows carry data-k, never data-m; the place cell is c-pos, never pos.
 function answerHTML(A,MD,lang){
@@ -2648,7 +2692,8 @@ function buildIntegral(b,re){
     const m=MD[r.k];
     const dv=m.dv?('<span class="dv" title="'+escH(uiTipEn(m.dv[1]))+'">'+escH(uiDvTag(m.dv[0]))+'</span>'):'';
     const pos=r.ranked?(r.pos1===r.pos2?String(r.pos1):(r.pos1+'–'+r.pos2)):'—';
-    const fam=r.hidden?('<span class="fb" role="button" tabindex="0" title="'+escH(fmt(T('fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden,rows:plural(uiLang,'n_famrow',r.hidden)}))+'">+'+r.hidden+'</span>'):'';
+    // a family's row that a search put in place of its best row stands at its own place and says so, as in the matrices
+    const fam=r.hidden?('<span class="fb'+(r.own?' fw':'')+'" role="button" tabindex="0" title="'+escH(fmt(T(r.own?'fam_title_w':'fam_title'),{f:FAMN[r.fam]||r.fam,n:r.hidden,rows:plural(uiLang,'n_famrow',r.hidden)})+(r.own?T('fam_weaker'):''))+'">+'+r.hidden+(r.own?T('fam_own'):'')+'</span>'):'';
     const wtf=m.w?(fmtn(m.w[0])+'/'+m.w[2]+(m.w[1]<m.w[2]?' ('+m.w[1]+')':'')):'·';
     // a row registered as unranked: the same badge as in the matrices, with its conditions in the tooltip
     const nrT=m.nr?((uiLang==='en'&&uiI18n.nr&&uiI18n.nr[r.k])||m.nr[1]):'';
@@ -2668,13 +2713,16 @@ function buildIntegral(b,re){
           '<td class="ci">'+r.lo.toFixed(3)+'–'+r.hi.toFixed(3)+'</td>'
         : '<td class="ival miss" title="'+why+'">—</td><td class="ci">—</td>')+
       '<td class="wsc">'+wtf+'</td><td class="etk">'+(m.spd||'·')+dv+'</td></tr>';
-  }).join('\n') : '<tr><td colspan="10" class="nores">'+T('nores')+'</td></tr>';
+  }).join('\n') : '<tr><td colspan="10" class="nores">'+(re&&Object.keys(MD).some(k=>MD[k].vram>b&&re.test(MD[k].label||k))
+      ? fmt(T('nores_mem'),{gb:b}) : T('nores'))+'</td></tr>';
   // ranked + without a place + folded into families = every model that fits (the number on the button above)
   const nr=res.rows.filter(r=>r.ranked).length, nu=res.rows.length-nr, nf=res.rows.reduce((a,r)=>a+(r.hidden||0),0);
   document.getElementById('icount').textContent=fmt(T('i_ranked'),{n:nr})+(nu?fmt(T('i_unranked'),{n:nu}):'')+(nf?fmt(T('i_fam'),{n:nf}):'')+(re?fmt(T('i_shown'),{n:shown.length}):'');
   return re?shown.filter(r=>re.test(r.label)).map(r=>r.k):[];
 }
-[WC,WT,WR].forEach(w=>w.addEventListener('input',()=>{ buildIntegral(+sl.value,buildMatcher()); }));
+// the weights move the overall table, and through it the search counter: the whole render() (external audit 5.4,
+// 2026-12-11: the handler rebuilt the table only, and the counter above it could stay as it was)
+[WC,WT,WR].forEach(w=>w.addEventListener('input',render));
 qEl.addEventListener('input',render);
 rexEl.addEventListener('change',render);
 famEl.addEventListener('change',render);

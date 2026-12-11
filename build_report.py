@@ -158,7 +158,30 @@ def _score(m): return sum(cells[(m, t)]["f"] for t in order if (m, t) in cells)
 # same function as the positions of the page (MT.rank_groups), so this report cannot grow a
 # tie-break of its own again.
 OUT_OF = [r["m"] for r in MT.rank_groups([{"m": m} for m in models if _unranked(m)], lambda r: 0, lambda r: r["m"])]
-models = [r["m"] for r in MT.rank_groups([{"m": m} for m in models if not _unranked(m)], lambda r: _score(r["m"]), lambda r: r["m"])] + OUT_OF
+# A model that has not run every base task is not ranked (the protocol: a suite not run in full gets no place). It
+# used to be ranked with the complete ones, its missing tasks counted as lost (external audit 5.4, 2026-12-11); now it
+# is listed after them, alphabetically, marked † with what it ran.
+def _ran(m): return sum(1 for t in order if (m, t) in cells)
+INCOMPLETE = [r["m"] for r in MT.rank_groups([{"m": m} for m in models if not _unranked(m) and _ran(m) < len(order)],
+                                             lambda r: 0, lambda r: r["m"])]
+models = [r["m"] for r in MT.rank_groups([{"m": m} for m in models if not _unranked(m) and m not in INCOMPLETE],
+                                         lambda r: _score(r["m"]), lambda r: r["m"])] + INCOMPLETE + OUT_OF
+
+# The group row of the matrix is made from `order`, the base tasks of the cells file: a run of tasks of one group
+# under one heading. It used to be the 32 ids of GROUPS, laid over a header made from `order` - with one base task
+# annulled the headings slid one column off and ReportLab added a phantom column (external audit 5.4, 2026-12-11).
+_GROUP_OF = {t: (g, sh) for g, sh, ids in GROUPS for t in ids}
+_unknown = [t for t in order if t not in _GROUP_OF or t not in DESC]
+if _unknown:
+    sys.exit("BUILD FAILED: base task(s) %s of the cells file are in no group of this report (GROUPS, DESC in build_report.py)"
+             % ", ".join(_unknown))
+RUNS = []                       # [(group name, short name, [task ids in `order`])], in the order of `order`
+for t in order:
+    g, sh = _GROUP_OF[t]
+    if RUNS and RUNS[-1][0] == g:
+        RUNS[-1][2].append(t)
+    else:
+        RUNS.append((g, sh, [t]))
 
 GREEN = colors.HexColor("#2e7d32"); RED = colors.HexColor("#c62828"); HEAD = colors.HexColor("#263238"); GRP = colors.HexColor("#455a64")
 ss = getSampleStyleSheet()
@@ -198,6 +221,8 @@ S.append(Paragraph("<b>Матрица пересчитана по протоко
                    "(исчерпан бюджет токенов или окно контекста); <b>!</b> — прервана движком (нет ни счётчика токенов, ни причины остановки). "
                    "Знак <b>+</b> после числа: генерация заняла больше токенов, чем бюджет таблицы на задачу (" + "{:,}".format(MT.TABLE_BUDGET["coding"]).replace(",", " ") + "), то есть эта ячейка получена с бюджетом больше табличного. "
                    "Строка с пометкой <b>‡</b> показана вне зачёта: её условия прогона отличались от условий таблицы, она стоит после остальных и ни в одну группу равных не входит. "
+                   "Строка с пометкой <b>†</b> оценена не на всех базовых задачах: места у неё нет, она стоит после моделей, прошедших все задачи. "
+                   "Прочерк вместо числа в ячейке: скорость не записана или равна " + "{:,}".format(MT.SPEED_CAP).replace(",", " ") + " ток/с и выше (сбой замера); вердикт ячейки от этого не меняется. "
                    "Балл — " + str(len(order)) + " базовых задач (задачи финала AtCoder сюда не входят). При равном балле модели делят одну ступень: порядок строк внутри неё алфавитный, "
                    "скорость на него не влияет (она измерялась в разных условиях и между строками сравнима лишь приблизительно). "
                    "Вводный текст и «Ключевые выводы» написаны 19.06.2026 для исходных 12 конфигураций и с тех пор не пересматривались — "
@@ -207,7 +232,7 @@ S.append(Paragraph("<b>Матрица пересчитана по протоко
 
 S.append(Paragraph("Матрица результатов — в ячейке число токенов/сек, зелёный = пройден / красный = провален", H2))
 grp_row = ["", "вес", "vram"]
-for _g, sh, ids in GROUPS: grp_row += [sh] + [""] * (len(ids) - 1)
+for _g, sh, ids in RUNS: grp_row += [sh] + [""] * (len(ids) - 1)
 grp_row += [""]
 hdr_row = ["Модель", "ГБ", "ГБ"] + [code(t) for t in order] + ["Балл"]
 data = [grp_row, hdr_row]; st = []
@@ -216,7 +241,7 @@ for ri, m in enumerate(models, start=2):
     # dash: "0 GB" for some 200 models read as a measurement, and it is the same defect the combined
     # page had with unregistered models (VRAM silently 0).
     wt, vr = VRAM.get(m, (None, None))
-    row = [m + (" ‡" if m in OUT_OF else ""), f"{wt:.0f}" if wt else "-", f"{vr:.0f}" if vr else "-"]; npass = 0
+    row = [m + (" ‡" if m in OUT_OF else " †" if m in INCOMPLETE else ""), f"{wt:.0f}" if wt else "-", f"{vr:.0f}" if vr else "-"]; npass = 0
     for ci, t in enumerate(order, start=3):
         if (m, t) in cells:
             c = cells[(m, t)]; p = c["f"] >= 1; ts = c["tok"] or 0
@@ -226,7 +251,8 @@ for ri, m in enumerate(models, start=2):
             sk = (c.get("sk") or "").split("+")[0]
             mark = "" if p else ("^" if c["rt"] else {"cap": "*", "length": "~", "aborted": "!"}.get(sk, ""))
             # + the scored generation used more tokens than the table's budget (c["ob"], MT.over_budget)
-            row.append((str(int(round(ts))) if ts else "-") + mark + ("+" if c.get("ob") else ""))
+            # a speed at or above MT.SPEED_CAP is the sentinel of a failed measurement, not a speed: a dash, as no speed
+            row.append((str(int(round(ts))) if ts and ts < MT.SPEED_CAP else "-") + mark + ("+" if c.get("ob") else ""))
             st += [("BACKGROUND",(ci,ri),(ci,ri), GREEN if p else RED), ("TEXTCOLOR",(ci,ri),(ci,ri),colors.white)]
             npass += c["f"]
         else: row.append(""); st.append(("BACKGROUND",(ci,ri),(ci,ri),colors.HexColor("#eceff1")))
@@ -243,9 +269,12 @@ mst = TableStyle([
     ("LEFTPADDING",(0,0),(-1,-1),1.2),("RIGHTPADDING",(0,0),(-1,-1),1.2),("TOPPADDING",(0,0),(-1,-1),1.4),("BOTTOMPADDING",(0,0),(-1,-1),1.4),
 ])
 ci = 3
-for _g, sh, ids in GROUPS: mst.add("SPAN",(ci,0),(ci+len(ids)-1,0)); ci += len(ids)
+for _g, sh, ids in RUNS: mst.add("SPAN",(ci,0),(ci+len(ids)-1,0)); ci += len(ids)
 for c in st: mst.add(*c)
 mt.setStyle(mst); S.append(mt); S.append(Spacer(1,6))
+for m in INCOMPLETE:
+    S.append(Paragraph("† <b>%s</b> — без места: оценено %d из %d базовых задач; стоит после моделей, прошедших все задачи."
+                       % (escape(m), _ran(m), len(order)), SUB))
 for m in OUT_OF:
     S.append(Paragraph("‡ <b>%s</b> — вне зачёта: %s." % (escape(m), escape(_cond[MT.canon_key(m, _canon)]["note"].rstrip("."))), SUB))
 S.append(Paragraph("Примечание: занятая VRAM для qwen3.6:27b-q4_K_M, granite4.1:30b и lfm2.5 — оценка (Ollama не вернул size_vram); размер весов точный. "
@@ -264,7 +293,7 @@ for f in [
 S.append(PageBreak())
 S.append(Paragraph("Описание тестов", H2))
 S.append(Paragraph("Краткая суть каждого теста (таблица результатов — выше).", SUB))
-for gname, _short, ids in GROUPS:
+for gname, _short, ids in RUNS:
     S.append(Paragraph(gname, H3))
     for tid in ids:
         nm, det = DESC[tid]

@@ -3949,6 +3949,31 @@ def test_page(root, data, code, out, meta):
           "the PDF report is built too, into --out-dir (tie groups, WTF block and markers go through reportlab)")
     if p.returncode != 0:
         print(p.stdout[-1500:], p.stderr[-3000:])
+    # a PDF held open by a viewer (external audit 5.1, 2026-12-11): the build used to print a WARN, keep the PDF of the
+    # earlier build and exit 0 - and publish.ps1 copied that old PDF next to the new page. Now it stops, the old PDF is
+    # left as it was, and no part file is left behind.
+    if os.name == "nt" and os.path.exists(pdf):
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                    wintypes.DWORD, wintypes.HANDLE]
+        pdf_before = open(pdf, "rb").read()
+        # GENERIC_READ, FILE_SHARE_READ only (as a viewer that holds the file), OPEN_EXISTING
+        h = k32.CreateFileW(pdf, 0x80000000, 0x1, None, 3, 0x80, None)
+        if h in (None, wintypes.HANDLE(-1).value):
+            print("  SKIP  could not hold the PDF open (error %d) - the locked-PDF build was not tried" % ctypes.get_last_error())
+        else:
+            try:
+                p = run([bc, "--data-dir", data, "--code-dir", code, "--out-dir", out_pdf, "--cells", os.path.join(out, MT.CELLS_NAME)])
+            finally:
+                k32.CloseHandle(h)
+            check(p.returncode == 1 and "BUILD FAILED" in p.stderr and "LOCKED" in p.stderr and "NOT written" in p.stderr
+                  and open(pdf, "rb").read() == pdf_before and not os.path.exists(pdf + ".part") and "WARN" not in p.stdout,
+                  "a PDF held open by a viewer stops the build (exit 1, BUILD FAILED ... LOCKED ... NOT written), the PDF of the "
+                  "earlier build is left byte for byte, and no part file stays behind (old: WARN, exit 0, the old PDF kept "
+                  "next to the new page)")
     txt = pdf_text(pdf) if os.path.exists(pdf) else None
     if txt is None:
         print("  SKIP  PyMuPDF (fitz) is not installed - the TEXT of the PDFs was not checked")
@@ -3965,6 +3990,22 @@ def test_page(root, data, code, out, meta):
               and ("размещение записано у %d из %d строк" % (n_tag, n_rows)) in flat_pdf,
               "PDF: the legend says who writes the GPU placement and how many rows carry it, not 'since protocol v2' "
               "(old: 'если раннер это записал (с протокола v2)')")
+        # a speed at or above MT.SPEED_CAP is a sentinel (external audit 5.4.j, 2026-12-11: the published PDF printed
+        # 1000000 in two cells): the cell prints a dash, keeps its colour and mark, and the legend says what the dash is
+        blob_s = json.load(open(os.path.join(out, MT.CELLS_NAME), encoding="utf-8"))
+        blob_s["models"]["alpha"]["cells"][BASE_IDS[0]]["tok"] = float(MT.SPEED_CAP * 10)
+        cs = os.path.join(out, "cells_sentinel.json")
+        json.dump(blob_s, open(cs, "w", encoding="utf-8"))
+        out_s = os.path.join(out, "with_pdf_sentinel")
+        p = run([bc, "--data-dir", data, "--code-dir", code, "--out-dir", out_s, "--cells", cs])
+        txs = pdf_text(os.path.join(out_s, "benchmark_combined_report.pdf")) if p.returncode == 0 else ""
+        if p.returncode != 0:
+            print(p.stdout[-800:], p.stderr[-1500:])
+        flat_s = re.sub(r"\s+", " ", txs or "")
+        check(p.returncode == 0 and txs and not re.search(r"(?<!\d)%d(?!\d)" % int(MT.SPEED_CAP * 10), txs)
+              and "вместо числа в ячейке" in flat_s and "сбой замера" in flat_s,
+              "PDF: a cell whose speed is %s tok/s (at or above the sentinel %s) prints a dash, and the legend says what the dash "
+              "means (old: the number itself)" % (int(MT.SPEED_CAP * 10), MT.SPEED_CAP))
     # cells written under another protocol version must not be mixed into a v2 page
     blob = json.load(open(os.path.join(out, MT.CELLS_NAME), encoding="utf-8"))
     blob["protocol"] = "v1"
@@ -4069,6 +4110,75 @@ def test_page(root, data, code, out, meta):
         first = {m: min((i for i, c in enumerate(cells) if c == m), default=-1) for m in ("beta", "Eta", "zeta")}
         check(0 <= first["beta"] < first["Eta"] < first["zeta"],
               "legacy PDF: tied models are listed alphabetically - the 900 tok/s model is not moved ahead of its tie (positions in the text: %s)" % first)
+        # external audit 5.4, 2026-12-11: a model that did not run every base task is not ranked with the complete ones
+        blob_i = json.load(open(os.path.join(out, MT.CELLS_NAME), encoding="utf-8"))
+        base_i = [t for t in blob_i["base"]]
+        nr_i = {cells[i - 1] for i, c in enumerate(cells) if c == "‡" and i}      # unranked rows stand after both
+        complete = [m for m, rec in blob_i["models"].items() if all(t in rec["cells"] for t in base_i) and m not in nr_i]
+        at = lambda m: min((i for i, c in enumerate(cells) if c == m), default=-1)
+        check("partial" not in complete and at("partial") > max(at(m) for m in complete) >= 0
+              and "†" in txt and "оценено 20 из %d базовых задач" % len(base_i) in re.sub(r"\s+", " ", txt),
+              "legacy PDF: the model that ran 20 of %d base tasks is listed after every complete model, marked †, with what it ran "
+              "(old: ranked among them, its missing tasks counted as lost)" % len(base_i))
+    # the group row is made from the base tasks of the cells file (external audit 5.4, 2026-12-11): with t05 out of the
+    # base, the headings Р5 and Р7 stay over their own columns; a base task of no group stops the build
+    blob_i = json.load(open(os.path.join(out, MT.CELLS_NAME), encoding="utf-8"))
+    blob_i["base"] = [t for t in blob_i["base"] if t != "t05_parse_logs"]
+    for rec in blob_i["models"].values():                  # and one sentinel speed (external audit 5.4.j)
+        if BASE_IDS[0] in rec["cells"]:
+            rec["cells"][BASE_IDS[0]]["tok"] = float(MT.SPEED_CAP * 10)
+            break
+    c31 = os.path.join(out, "cells_31.json")
+    json.dump(blob_i, open(c31, "w", encoding="utf-8"))
+    out31 = os.path.join(out, "legacy31")
+    os.makedirs(out31, exist_ok=True)
+    p = run([os.path.join(BENCH, "build_report.py"), "--data-dir", data, "--code-dir", code, "--out-dir", out31, "--cells", c31])
+    pdf31 = os.path.join(out31, "benchmark_report.pdf")
+    check(p.returncode == 0 and os.path.exists(pdf31), "legacy report builds from a cells file whose base holds 31 tasks")
+    try:
+        import fitz
+    except ImportError:
+        fitz = None
+    if fitz is None or not os.path.exists(pdf31):
+        print("  SKIP  PyMuPDF (fitz) is not installed - the group row of the legacy PDF was not checked")
+    else:
+        with fitz.open(pdf31) as d:
+            words = d[0].get_text("words")
+            txt31 = "\n".join(pg.get_text() for pg in d)
+        def xc(ws):
+            return (min(w[0] for w in ws) + max(w[2] for w in ws)) / 2 if ws else None
+        def head(code_):
+            return [w for w in words if w[4] == code_]
+        def label(first):
+            # the heading's words: from its first word on, while the next word on the line follows without a gap
+            w0 = [w for w in words if w[4] == first]
+            if not w0:
+                return []
+            line = sorted((w for w in words if abs(w[1] - w0[0][1]) < 1 and w[0] >= w0[0][0] - 1), key=lambda w: w[0])
+            got = [line[0]]
+            for w in line[1:]:
+                if w[0] - got[-1][2] > 4:
+                    break
+                got.append(w)
+            return got
+        le, ll, h26, h30 = head("LE"), head("LL"), head("26"), head("30")
+        r7, r5 = label("Р7"), label("Р5")
+        ok7 = le and ll and r7 and abs(xc(r7) - xc(le[:1] + ll[:1])) < 6
+        ok5 = h26 and h30 and r5 and abs(xc(r5) - xc(h26[:1] + h30[:1])) < 6
+        check(bool(ok7 and ok5) and "05" not in [w[4] for w in words if le and abs(w[1] - le[0][1]) < 1],
+              "legacy PDF with t05 out of the base: the heading Р7 stands centred over LE and LL, Р5 over 26-30, and no column 05 "
+              "(old: GROUPS laid 32 ids over 31 columns - the headings slid one column right and a phantom column was added)")
+        check(not re.search(r"(?<!\d)%d(?!\d)" % int(MT.SPEED_CAP * 10), txt31) and "сбой замера" in re.sub(r"\s+", " ", txt31),
+              "legacy PDF: a speed at or above the sentinel %s tok/s is printed as a dash, and the legend says so (old: 1000000 in "
+              "the cell)" % MT.SPEED_CAP)
+    blob_x = json.load(open(os.path.join(out, MT.CELLS_NAME), encoding="utf-8"))
+    blob_x["base"] = blob_x["base"] + ["t99_unknown_task"]
+    cx = os.path.join(out, "cells_unknown.json")
+    json.dump(blob_x, open(cx, "w", encoding="utf-8"))
+    p = run([os.path.join(BENCH, "build_report.py"), "--data-dir", data, "--code-dir", code, "--out-dir", out31, "--cells", cx])
+    check(p.returncode != 0 and "BUILD FAILED" in (p.stderr + p.stdout) and "t99_unknown_task" in (p.stderr + p.stdout),
+          "legacy report: a base task that is in no group of the report stops the build and names the task (old: built, the "
+          "group row laid over the wrong columns)")
     src = open(os.path.join(BENCH, "build_report.py"), encoding="utf-8").read()
     check("grade_one" not in src and "import grader" not in src, "build_report.py no longer grades rows itself")
     check("MT.rank_groups(" in src and not re.search(r"\.sort\(|sorted\(", re.sub(r"#.*", "", src)),
@@ -4312,6 +4422,8 @@ console.log(JSON.stringify({rows:out,wil:q.wil.map(x=>wilson(x[0],x[1])),fam:q.f
     got = json.loads(p.stdout)
     ok = True
     for ci, c in enumerate(cases):
+        if c.get("q") and c["collapse"]:
+            continue        # a search with families collapsed can put a matching member in its family's place: checked below
         ref = ref_integral(MD, c["keys"], c["w"], c["collapse"])
         js = got["rows"][ci]
         same = [r["k"] for r in ref] == [r["k"] for r in js]
@@ -4324,7 +4436,8 @@ console.log(JSON.stringify({rows:out,wil:q.wil.map(x=>wilson(x[0],x[1])),fam:q.f
         ok = ok and same
         if not same:
             print("   case %d differs:\n     py %s\n     js %s" % (ci, [(r["k"], r.get("pos")) for r in ref], [(j["k"], j["pos1"], j["pos2"]) for j in js]))
-    check(ok, "order, tie groups, I and the bounds of its interval equal the Python reference in all %d scenarios" % len(cases))
+    check(ok, "order, tie groups, I and the bounds of its interval equal the Python reference in all %d scenarios without "
+              "a search over collapsed families" % sum(1 for c in cases if not (c.get("q") and c["collapse"])))
     check(all(abs(a - b) < 1e-12 for x, y in zip(got["wil"], (MT.wilson(*w) for w in wil)) for a, b in zip(x, y)),
           "JS wilson() == Python wilson()")
     # ---- D3 on the page: the interval next to I is an interval for I
@@ -4469,8 +4582,17 @@ console.log(JSON.stringify({models:keys.length,rows:rows,bad:bad,shown:shown,max
     check([k for k, r in Q.items() if r.get("shown")] == ["c"] and all((Q[k]["pos1"], Q[k]["pos2"]) == (R[k]["pos1"], R[k]["pos2"]) for k in R),
           "a name search only hides rows: the found model keeps the place it holds in the table (%d-%d, not 1)" % (R["c"]["pos1"], R["c"]["pos2"]))
     check(all(r.get("shown") is True for r in R.values()), "without a search every row is shown")
-    check([k for k, r in QF.items() if r.get("shown")] == ["f2"] and QF["f2"]["pos1"] == F["f2"]["pos1"],
-          "with families collapsed, a search that matches a hidden member shows the family's row")
+    # external audit 5.4, 2026-12-11: the overall table showed the family's best row (FamBest), which the search does not
+    # match; now the family is shown by its best row the search matches (FamLow), at the place it would hold as the
+    # family's only row, marked as such - and no other row moves
+    gt = sum(1 for k, r in F.items() if k != "f2" and r["ranked"] and r["I"] > R["f3"]["I"])
+    eq = sum(1 for k, r in F.items() if k != "f2" and r["ranked"] and r["I"] == R["f3"]["I"])
+    check([k for k, r in QF.items() if r.get("shown")] == ["f3"] and "f2" not in QF and (QF["f3"]["pos1"], QF["f3"]["pos2"]) == (gt + 1, gt + 1 + eq)
+          and QF["f3"].get("own") is True and QF["f3"]["hidden"] == 2 and sorted(QF["f3"]["members"]) == ["FamBase", "FamBest"]
+          and all((QF[k]["pos1"], QF[k]["pos2"]) == (F[k]["pos1"], F[k]["pos2"]) for k in F if k != "f2"),
+          "with families collapsed, a search that matches only a weaker member (FamLow) shows THAT member in the overall table, "
+          "at its own place %d-%d (as the family's only row), marked own place, '+2'; every other row keeps its place (old: the "
+          "family's best row FamBest, which the search does not match)" % (gt + 1, gt + 1 + eq))
     check("Object.keys(MD).filter(k=>MD[k].vram<=b);" in script and "res.rows.filter(r=>r.shown)" in script,
           "the page ranks the rows that fit the GPU budget and passes the search to computeIntegral only as a display filter")
     Z = {r["k"]: r for r in got["rows"][4]}
@@ -4755,6 +4877,90 @@ console.log(JSON.stringify({fit:fit,all:all,allOpen:allOpen,fitOpen:fitOpen,stFi
           and h4["stAll"].startswith("Показаны все ") and h4["stFit"].startswith("Показаны помещающиеся"),
           "the status line of 'show all' says that each family counts once while families are collapsed, and not when they are open: «%s»"
           % h4["stAll"])
+    # external audit 5.4.a, 2026-12-11: the line above the overall table said "places among all models of the table, including
+    # those that do not fit" and "showing all N models" - neither is true of the overall table, which ranks only rows that fit
+    check("В трёх матрицах места — среди всех моделей таблицы" in h4["stFit"] and "общий балл ранжирует только помещающиеся" in h4["stFit"]
+          and "Это — в трёх матрицах: общий балл и сейчас ранжирует и показывает только помещающиеся" in h4["stAll"]
+          and "Места — среди всех" not in h4["stFit"],
+          "the status line says what it is about: places among all models in the THREE MATRICES, while the overall score ranks only "
+          "the models that fit - with the button pressed too (old: «Места — среди всех моделей таблицы» right above the overall "
+          "table, which never counts a model that does not fit)")
+    test_audit_page(root, script, pure, stub, node, html)
+
+
+def test_audit_page(root, script, pure, stub, node, html):
+    """External audit 5.4 (2026-12-11): the page's toolbar, the overall table under a search, the weights, the family
+    mark of a row without a place, and the score below the axis of the first screen."""
+    print("H5 external audit 5.4: words of the toolbar, the overall table under a search, the weights, marks")
+    import page_strings as PSTR
+    # 5.4.c: every word the page script is given is used by it (old: mxall_on was given and never used)
+    dyn = set(re.findall(r"'(\w+_)'\+", script))
+    unused = [k for k in PSTR.JS_KEYS if ("'%s'" % k) not in script and not any(k.startswith(d) for d in dyn)]
+    check(not unused and "mxall_on" not in PSTR.STRINGS,
+          "every key the page script is given (page_strings.JS_KEYS) is named in the script, literally or by a prefix the "
+          "script completes ('sfx_'+mode ...); the dead label mxall_on is gone - the button keeps one label and says its state "
+          "by aria-pressed (unused: %s)" % unused)
+    # 5.4.d, 5.4.g: pure functions under node
+    hf = os.path.join(root, "audit54.js")
+    open(hf, "w", encoding="utf-8").write(pure + """
+console.log(JSON.stringify({
+  weak:[famWeaker({pos:'7'},{pos:'3'}),famWeaker({pos:'—'},{pos:'3'}),famWeaker({pos:'3'},{pos:'3'}),famWeaker(null,{pos:'3'})],
+  wk:[whisker({lo:0.5,hi:0.7,I:0.55}),whisker({lo:0.55,hi:0.8,I:0.7}),whisker({lo:0.7,hi:0.9,I:0.8})]}));
+""")
+    p = subprocess.run([node, hf], capture_output=True, text=True, encoding="utf-8")
+    a5 = json.loads(p.stdout) if p.returncode == 0 else {}
+    if p.returncode != 0:
+        print(p.stderr[-1500:])
+    check(a5.get("weak") == [True, False, False, False] and "weaker=mine&&famWeaker(s,bs)" in script,
+          "a family's row in a matrix is marked «своё место» only when it HAS a place that differs from the best row's: a row "
+          "without a place ('—') is never marked (old: '—' differs from any place, and was marked)")
+    wk = a5.get("wk") or ["", "", ""]
+    check('<span class="dt clip" style' in wk[0] and '<span class="wk clip"' in wk[0] and '<span class="dt" style' in wk[1]
+          and '<span class="wk clip"' in wk[1] and "clip" not in wk[2] and ".trk .dt.clip{" in html,
+          "the first screen's interval: a score below the axis' 0.6, drawn at its edge, is marked (a hollow dot, class clip) as "
+          "the whisker below 0.6 is (old: the dot sat at 0.600 unmarked); a score above 0.6 is not")
+    # 5.4.b, 5.4.e, 5.4.f: the whole script against the stub DOM, on the fixture page
+    tail = r"""
+const out={};
+els.fam.checked=true;els.gb.value='12';els.q.value='fam';render();
+els['tab-results']._h.click({target:{closest:s=>s==='#mxall'?{}:null}});
+out.memOnly=els.ibody.innerHTML; out.memCount=els.scount.textContent;
+els['tab-results']._h.click({target:{closest:s=>s==='#mxall'?{}:null}});
+els.q.value='no-such-model';render(); out.none=els.ibody.innerHTML;
+els.gb.value='48';els.q.value='';render(); out.plain=els.ibody.innerHTML;
+els.q.value='fam-deriv';render(); out.deriv=els.ibody.innerHTML; out.derivCount=els.scount.textContent;
+els.q.value='fam';render();
+els.scount.textContent='STALE'; els.wc.value='90'; els.wc._h.input(); out.afterW=els.scount.textContent; out.integW=els.ibody.innerHTML;
+render(); out.afterR=els.scount.textContent;
+console.log(JSON.stringify(out));
+"""
+    sf, inp = os.path.join(root, "page_stub5.js"), os.path.join(root, "page_stub5.json")
+    open(sf, "w", encoding="utf-8").write(stub + script + tail)
+    mdata = re.search(r'<script id="mdata" type="application/json">(.*?)</script>', html, re.S).group(1)
+    fdata = re.search(r'<script id="fdata" type="application/json">(.*?)</script>', html, re.S).group(1)
+    json.dump({"mdata": mdata, "fdata": fdata, "tables": matrix_rows(html), "famDefault": True}, open(inp, "w", encoding="utf-8"))
+    p = subprocess.run([node, sf, inp], capture_output=True, text=True, encoding="utf-8")
+    if not check(p.returncode == 0, "the page script runs the audit's cases against the stub DOM"):
+        print(p.stderr[-2500:])
+        return
+    o = json.loads(p.stdout)
+    check("Поиск находит только модели, которые не помещаются в 12" in o["memOnly"] and "Ничего не найдено" not in o["memOnly"]
+          and "Ничего не найдено под текущие фильтры" in o["none"],
+          "a search that matches only models that do not fit (fam, 12 GB, 'show those that do not fit' pressed): the empty overall "
+          "table says the models do not fit and that the overall score ranks only those that fit, next to «%s» (old: «Ничего не "
+          "найдено» under a counter that found them); a search that matches nothing still says «Ничего не найдено»" % o["memCount"])
+    rowre = re.compile(r'<tr data-v="[^"]*" data-m="([^"]+)"[^>]*><td class="pos">([^<]*)</td><th scope="row" class="ml">(.*?)</th>')
+    plain = {m: (pos, th) for m, pos, th in rowre.findall(o["plain"])}
+    deriv = {m: (pos, th) for m, pos, th in rowre.findall(o["deriv"])}
+    d_own = "fam-deriv" in deriv and plain.get("fam-base", ("",))[0] != deriv["fam-deriv"][0]
+    check(list(deriv) == ["fam-deriv"] and "fam-base" in plain and "fam-deriv" not in plain and "+1" in deriv["fam-deriv"][1]
+          and (("своё место" in deriv["fam-deriv"][1]) == d_own) and o["derivCount"] == "найдено: 1",
+          "families collapsed, a search for the family's weaker row: the overall table shows that row (%s), with '+1'%s - not the "
+          "family's best row, which the search does not match; the counter says 1" % (deriv.get("fam-deriv", ("-",))[0],
+                                                                                    " and «своё место»" if d_own else ""))
+    check(o["afterW"] != "STALE" and o["afterW"] == o["afterR"] and o["afterW"].startswith("найдено: "),
+          "moving a weight re-runs the page's render(): the search counter is written again with the overall table, and reads as "
+          "after a full render (old: the handler rebuilt the overall table only; the counter kept what it said)")
 
 
 # ============================================================================== T (the summary of METHODOLOGY 4.5)
@@ -5774,6 +5980,14 @@ console.log(JSON.stringify(q.cases.map(c=>{ const A=answerModel(q.MD,c[0],c[1]);
     check(runs == [[{"i": 0, "j": 2, "p": "41–58"}, {"i": 3, "j": 3, "p": "59"}, {"i": 4, "j": 4, "p": "—"}], [{"i": 0, "j": 1, "p": "41–58"}], []],
           "a matrix draws one group per score: a family's weaker representative stays inside its group, and the group's place "
           "is that of its other rows (old: the group was split, its place printed twice): %s" % (runs,))
+    # the interval of a score below the axis (external audit 5.4.g, 2026-12-11): the builder's port draws it as the script does
+    wcases = [{"lo": 0.5, "hi": 0.7, "I": 0.55}, {"lo": 0.55, "hi": 0.8, "I": 0.7}, {"lo": 0.7, "hi": 0.9, "I": 0.8}]
+    wf = os.path.join(root, "whisker_harness.js")
+    open(wf, "w", encoding="utf-8").write(pure_js(html) + "\nconsole.log(JSON.stringify(%s.map(whisker)));\n" % json.dumps(wcases))
+    p = subprocess.run([node, wf], capture_output=True, text=True, encoding="utf-8")
+    wj = json.loads(p.stdout) if p.returncode == 0 else None
+    check(wj == [ns["_whisker"](w) for w in wcases] and 'class="dt clip"' in wj[0],
+          "the interval of a score below 0.6 (a hollow dot at the axis' edge) is the same in the builder's port and in the page script")
     k16 = cases.index((16, "I", "ru"))
     lead = re.search(r'<p id="lead">(.*?)</p>\n', html, re.S)
     alist = re.search(r'<div id="alist">(.*?)</div>\n<p class="nrline"', html, re.S)

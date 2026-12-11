@@ -50,9 +50,11 @@ put in their place - and ends with exit code 1, naming file and line, when one o
   * holds the head of a live instance set (the field set with the value live, as JSON
     writes it in any case of the letters, or at the start of a line as YAML, TOML and INI
     files write it - also over several lines, the value on a line of its own; also with
-    letters written as escapes, backslash and u, U or x; also as a YAML text inside a
-    string, after an escaped line end) or the fingerprint of one (live-<12 hex digits>, in
-    any case), in a file of any name;
+    any of its letters written as escapes, backslash and u, U or x; also as a YAML text
+    inside a string, after an escaped line end) or the fingerprint of one (live-<12 hex
+    digits>, in any case, also with letters written as such escapes), in a file of any
+    name. (Until the external audit of 2026-12-11, 5.3, an escaped letter was found only
+    in a text that held the word set or an escape of its s, and never in a fingerprint.);
   * holds a line with
       - an absolute path under a user profile, or another absolute path that is not on the
         list of harmless ones: the drive letter in either case; folder names in any
@@ -2422,10 +2424,10 @@ class Spans(object):
 
 # The escapes with which JSON, YAML and the strings of a program may write any letter: a backslash, then u
 # and four hex digits, U and eight, or x and two. The head of a live set can be written so ("set": "l" as
-# an escape, then "ive"); check_text() tries the two live-set rules once more on a copy of the text in which
-# such escapes are decoded.
+# an escape, then "ive"), and so can the fingerprint of one; check_text() tries the two live-set rules and
+# the rule live-fingerprint once more on a copy of the text in which such escapes are decoded.
 _LETTER_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2}))")
-LIVE_SET_RULES = [r for r in RULES if r[0] == "live-set"]
+LIVE_RULES = [r for r in RULES if r[0] in ("live-set", "live-fingerprint")]
 
 
 def _unescape_letter(m):
@@ -2492,8 +2494,9 @@ def check_text(path, text, ctx, used):
     lines = Lines(text)
     user_spans = Spans()
     # Several rules of one family can match one place. A place is reported once: tz-offset - the first
-    # rule that matches it decides; keyword and live-set - the first rule that reports it.
-    spans = {"tz-offset": Spans(), "keyword": Spans(), "live-set": Spans()}
+    # rule that matches it decides; keyword and live-set - the first rule that reports it. (live-fingerprint
+    # has one rule; its places are kept for the decoded copy below.)
+    spans = {"tz-offset": Spans(), "keyword": Spans(), "live-set": Spans(), "live-fingerprint": Spans()}
     for kind, what, rx, literals, anchor in RULES:
         if literals is not None and not any(lit in low for lit in literals):
             continue
@@ -2619,21 +2622,26 @@ def check_text(path, text, ctx, used):
             shown = "" if kind in SECRET_KINDS else " [%s]" % mask(t)
             n, col = lines.at(start)
             found.append((n, col, kind, what + shown))
-    # the head of a live set written with escapes: the two live-set rules once more, on the decoded copy. It
-    # has the same lines as the text; a line on which the search above has matched (a finding, or a place an
-    # exception let through) is not looked at again.
-    dec = unescaped_copy(text) if "set" in low or "\\u0073" in low or "\\x73" in low else None
+    # the head of a live set, or the fingerprint of one, written with escapes: the two live-set rules and the
+    # rule live-fingerprint once more, on the decoded copy. It has the same lines as the text; a line on which
+    # the search above has matched a rule of the same kind (a finding, or a place an exception let through) is
+    # not looked at again for that kind. The copy is made whenever the text holds an escape (unescaped_copy()
+    # returns None when it holds none). Until the external audit of 2026-12-11 (5.3) it was made only when the
+    # text held the word set or an escape of its s, and only the live-set rules were tried on it: a head with
+    # another letter escaped (e, t, a capital S, the long form backslash-U) and a fingerprint with an escaped
+    # letter were not found.
+    dec = unescaped_copy(text)
     if dec is not None:
         dlow = lower_for_search(dec)
         if "live" in dlow:
             dlines = Lines(dec)
-            done = {lines.at(a)[0] for a in spans["live-set"].starts}
-            for kind, what, rx, _literals, anchor in LIVE_SET_RULES:
+            done = {k: {lines.at(a)[0] for a in spans[k].starts} for k in ("live-set", "live-fingerprint")}
+            for kind, what, rx, _literals, anchor in LIVE_RULES:
                 for m in find_matches(rx, anchor, dec, dlow):
                     n, col = dlines.at(m.start())
-                    if n in done or allowed(kind, path, m.group(0), used, lambda m=m: dlines.line(m.start())):
+                    if n in done[kind] or allowed(kind, path, m.group(0), used, lambda m=m: dlines.line(m.start())):
                         continue
-                    done.add(n)
+                    done[kind].add(n)
                     found.append((n, col, kind, what + ", written with escapes [%s]" % mask(m.group(0))))
     # a list (YAML, block style) below a name that holds a keyword: each item as a value after that name
     if "-" in text and any(lit in low for lit in _KEYWORD_NAME_LITERALS):
@@ -5067,16 +5075,41 @@ def self_test():
             ("YAML over lines with CR LF", "x.yaml", "benchmark: v2.0\r\n" + "set:\r\n  live\r\n"),
             ("YAML over lines, quoted", "x.yaml", "'set':" + "\n    'live'\n"),
             ("a plain head on a line that has an escape elsewhere", "x.json", "{" + q + "set" + q + ": " + q + "live" + q + ", " + q + "n" + q + ": " + q + esc + "0041" + q + "}"),
-            ("YAML in a string, the hex escape of Python", "x.py", "s = " + q + "benchmark: v2.0" + bs + "n" + "set: " + bs + "x6cive" + bs + "n" + q)):
+            ("YAML in a string, the hex escape of Python", "x.py", "s = " + q + "benchmark: v2.0" + bs + "n" + "set: " + bs + "x6cive" + bs + "n" + q),
+            # the external audit of 2026-12-11, 5.3: any letter of set may be the escaped one (the decoded copy was
+            # made only when the text held the word set or an escape of its s)
+            ("the e of set as an escape", "x.json", "{" + q + "s" + esc + "0065t" + q + ": " + q + "live" + q + "}"),
+            ("the t of set as an escape", "x.json", "{" + q + "se" + esc + "0074" + q + ": " + q + "live" + q + "}"),
+            ("a capital S as an escape", "x.json", "{" + q + esc + "0053et" + q + ": " + q + "live" + q + "}"),
+            ("the s of set as the long escape", "x.json", "{" + q + bs + "U00000073et" + q + ": " + q + "live" + q + "}"),
+            ("YAML in a string, a capital S as a hex escape", "x.py", "s = " + q + "benchmark: v2.0" + bs + "n" + bs + "x53et: live" + bs + "n" + q),
+            ("YAML in a string, the e as a hex escape", "x.py", "s = " + q + "benchmark: v2.0" + bs + "n" + "s" + bs + "x65t: live" + bs + "n" + q)):
         got = check_text(path, text, ctx, {})
         tried.append(text)
         expect([k for _, _, k, _ in got] == ["live-set"], "the head of a live set must be found, once: %s" % what)
+    # ... and the fingerprint of a live set with a letter or a digit written as an escape (5.3: the rule
+    # live-fingerprint was never tried on the decoded copy). Plain, it is found once - not twice.
+    for what, text in (("the l as an escape", "{" + q + "seed" + q + ": " + q + esc + "006cive-" + fingerprint[5:] + q + "}"),
+                       ("a hex digit as an escape", "{" + q + "seed" + q + ": " + q + "live-" + esc + "00" + "%02x" % ord(fingerprint[5]) + fingerprint[6:] + q + "}"),
+                       ("the hyphen as a hex escape", "s = " + q + "live" + bs + "x2d" + fingerprint[5:] + q),
+                       ("plain, on a line that has an escape elsewhere", "{" + q + "seed" + q + ": " + q + fingerprint + q + ", " + q + "n" + q + ": " + q + esc + "0041" + q + "}")):
+        got = check_text("x.json", text, ctx, {})
+        tried.append(text)
+        expect([k for _, _, k, _ in got] == ["live-fingerprint"], "the fingerprint of a live set must be found, once: %s (%s)" % (what, [k for _, _, k, _ in got]))
+    fixture_esc = "x = " + q + esc + "006cive-" + "0123456789ab" + q
+    expect(not check_text("v2/coding/selftest.py", fixture_esc, ctx, {}), "the fixture fingerprint of a v2 selftest, written with an escape, was reported")
+    expect([k for _, _, k, _ in check_text("v2/coding/gen.py", fixture_esc, ctx, {})] == ["live-fingerprint"],
+           "the fixture fingerprint written with an escape is reported outside the selftests (allowed only in them)")
     got = check_text("x.json", "{\n  " + q + "a" + q + ": 1,\n  " + q + "set" + q + ": " + q + esc + "006cive" + q + "\n}", ctx, {})
     expect([(n, k) for n, _, k, _ in got] == [(3, "live-set")], "a head written with escapes must be reported on its own line")
     for text in ("{" + q + "set" + q + ": " + q + "public" + q + "}", "set:\n  public\n", "{" + q + "set" + q + ": " + q + esc + "0070ublic" + q + "}",
                  "{" + q + "set" + q + ": " + q + "lively" + q + "}", "set:\n  - live\n  - public\n", "The set\nlive answers are kept apart.",
                  "{" + q + "subset" + q + ":\n " + q + "live" + q + "}", "set:\nlive: true\n", "set: public\nlive\n", "x = " + q + esc + "006cive" + q,
-                 "set:\nlive\n", q + "set" + q + ", " + q + "live" + q):
+                 "set:\nlive\n", q + "set" + q + ", " + q + "live" + q,
+                 # escapes that decode to no head and no fingerprint (5.3: the copy is now made for every escape)
+                 "{" + q + "s" + esc + "0065t" + q + ": " + q + "public" + q + "}", "{" + q + esc + "0053ubset" + q + ":\n " + q + "live" + q + "}",
+                 "x = " + q + esc + "006cive-" + "0123456789a" + q, "x = " + q + "live" + bs + "x2d" + "0123456789abc" + q,
+                 "x = " + q + "a" + esc + "006cive-" + "0123456789ab" + q):
         res = kinds(text, "x.json")
         expect(not res, "a harmless line was reported as the head of a live set (%s): %r" % (", ".join(sorted(res)), text[:30]))
 
