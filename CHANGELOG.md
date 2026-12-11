@@ -2,6 +2,30 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-12 - the fixes of the external audit of 2026-12-11
+
+An external auditor read the repository at commit 931675d. Every claim was checked and
+reproduced; what was found real is fixed, and what was not is answered in the documents.
+
+- **Scoring protocol v4.2** (`METHODOLOGY.md` 3.6). The graders of the tables now do what
+  their stated rules say in the places the audit found (a denied or hedged label, the sign in
+  front of a fraction, an answer in front of a reasoning block that is never closed, a file
+  header above its fence, the eval exemption only in a closed module, and more); the
+  normaliser pairs each reasoning terminator with its block; a row in a form no runner writes
+  is refused. All stored answers were graded again: no verdict, score or place of the
+  published tables moved. What stays as it was is listed in `METHODOLOGY.md` 6.2.
+- **Benchmark v2.0.** The league rule of `v2/aggregate.py` (Holm-adjusted, leagues that
+  never reverse the order of `I`, co-leaders), the interval of `I` and the loop reading of
+  `v2/pilot_check.py` changed (`v2/README.md`, dated 2026-12-11). The checkers of the five
+  suites got one exit-code scheme, mark a partial run INCOMPLETE, refuse damaged rows and no
+  longer crash on bad input; agentic harness 1.8.1. Reading defects that the coming strict scoring rule removes by
+  construction are left for it. No stored v2.0 verdict moved.
+- **Runner set** (`_staging_runners_v2/DEPLOY.md` section 21): `repro_meta.ps1` version 10,
+  exact names, a completion test that does not count a dying runner's cells, ASCII request
+  bodies, stand handling, the lock. Not copied to the GPU machine while v2.0 runs there.
+- **Publication**: a PDF of an earlier build is never published, the gate reads every text of
+  a PDF, and `repo_guard.py` finds a live head written with escaped letters.
+
 ## 2026-12-11 - the redesigned web page
 
 - `build_combined.py` writes a new web page; the PDF report and the knowledge page are as

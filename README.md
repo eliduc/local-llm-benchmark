@@ -8,7 +8,7 @@ site: <https://locallm.fregene.ai>
 quantisation on one engine. Three scored suites - coding (32 tasks), reasoning (10) and text
 (10) - and an optional set of five contest tasks ("WTF"). Every answer of every model is
 stored, and programs grade the stored answers. `METHODOLOGY.md` is the scoring protocol
-(version v4.1 on 2026-12-09): how stored answers become scores and
+(version v4.2 since 2026-12-11): how stored answers become scores and
 positions, what was changed after the external reviews, and what the numbers cannot tell.
 
 **Benchmark v2.0** (`v2/`). The next generation of task sets: five suites - coding (30
@@ -31,6 +31,11 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
 **Status on 2026-12-10.**
 
 - The published tables on the site are protocol v4.1. No Benchmark v2.0 score is published.
+  An external audit of this repository (2026-12-11) led to protocol v4.2: graders, runners,
+  the v2.0 checkers and aggregation, and the publication chain were corrected. All stored
+  answers were graded again under v4.2 on 2026-12-12; no verdict, score or place of the
+  published tables moved (`METHODOLOGY.md` 3.6). The site shows v4.2 from its next build.
+  The corrected runners reach the GPU machine after the present run of Benchmark v2.0.
 - Benchmark v2.0 (`v2/`): a pilot ran on 2026-12-09 - three models, five suites, 347
   result rows. Its gate (`v2/pilot_check.py`) said NOT OK for every suite, in four of them
   for the ceiling. The owner decided that the ceiling verdict does not block the main run of

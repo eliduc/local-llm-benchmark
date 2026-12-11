@@ -5,10 +5,11 @@ benchmark had been checked claim by claim against the stored answers. They repla
 that had grown up unwritten (called v1 below). They were corrected on 2026-12-06 after the
 auditor's second list, and again the same day after his third report; a fourth review, on
 2026-12-08, changed three rules of the text and reasoning graders (3.4) and what is read as
-the token budget a row records (3.5). Section 3.1 holds the history of the versions,
+the token budget a row records (3.5); an external audit of the published
+repository, on 2026-12-11, corrected the graders without moving a stored verdict (3.6). Section 3.1 holds the history of the versions,
 section 7 the rule by which the version changes.
 
-The protocol version is a string in the code (`scoring.PROTOCOL_VERSION`, currently `v4.1`),
+The protocol version is a string in the code (`scoring.PROTOCOL_VERSION`, currently `v4.2`),
 with its history next to it (`scoring.PROTOCOL_HISTORY`). It has two components (section 7).
 Everything that shows or stores the version takes it from there: the file of graded coding
 cells carries it together with its date, the page states it above the tables, in its footer
@@ -1068,7 +1069,7 @@ The table below is written by a program from `scoring.PROTOCOL_HISTORY`:
 --check-history` compares it with the code and exits with code 1 on any difference, and
 `selftest_aggregate.py` runs that check. The document therefore names no version, date or
 reason that the code does not carry. The table of section 3 above is what v2.0 changed
-against v1; 3.2 to 3.5 say what the four later versions changed.
+against v1; 3.2 to 3.6 say what the five later versions changed.
 
 <!-- protocol history: begin (derived from scoring.PROTOCOL_HISTORY - regenerate with: python -B summary_table.py --update-history) -->
 | Version | In force since | What changed |
@@ -1077,7 +1078,8 @@ against v1; 3.2 to 3.5 say what the four later versions changed.
 | `v2.1` | 2026-12-06 | Second list of the auditor: interval of the weighted score itself, sampler and sample-index guards, a zero token count with text is an engine abort, one answer for SQL / stdio / long-context, family switch recounts every table - no stored verdict moved |
 | `v3.0` | 2026-12-06 | Third report of the auditor: an unfinished coding answer no longer passes on a repeated block outside a closed reasoning section, a hedged final line in reasoning fails and a self-corrected one is read as its corrected value, WTF task E annulled, the row measured under other conditions is unranked - stored verdicts moved |
 | `v4.0` | 2026-12-08 | Fourth review: in reasoning a final line that gives its value only approximately fails and a test that asks for a reduced fraction takes the fraction in lowest terms only, the first word of a text t04 bullet is judged by a hand classification of the words the stored answers open a bullet with - one stored verdict moved |
-| `v4.1` (current) | 2026-12-08 | Fourth review, the reading of a recorded token budget: a value that is not a positive whole number below 10**12 (-1, 0, a text) is not a budget - it is never compared with the token count as a cap, no default stands in for it, and the aggregation refuses the row - no stored verdict moved |
+| `v4.1` | 2026-12-08 | Fourth review, the reading of a recorded token budget: a value that is not a positive whole number below 10**12 (-1, 0, a text) is not a budget - it is never compared with the token count as a cap, no default stands in for it, and the aggregation refuses the row - no stored verdict moved |
+| `v4.2` (current) | 2026-12-11 | External audit of the published repository: the graders read what the stated rules describe where they did not (a denied or hedged label, the sign in front of a fraction, an answer in front of a reasoning block that is never closed, a file header above its fence), the normaliser pairs each reasoning terminator with its block, a row in a form no runner writes is refused - no stored verdict moved |
 <!-- protocol history: end -->
 
 The entries are one line each, and the rules themselves are in section 2. On the final lines
@@ -1267,6 +1269,24 @@ grader imports `scoring.py`, so each fingerprint changed), and no other figure i
 changed.
 
 
+### 3.6 Version v4.2: the external audit of the published repository (2026-12-11)
+
+An external audit read the repository as published at commit 931675d. Where it found that a
+grader of the tables did not do what section 2.9 or the grader's own rule says, the grader was
+corrected; section 6.2 lists what was left as it is, and why. None of the changes moves a stored
+verdict, a score or a place: the old and the new text and reasoning graders give all 4,806
+stored rows the same verdict and reason, and of the 7,610 stored coding rows the 156 whose
+executed input or launcher conditions changed were run under both coding graders without a
+changed verdict (three failing rows fail for another reason). On 2026-12-12, with all fixes
+merged, the 7,496 coding rows the tables read were graded again under v4.2 (`master_table.py`,
+coding grader fingerprint `16ab41a02576`): each of the 7,170 cells of the 220 models has the
+same verdict, pass fraction, token count and speed as in the published `master_cells.json`; 21
+failing cells give another reason (measured rates, temporary paths, one syntax error now named
+first), and none of the 37 slow or timed-out failures passes when it is run again on an idle
+machine. Section 4.5, regenerated from those cells, gives the same figures as before. They change
+the contract, guards and the reading of row shapes the corpus does not hold. By the rule of
+section 7 that is a new minor version: v4.2.
+
 ## 4. Measured effect
 
 ### 4.1 The protocol alone (pre-audit graders; not the published numbers)
@@ -1413,8 +1433,8 @@ under it; WTF is counted over the tasks that are not annulled (2.2).
 
 <!-- summary_table.py: begin (derived - regenerate with: python -B summary_table.py --update-doc) -->
 Derived by `summary_table.py` from the data the published tables are built from: the coding cells of
-`master_cells.json` written 2026-12-11 under scoring protocol `v4.1` (coding grader fingerprint `18508ce51976`), and the text
-and reasoning rows graded by the graders of fingerprint `2690c7daf587` and `cd171ed8ebc5`. Place ranges are tie groups (2.4).
+`master_cells.json` written 2026-12-12 under scoring protocol `v4.2` (coding grader fingerprint `16ab41a02576`), and the text
+and reasoning rows graded by the graders of fingerprint `6526825020fe` and `466790e940a1`. Place ranges are tie groups (2.4).
 
 | Suite | Models with a row | Ranked (ran the whole suite; unranked rows excluded) | Passed cells | Best score groups (score: ranked models) |
 |---|---|---|---|---|
@@ -1906,6 +1926,16 @@ they scored the last stored row, called the graders without the row, numbered ti
   that 2.9 lets pass. The audit asked for that line to fail; the rule stands as written, and
   no stored pass of t05 rests on such a line (measured by the audit). Off Windows a graded
   program runs without memory or process limits (`SECURITY.md`, section 3, item 3).
+- **The prompt of text task t02 reached the models with `?` in place of the euro sign.**
+  Windows PowerShell 5.1 sent the request body of the text runners as ISO-8859-1, and the euro
+  sign is the only character outside ASCII in any task file of the tables (found by the external
+  audit of 2026-12-11, 2.4.a). All 214 stored t02 rows were generated that way. The amount the
+  grader reads stands after the sign, not in it: in 209 rows it is read as the prompt gives it,
+  5 rows give no amount, and in none does the `?` stand inside the amount. No verdict is known
+  to rest on the sign (an estimate of the audit's verification, not a re-run), and the rows
+  stand as they are. The runners send every body as ASCII with JSON escapes
+  since that day (`_staging_runners_v2/DEPLOY.md`, section 21, item 5), from their next copy to
+  the GPU machine.
 - **Section 4.1 was measured with the pre-audit graders, and 4.3 with the graders of one
   moment** (stated there). Neither is the published table. The figures of the published
   tables are in section 4.5, which `summary_table.py` derives from the data of one full

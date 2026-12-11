@@ -73,6 +73,11 @@ PROTOCOL_HISTORY = (
                            "positive whole number below 10**12 (-1, 0, a text) is not a budget - it is never "
                            "compared with the token count as a cap, no default stands in for it, and the "
                            "aggregation refuses the row - no stored verdict moved"),
+    ("v4.2", "2026-12-11", "external audit of the published repository: the graders read what the stated rules "
+                           "describe where they did not (a denied or hedged label, the sign in front of a fraction, "
+                           "an answer in front of a reasoning block that is never closed, a file header above its "
+                           "fence), the normaliser pairs each reasoning terminator with its block, a row in a form "
+                           "no runner writes is refused - no stored verdict moved"),
 )
 PROTOCOL_VERSION = PROTOCOL_HISTORY[-1][0]
 
