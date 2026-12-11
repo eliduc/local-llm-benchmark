@@ -1405,7 +1405,7 @@ under it; WTF is counted over the tasks that are not annulled (2.2).
 
 <!-- summary_table.py: begin (derived - regenerate with: python -B summary_table.py --update-doc) -->
 Derived by `summary_table.py` from the data the published tables are built from: the coding cells of
-`master_cells.json` written 2026-12-09 under scoring protocol `v4.1` (coding grader fingerprint `5f052486202a`), and the text
+`master_cells.json` written 2026-12-11 under scoring protocol `v4.1` (coding grader fingerprint `18508ce51976`), and the text
 and reasoning rows graded by the graders of fingerprint `2690c7daf587` and `cd171ed8ebc5`. Place ranges are tie groups (2.4).
 
 | Suite | Models with a row | Ranked (ran the whole suite; unranked rows excluded) | Passed cells | Best score groups (score: ranked models) |
