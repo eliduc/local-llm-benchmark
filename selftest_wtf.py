@@ -88,9 +88,11 @@ change is two lines of render(), written out in a7b's message; --gen-cases P run
 against a copy that has them.
 
 In a folder that has neither tests_wtf.json nor wtf_oracles/ (a clone of the public repository: both are
-third-party material and are not published) only d1, d2 and d4 can run - they read test_descriptions.py
-alone. They run; every other check prints "SKIP ... the optional external set is not here"; the exit code
-is 0 when the three pass. With the set in place nothing is skipped and nothing else is different.
+third-party material and are not published) only d1, d2, d4, d7 and d8 can run - d1, d2 and d4 read
+test_descriptions.py alone, d7 reads grader.py and wtf_tools/cpu_child.py, d8 runs the POSIX clock of
+wtf_tools/cpu_child.py with every system call faked (since 2026-12-12). They run; every other check
+prints "SKIP ... the optional external set is not here"; the exit code is 0 when the five pass. With the
+set in place nothing is skipped and nothing else is different.
 """
 import concurrent.futures, hashlib, importlib.util, json, os, re, shutil, sys, tempfile, time
 
@@ -197,9 +199,21 @@ def d7_the_metered_child_gets_the_environment_of_the_graded_one():
     check(mine == theirs, f"the two environments differ on this host: {sorted(set(mine.items()) ^ set(theirs.items()))[:6]}")
 
 
+# A fifth one: the POSIX CPU clock of wtf_tools/cpu_child.py, with every system call faked, so that it runs
+# on any host. It lived only in `python wtf_tools/cpu_child.py`, which no gate runs (review of the fix of
+# the external audit of 2026-12-11, 6.4, on 2026-12-12).
+def d8_the_posix_cpu_clock_of_the_metered_child():
+    """_wait_posix: a child that ends before the first /proc reading reports its rusage, not an error;
+    a CPU-limit kill is SIGKILL on the pid; a pid used again gets its own figure (nothing is kept per
+    pid); the wall limit ends a child that makes no CPU progress."""
+    import wtf_tools.cpu_child as cc
+    check(hasattr(cc, "_selftest_posix_wait"), "wtf_tools/cpu_child.py has no _selftest_posix_wait (the POSIX clock of 2026-12-11)")
+    cc._selftest_posix_wait()
+
+
 # The WTF set - tests_wtf.json and the folder wtf_oracles/ - is third-party material and is not in the
-# public repository (README.md). A folder that has neither of the two is a clone: there the four checks
-# above run, every other check prints SKIP, and the exit code is 0 when the three pass. A folder that has
+# public repository (README.md). A folder that has neither of the two is a clone: there the five checks
+# above run, every other check prints SKIP, and the exit code is 0 when they pass. A folder that has
 # one of the two and not the other is broken, and a path given with --tests or --gen-cases is always read:
 # in both cases this file goes on as before and fails where the missing piece is needed.
 SET_ABSENT = (not os.path.isfile(TESTS_PATH) and not os.path.isdir(ORACLES)
@@ -214,7 +228,8 @@ def _without_the_external_set():
     with open(os.path.abspath(__file__), encoding="utf-8") as f:    # the names of all checks of this file
         names = sorted(set(re.findall(r"^def ([a-dz]\d?[a-z]?_\w+)\(", f.read(), re.M)))
     can_run = {fn.__name__: fn for fn in (d1_every_wtf_task_is_described, d2_wtf_no_claim_of_hidden_tests_of_the_final,
-                                          d4_wtf_limits_are_stated, d7_the_metered_child_gets_the_environment_of_the_graded_one)}
+                                          d4_wtf_limits_are_stated, d7_the_metered_child_gets_the_environment_of_the_graded_one,
+                                          d8_the_posix_cpu_clock_of_the_metered_child)}
     failed = []
     for name in names:
         if name not in can_run:
