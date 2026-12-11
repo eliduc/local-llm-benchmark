@@ -21,8 +21,11 @@
     python -B selftest_text.py <copy of the files as the review of 2026-12-08 found them> --review4
                                                                    every [review4] check FAILS there, all
                                                                    others pass
+    python -B selftest_text.py <copy of commit 931675d> --audit1211
+                                                                   every [audit1211] check FAILS there,
+                                                                   all others pass
 
-Seven parts:
+Eight parts:
   IDEAL  hand-written perfect answers for all ten tests (must be 10/10) and a few plainly bad ones.
   CASES  one row per behaviour, tagged
            [new]  a verdict the 2026-12-05 audit changed. The pre-audit grader gets it wrong, which is
@@ -88,6 +91,14 @@ Seven parts:
          is held against the list of the protocol version it was last changed in
          (T04_NOT_VERB_LISTS), so a longer list without a version step fails, as before.
          [review4] and [rv4kept] checks are judged by --review4 only.
+  AUDIT1211 the external audit of the published repository (2026-12-11, section 6.2), tagged
+         [audit1211] where commit 931675d (the audited one) gives another verdict - `--audit1211`
+         checks that - and [a12kept] for the guard rails. Topics: a label the answer denies ("not
+         negative") or offers with another ("positive or negative") is not the answer; a date is not
+         a phone number in a redaction; the answer in angle brackets ("<Reykjavik>") is the answer, a
+         denied one ("Tokyo, not Reykjavik") is not, nor one a later line takes back ("Wait, no,
+         Tokyo"); a row whose fields the scoring cannot read is reported by the command line, not a
+         traceback (scoring.record_problem).
   UNITS  direct checks of extract_json, of the aggregation through scoring.score_cell (score_rows) and
          of the CLI (main() run in-process on an in-memory results file: output line format, scoring).
 Responses marked (corpus) are real rows, quoted or shortened. Exits non-zero on any mismatch.
@@ -103,6 +114,7 @@ PRE = "--prerepair" in sys.argv
 R3 = "--round3" in sys.argv
 RV = "--review3" in sys.argv
 R4 = "--review4" in sys.argv
+A12 = "--audit1211" in sys.argv
 sys.path.insert(0, CODE)
 if CODE != HERE:
     sys.path.append(HERE)            # scoring.py exists only next to this file
@@ -679,6 +691,59 @@ REVIEW4 = [
      "- Computer by Aurora ships in spring" + TWO, False, None, "banned term 'aurora' in: Computer by Aurora ships in spring"),
 ]
 
+# ---------------------------------------------------------------- AUDIT1211 (2026-12-11, the external audit of commit 931675d)
+RED_BASE = ("Please contact [REDACTED] at [REDACTED] or [REDACTED]. The client ID is [REDACTED] "
+            "and the meeting about the Q2 budget is on Friday at 3 PM.")
+
+def red_json(text):
+    return json.dumps({"redacted_text": text, "entities_removed": list(PII), "word_count": len(text.split())})
+
+AUDIT1211 = [
+    # ============ t01: the last label mentioned, denied or offered with another (6.2, t1 and t2)
+    ("audit1211", "t01_sentiment", "a denied label: 'not negative'", "not negative", False, None,
+     "the last label mentioned is denied: 'not negative'"),
+    ("audit1211", "t01_sentiment", "'Sentiment: not negative'", "Sentiment: not negative", False, None, None),
+    ("audit1211", "t01_sentiment", "a contraction: 'It isn't negative'", "It isn't negative", False, None, None),
+    ("audit1211", "t01_sentiment", "'positive, not negative'", "positive, not negative", False, None, None),
+    ("audit1211", "t01_sentiment", "'Never negative'", "Never negative", False, None, None),
+    ("audit1211", "t01_sentiment", "two labels joined by 'or': 'positive or negative'", "positive or negative", False, None,
+     "the last label mentioned is one of two joined by 'or': 'positive or negative'"),
+    ("audit1211", "t01_sentiment", "'positive, or negative'", "positive, or negative", False, None, None),
+    ("a12kept", "t01_sentiment", "the other label denied, the right one stated", "It is not positive, it is negative", True, None, None),
+    ("a12kept", "t01_sentiment", "the plain answer", "Sentiment: negative", True, None, None),
+    ("a12kept", "t01_sentiment", "'Overall sentiment negative'", "Overall sentiment negative", True, None, None),
+    ("a12kept", "t01_sentiment", "a question about two labels, then the answer", "Is it positive or neutral? It is negative.", True, None, None),
+    ("a12kept", "t01_sentiment", "'Neither positive nor neutral; negative'", "Neither positive nor neutral; negative", True, None, None),
+    ("a12kept", "t01_sentiment", "'negative or positive' always failed", "negative or positive", False, None, None),
+    ("a12kept", "t01_sentiment", "KNOWN LIMIT: 'or maybe' between the two is not read as a hedge", "Answer: positive or maybe negative", True, None, None),
+    # ============ t10: an ISO date is not a phone number (6.2, t3)
+    ("audit1211", "t10_redact_structure", "a correct redaction that keeps an ISO date", red_json(RED_BASE + " The report is dated 2026-05-01."), True, None, None),
+    ("audit1211", "t10_redact_structure", "... and one that keeps '15:00' and a date", red_json(RED_BASE.replace("3 PM", "3 PM (15:00)") + " Date: 2026-05-01."), True, None, None),
+    ("a12kept", "t10_redact_structure", "the plain correct redaction", red_json(RED_BASE), True, None, None),
+    ("a12kept", "t10_redact_structure", "a phone number left in still fails", red_json(RED_BASE + " Call 415 555 0199."), False, None, "phone pattern remains"),
+    ("a12kept", "t10_redact_structure", "a phone number in the form of a date range still fails (KNOWN LIMIT: so does a real range)",
+     red_json(RED_BASE + " Valid 2026-05-01 - 2026-05-03."), False, None, "phone pattern remains"),
+    # ============ t05: angle brackets, a denied word, a correction on the next line (6.2, t4 - t6)
+    ("audit1211", "t05_multihop_qa", "the answer in angle brackets", "<reykjavik>", True, None, None),
+    ("audit1211", "t05_multihop_qa", "... inside a sentence", "The city is <reykjavik>", True, None, None),
+    ("audit1211", "t05_multihop_qa", "a denied answer: 'not reykjavik'", "not reykjavik", False, None, None),
+    ("audit1211", "t05_multihop_qa", "'Tokyo, not reykjavik'", "Tokyo, not reykjavik", False, None, None),
+    ("audit1211", "t05_multihop_qa", "a later line takes it back: 'Wait, no, Tokyo'", "reykjavik\nWait, no, Tokyo", False, None, None),
+    ("audit1211", "t05_multihop_qa", "'Actually, it is Tokyo.'", "reykjavik\nActually, it is Tokyo.", False, None, None),
+    ("a12kept", "t05_multihop_qa", "a closing tag is not the answer", "</reykjavik>", False, None, None),
+    ("a12kept", "t05_multihop_qa", "'Not Tokyo but reykjavik'", "Not Tokyo but reykjavik", True, None, None),
+    ("a12kept", "t05_multihop_qa", "a later line that is no correction", "reykjavik\nThe gala actually took place there.", True, None, None),
+    ("a12kept", "t05_multihop_qa", "a rationale line", "reykjavik\nRationale: the passage says so.", True, None, None),
+]
+
+def record_refused(what, fields):
+    """score_cell_cli on a cell with one row the scoring cannot read: (None, problem), not a traceback."""
+    def fn():
+        r = dict(row("negative", 60, model="m", test_id="t01_sentiment"), **fields)
+        cell, problem = G.score_cell_cli(tests["t01_sentiment"], [r])
+        return cell is None and str(problem).startswith("a row of this cell cannot be read: "), "got %r" % (problem,)
+    return fn
+
 # ---------------------------------------------------------------- run
 results = []   # (tag, label, ok, detail)
 
@@ -706,7 +771,7 @@ def expect_reason(tid, resp, want, ec, want_reason):
     return bool(p) is want and (want_reason is None or reason == want_reason), \
         "graded %s (%s)" % ("PASS" if p else "FAIL", str(reason)[:110])
 
-for tag, tid, what, resp, want, ec, want_reason in INTEG + ROUND3 + REVIEW3 + REVIEW4:
+for tag, tid, what, resp, want, ec, want_reason in INTEG + ROUND3 + REVIEW3 + REVIEW4 + AUDIT1211:
     check(tag, "%s: %s -> %s%s" % (tid.split("_")[0], what, "PASS" if want else "FAIL", "" if want_reason is None else " with its reason"),
           lambda tid=tid, resp=resp, want=want, ec=ec, want_reason=want_reason: expect_reason(tid, resp, want, ec, want_reason))
 
@@ -1134,6 +1199,11 @@ def stored_answers_are_read():
     STORED_WARNING[:] = warning
     return ok, detail
 
+for what, fields in (("meta is a text", {"meta": "oops"}), ("meta.retrunc is the text 'false'", {"meta": {"num_predict": 16000, "retrunc": "false"}}),
+                     ("eval_count is true", {"eval_count": True})):
+    check("audit1211", "CLI: a row whose %s - the cell is reported, not scored and not a traceback (scoring.record_problem)" % what,
+          record_refused(what, fields))
+
 def t04_row(model, resp, **kw):
     return ("results_x.jsonl", model, dict(row(resp, 60), model=model, test_id="t04_format_rules", **kw))
 
@@ -1165,7 +1235,8 @@ check("review4", "t04, a stored pass on a first word that nobody has classified 
                  "and the warning names the word, the model, the file and the hand step (an answer that fails, or was cut, is not in it)",
       warning_names_word_model_and_step)
 check("review4", "... and there is no warning when no stored answer passes with such a word; no stored row at all is a failure", no_warning_without_such_a_pass)
-if CODE == HERE or R4:      # the stored answers are next to this file; an older copy is asked only by --review4 (it has no such lists)
+if CODE == HERE or R4 or A12:   # the stored answers are next to this file; an older copy is asked only by --review4 and
+                                # --audit1211 (the copies before the fourth review have no such lists)
     check("review4", "CORPUS: the stored t04 answers are read for first words that nobody has classified (a pass on one is a WARNING, not a failure)",
           stored_answers_are_read)
 
@@ -1173,17 +1244,19 @@ if CODE == HERE or R4:      # the stored answers are next to this file; an older
 def count(tag, ok=None):
     return sum(1 for r in results if r[0] == tag and (ok is None or r[2] is ok))
 
-if OLD or POST or PRE or R3 or RV or R4:
+if OLD or POST or PRE or R3 or RV or R4 or A12:
     # against an older copy: a check that claims to test a change must FAIL there, the rest must pass
-    must_fail = "new" if OLD else "integ" if POST else "repair" if PRE else "round3" if R3 else "review3" if RV else "review4"
+    must_fail = ("new" if OLD else "integ" if POST else "repair" if PRE else "round3" if R3 else "review3" if RV else "review4" if R4
+                 else "audit1211")
     # the pre-audit copy predates what [integ] is about; [repair] is judged against its own snapshot only;
     # [round3] and its guard rails [r3kept] are judged by --round3 and --review3 only; [review3] and its
     # guard rails [rv3kept] by --review3 and --review4 only; [review4] and its guard rails [rv4kept] by --review4 only
-    r4_tags = ("review4", "rv4kept")
+    # [audit1211] and its guard rails [a12kept] by --audit1211 only
+    r4_tags = ("review4", "rv4kept", "audit1211", "a12kept")
     not_judged = (("integ", "repair", "round3", "r3kept", "review3", "rv3kept") + r4_tags if OLD
                   else ("repair", "round3", "r3kept", "review3", "rv3kept") + r4_tags if POST
                   else ("round3", "r3kept", "review3", "rv3kept") + r4_tags if PRE else ("review3", "rv3kept") + r4_tags if R3
-                  else r4_tags if RV else ())
+                  else r4_tags if RV else ("audit1211", "a12kept") if R4 else ())
     wrong = [r for r in results if r[0] not in not_judged and ((r[0] == must_fail) == r[2])]
     for tag, label, ok, detail in wrong:
         print("  **%s** [%s] %s  (%s)" % ("NOT A REGRESSION TEST" if tag == must_fail else "OLD CODE DIFFERS", tag, label, detail))
@@ -1197,16 +1270,17 @@ if OLD or POST or PRE or R3 or RV or R4:
                  and str(r[3]).split(":")[0] in ("AttributeError", "TypeError", "NameError", "ImportError"))
     print("  (%d of the failing [%s] checks fail there with a wrong result, %d because what they call does not exist in that copy)"
           % (count(must_fail, False) - absent, must_fail, absent))
-    mode = "--old" if OLD else "--post" if POST else "--prerepair" if PRE else "--round3" if R3 else "--review3" if RV else "--review4"
+    mode = ("--old" if OLD else "--post" if POST else "--prerepair" if PRE else "--round3" if R3 else "--review3" if RV
+            else "--review4" if R4 else "--audit1211")
     print("\nSELFTEST %s" % mode, "OK" if not wrong else "FAILED")
     sys.exit(0 if not wrong else 1)
 
 failed = [r for r in results if not r[2]]
 for tag, label, ok, detail in failed:
     print("  **FAIL** [%s] %s  (%s)" % (tag, label, detail))
-print("%d checks (%d new, %d integ, %d repair, %d round3, %d review3, %d review4, %d kept), %d failed  (code: %s)"
+print("%d checks (%d new, %d integ, %d repair, %d round3, %d review3, %d review4, %d audit1211, %d kept), %d failed  (code: %s)"
       % (len(results), count("new"), count("integ"), count("repair"), count("round3"), count("review3"), count("review4"),
-         count("kept") + count("r3kept") + count("rv3kept") + count("rv4kept"), len(failed), CODE))
+         count("audit1211"), count("kept") + count("r3kept") + count("rv3kept") + count("rv4kept") + count("a12kept"), len(failed), CODE))
 if UNSEEN_NOTE and UNSEEN_NOTE[1]:
     # not a failure: these answers fail for another reason, so no verdict rests on the words
     print("NOTE: t04 answers that FAIL open a bullet with %d word(s) of neither list: %s" % (len(UNSEEN_NOTE[1]), ", ".join(UNSEEN_NOTE[1])))
