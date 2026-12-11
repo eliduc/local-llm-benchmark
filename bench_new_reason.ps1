@@ -81,8 +81,10 @@ $Sampling = $Sampling.ToLowerInvariant(); if ($Sampling -eq "vendor") { $Samplin
 # chain of thought into .response and closes it with a BARE </think> - no opening tag. The graders then
 # judge "CoT + </think> + answer" as the answer: absurd word counts, "no JSON array", missing fields.
 # Measured on gnani-evon-v3.3-30B-A3B (2026-09-30): coding 12/32 -> 22/32, text 4/10 -> 8/10 once the
-# tail after the last </think> is taken. The llama.cpp runners have had this guard since 08-16; the
-# five Ollama runners did not, which is why it kept biting only on this path.
+# tail after the last </think> is taken. (Until 2026-12-11 this comment said the llama.cpp runners had
+# this guard since 08-16. They never had: their Strip-Think cuts <think>...</think> pairs only and leaves
+# a bare </think> in the stored text; response_norm.strip_think takes the tail at grade time - external
+# audit 2.1.b, review ruling.)
 # Never returns empty: if the tail is blank the raw text is kept, so a model that legitimately writes
 # </think> as its last characters cannot be turned into a blank row.
 function Final-Answer([string]$r){
@@ -222,8 +224,12 @@ function Assert-Rows([string]$resFile, [string]$model, [int]$expected, [string]$
   # the cells of THIS run's own test set that hold an answer, counted as the resume counts them
   # (Measure-BenchDoneCells): until 2026-12-11 rows with eval_count > 0 were counted, so a reply the
   # engine cut made a complete run PARTIAL and two rows of one cell hid a missing one (external
-  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does
-  $ok = Measure-BenchDoneCells -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier "reason3"
+  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does. A cell whose row is
+  # a reply a dying runner cut off (meta.reply_cut runner_gone) is a stand failure: named (RUNNER GONE)
+  # and not counted as done, as eval_count > 0 had kept it out (review of these fixes, 2026-12-11)
+  $cnt = Get-BenchCellCount -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier "reason3"
+  $gone = @($cnt.gone); $ok = $cnt.done - $gone.Count
+  if ($gone.Count) { Log (Format-BenchRunnerGone $suiteName $model $gone $expected $resFile) }
   if ($ok -eq 0) { Log ("NO USABLE ROWS !! {0} {1} - run produced nothing; NOT signalling ALL DONE" -f $suiteName, $model); return $false }
   if ($ok -lt $expected) { Log ("PARTIAL ROWS !! {0} {1} - {2}/{3} usable" -f $suiteName, $model, $ok, $expected) }
   return $true

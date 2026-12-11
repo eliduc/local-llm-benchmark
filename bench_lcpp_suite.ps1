@@ -177,8 +177,12 @@ function Assert-Rows([string]$resFile, [string]$model, [int]$expected, [string]$
   # the cells of THIS run's own test set that hold an answer, counted as the resume counts them
   # (Measure-BenchDoneCells): until 2026-12-11 rows with eval_count > 0 were counted, so a reply the
   # engine cut made a complete run PARTIAL and two rows of one cell hid a missing one (external
-  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does
-  $ok = Measure-BenchDoneCells -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier $tier
+  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does. A cell whose row is
+  # a reply a dying runner cut off (meta.reply_cut runner_gone) is a stand failure: named (RUNNER GONE)
+  # and not counted as done, as eval_count > 0 had kept it out (review of these fixes, 2026-12-11)
+  $cnt = Get-BenchCellCount -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier $tier
+  $gone = @($cnt.gone); $ok = $cnt.done - $gone.Count
+  if ($gone.Count) { Log (Format-BenchRunnerGone $suiteName $model $gone $expected $resFile) }
   if ($ok -eq 0) { Log ("NO USABLE ROWS !! {0} {1} - run produced nothing; NOT signalling ALL DONE" -f $suiteName, $model); return $false }
   if ($ok -lt $expected) { Log ("PARTIAL ROWS !! {0} {1} - {2}/{3} usable" -f $suiteName, $model, $ok, $expected) }
   return $true
@@ -202,6 +206,8 @@ function Final-Channel([string]$r){
 # Coding rows are NOT cut since 2026-12-11 (external audit 2.1.a): the cut erased the closing </think> of an
 # unfinished reply and with it the marker grader.answer_text reads, so the draft inside was graded.
 # If stripping would leave nothing (a truncated cell with no closing tag) the original text is kept.
+# Only <think>...</think> pairs are cut (Remove-BenchThinkBlocks = response_norm._drop_think_blocks): a bare
+# </think> with no opening tag, and the other dialects, stay in the stored text for the readers to cut.
 function Strip-Think([string]$r){
   if ([string]::IsNullOrEmpty($r)) { return $r }
   $s = (Remove-BenchThinkBlocks $r).Trim()
@@ -417,7 +423,9 @@ for ($s=1; $s -le $Samples; $s++) {
         $rec.ok_http=$true; $rec.response=$resp
         # coding rows are stored as they came: grader.answer_text cuts the reasoning at grade time and
         # knows markers this cut erased (external audit 2.1.a / 2.1.c, 2026-12-11); text and reasoning
-        # rows are cut exactly as response_norm cuts them, so the readers get what they would make anyway
+        # rows are cut as response_norm.final_channel and _drop_think_blocks cut them - the first two steps
+        # of what the readers do anyway; the dialects and the close-only </think> are left to the readers
+        # (strip_think at grade time), and an analysis-only reply loses its marker here as it does there
         if ((-not $Raw) -and ($Suite -ne "coding")) { try { $rec.response=(Strip-Think (Final-Channel $resp)) } catch {} }
         try { $rec.eval_count=$r.usage.completion_tokens } catch {}
         try { if ($r.timings -and $r.timings.predicted_per_second){ $rec.tok_s=[math]::Round($r.timings.predicted_per_second,1) } } catch {}

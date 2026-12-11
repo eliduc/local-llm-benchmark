@@ -104,8 +104,10 @@ foreach ($ln in (Get-Content $resF -Encoding UTF8)) {
   if ($o.tier -and ($o.tier -ne "reason3")) { continue }             # a row without a tier is a base row (as for scoring.py)
   if ($o.sampling -and ($o.sampling -ne "protocol")) { continue }   # study rows are not corpus rows
   # a llama.cpp row: this runner retries through Ollama only - retrunc_lcpp.ps1 is that row's retry runner;
-  # until 2026-12-11 the sweep tried to pull such a model from the Ollama registry (external audit 2.5.w)
-  if ($o.meta -and ([string]$o.meta.engine -eq "llama.cpp")) { continue }
+  # until 2026-12-11 the sweep tried to pull such a model from the Ollama registry (external audit 2.5.w).
+  # Told by meta.engine, or by the "(llama.cpp)" in the model label of a row that records no engine (an
+  # Ollama name cannot hold a parenthesis; every such stored row carries meta.engine as well, 2026-12-11)
+  if (($o.meta -and ([string]$o.meta.engine -eq "llama.cpp")) -or ([string]$o.model).Contains("(llama.cpp)")) { continue }
   if (-not (Test-RowUsable $o)) { continue }                         # a failed call was not cut at the cap
   $bud = Get-RowBudget $o 20000
   if ($bud -le 0) { Log ("BAD_BUDGET {0} {1}: the row records a token budget that is not a positive whole number - not judged, not retried (2.5.y)" -f $o.model, $o.test_id); continue }

@@ -40,8 +40,11 @@ try { . (Join-Path $bench "repro_meta.ps1") } catch {}
 if (-not ($script:ReproMetaVersion -ge 10)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Log "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
 # llama.cpp leaves <think> inline where Ollama splits it into its own field, so a format-strict grader
-# ends up judging the reasoning text as if it were the answer. Every other lcpp runner strips it; this
-# one did not, which quietly penalised any reasoning cell re-run here. See bench_lcpp_suite.ps1.
+# ends up judging the reasoning text as if it were the answer. bench_lcpp_suite.ps1 strips it from the
+# text and reasoning rows; this one did not, which quietly penalised any reasoning cell re-run here.
+# (Coding and WTF rows are stored as they came since 2026-12-11; their grader cuts the reasoning.)
+# Only <think>...</think> pairs are cut, as response_norm._drop_think_blocks cuts them; a bare </think>
+# and the other dialects are left to the reader (response_norm.strip_think at grade time).
 function Strip-Think([string]$r){
   if ([string]::IsNullOrEmpty($r)) { return $r }
   $s = (Remove-BenchThinkBlocks $r).Trim()
@@ -67,7 +70,9 @@ $trunc=[ordered]@{}; $bigdone=@{}
 # from -Model only in letter case or by ":latest" would be skipped here and the retry rows written under
 # the other spelling - a second "model" in the tables. Refused as the base runners refuse it.
 $spell = Get-BenchResumeRefusal $resF (Get-BenchResume -ResFile $resF -Sampled $false -Model $Model) $false $Model
-if ($spell) { Log $spell; "MODEL_SPELLING"; return }
+# the output names the refusal by its own first word (MODEL_SPELLING or MIXED_SAMPLES); until the review
+# of these fixes it said MODEL_SPELLING for both
+if ($spell) { Log $spell; ($spell -split " ", 2)[0]; return }
 foreach ($ln in (Get-Content $resF -Encoding UTF8)) {
   if (-not $ln.Trim()) { continue }
   try { $o=$ln|ConvertFrom-Json } catch { continue }

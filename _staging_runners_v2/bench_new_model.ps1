@@ -271,8 +271,12 @@ function Assert-Rows([string]$resFile, [string]$model, [int]$expected, [string]$
   # the cells of THIS run's own test set that hold an answer, counted as the resume counts them
   # (Measure-BenchDoneCells): until 2026-12-11 rows with eval_count > 0 were counted, so a reply the
   # engine cut made a complete run PARTIAL and two rows of one cell hid a missing one (external
-  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does
-  $ok = Measure-BenchDoneCells -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier $tierName
+  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does. A cell whose row is
+  # a reply a dying runner cut off (meta.reply_cut runner_gone) is a stand failure: named (RUNNER GONE)
+  # and not counted as done, as eval_count > 0 had kept it out (review of these fixes, 2026-12-11)
+  $cnt = Get-BenchCellCount -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier $tierName
+  $gone = @($cnt.gone); $ok = $cnt.done - $gone.Count
+  if ($gone.Count) { Log (Format-BenchRunnerGone $suiteName $model $gone $expected $resFile) }
   if ($ok -eq 0) { Log ("NO USABLE ROWS !! {0} {1} - run produced nothing; NOT signalling ALL DONE" -f $suiteName, $model); return $false }
   if ($ok -lt $expected) { Log ("PARTIAL ROWS !! {0} {1} - {2}/{3} usable" -f $suiteName, $model, $ok, $expected) }
   return $true

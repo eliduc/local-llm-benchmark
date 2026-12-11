@@ -37,8 +37,9 @@
 #             case 1 applies and the quiet period is not what stands between it and a second run.
 #             For anything that uses the GPUs WITHOUT registering (an older copy of a runner, some
 #             other tool) the quiet period is all there is, and it is NOT known to cover
-#             a model pull, which has no timeout; whether any log moves during a pull or a long
-#             generation has not been verified on the box.
+#             a model pull, which may take up to 12 hours ($script:BenchPullTimeoutSec in
+#             repro_meta.ps1 since 2026-12-11; an older runner's pull had no real limit); whether
+#             any log moves during a pull or a long generation has not been verified on the box.
 #             "Benchmark logs" = bench\*.log except -IgnoreLogs: the public site's server writes
 #             serve_site.log whenever a visitor's request fails, which says nothing about the GPUs
 #             and could keep a dead holder looking alive. A BUSY answer names the log that was

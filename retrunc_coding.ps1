@@ -79,7 +79,9 @@ $capped=@{}; $already=@{}
 # from -Model only in letter case or by ":latest" would be skipped here and the retry rows written under
 # the other spelling - a second "model" in the tables. Refused as the base runners refuse it.
 $spell = Get-BenchResumeRefusal $resF (Get-BenchResume -ResFile $resF -Sampled $false -Model $Model) $false $Model
-if ($spell) { Log $spell; "MODEL_SPELLING"; return }
+# the output names the refusal by its own first word (MODEL_SPELLING or MIXED_SAMPLES); until the review
+# of these fixes it said MODEL_SPELLING for both
+if ($spell) { Log $spell; ($spell -split " ", 2)[0]; return }
 foreach ($ln in (Get-Content $resF -Encoding UTF8)) {
   if (-not $ln.Trim()) { continue }
   try { $o=$ln|ConvertFrom-Json } catch { continue }

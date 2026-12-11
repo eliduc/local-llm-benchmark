@@ -116,14 +116,20 @@
 #   * 2.5.a / 2.5.b - Measure-BenchDoneCells: the completion test of the base runners counts the distinct
 #     cells of the run's own test set that the resume counts as done, as bench_wtf.ps1 has done since
 #     2026-12-05 (eval_count > 0 is no longer asked: a reply the engine cut is an answer, not a failure).
+#     A cell whose answer row a dying runner cut off (meta.reply_cut "runner_gone") is a stand failure:
+#     Get-BenchCellCount names such cells (.gone), the base runners log RUNNER GONE and do not count
+#     them as done - as eval_count > 0 did not (review of the audit fixes, 2026-12-11).
 #   * 2.1.a-d - Remove-BenchThinkBlocks (one pass over the tags, not the lazy regex that rescans the text
-#     from every unclosed tag), Get-BenchFinalChannel (the END set and the named "final" channel of
-#     response_norm.final_channel; with no final channel the text is kept as it came).
+#     from every unclosed tag) and Get-BenchFinalChannel (the END set and the named "final" channel of
+#     response_norm.final_channel, and its generic <|message|> fallback - a text with no marker at all
+#     is kept as it came). They do what response_norm.final_channel and _drop_think_blocks do, no more:
+#     strip_think's dialect folding and its close-only </think> rule stay with the readers.
 #   * 2.5.c - Get-BenchLcppText: blank content is no content; reasoning and content are stored with the
 #     reasoning between <think> tags, so that the graders can cut it.
 #   * 2.5.f - Get-BenchReplyProblem: HTTP 200 with an "error" field, without a reply object or (llama.cpp)
 #     without choices is a failed call, an ERROR row, drawn again by the next run.
-#   * 2.5.e - Start-BenchLcppServer quotes an argument with a blank (a GGUF path with a space).
+#   * 2.5.e - Start-BenchLcppServer quotes an argument with white space (a GGUF path with a blank). No
+#     argument the runners pass can hold a double quote (a Windows path cannot, the rest are fixed words).
 #   * 2.5.k - a failed /api/show, /api/version or /api/tags answer is not kept: the next row asks again.
 #   * 2.5.l - a whole-number top_k of a vendor card is handed over as an integer ("20", never "20.0").
 #   * 2.5.o - Wait-BenchGpuIdle waits for a stable residual below $script:BenchIdleDrainedMiB on every
@@ -133,9 +139,12 @@
 #   * 2.5.r - before the model was ever in place, an HTTP error (4xx / 5xx) gives up the single card only
 #     when its text - the server's error body included (Get-BenchCallError) - names memory or a runner
 #     that died while loading; other failures before the load (no answer at all) fall back as before.
+#     An HTTP 200 that is no reply (Get-BenchReplyProblem) is an answer of the server too and is read
+#     the same way (review of the audit fixes, 2026-12-11).
 #   * 2.5.t - Start-BenchOllamaServe says whether the daemon came up ($P.up); the runners stop with
 #     SERVE_FAILED instead of reporting PULL_FAILED.
-#   * 2.5.y - Get-BenchRowBudget: a recorded budget that is not a positive whole number is no budget.
+#   * 2.5.y - Get-BenchRowBudget: a recorded budget that is not a positive whole number is no budget -
+#     any of the three fields, as scoring.budget / budget_problem read them.
 #   * 2.5.aa - numbers in meta.sampler_note are written with Format-BenchNumber (0.95, never 0,95).
 #   * 2.5.ab - $script:BenchPullTimeoutSec: a model pull has a time limit (12 h), well under the lock's
 #     last-resort age of 168 h.
@@ -693,7 +702,20 @@ function Test-BenchTimeout($Err) {
 # exception's own message). A failure that is no HTTP answer at all (the daemon does not answer) falls
 # back as before: the model may have taken the daemon down with it. Otherwise the row is the cell's
 # ERROR row, drawn again by the next run.
-$script:BenchMemoryErrorPattern = '(?i)out of memory|\bOOM\b|cudaMalloc|CUDA error|requires more .*memory|insufficient .*memory|not enough memory|(failed|unable) to allocate|runner process has terminated'
+# Review of these fixes (2026-12-11): an HTTP 200 that is no reply (Get-BenchReplyProblem: "HTTP 200
+# with an error: ...", "HTTP 200 without ...") is an answer of the daemon as much as a 500 is, and is
+# read by the same rule; until then it fell back whatever it said. The wordings of a runner that died or
+# never came up while loading are in the pattern as well: "llama runner process no longer running",
+# "model runner has unexpectedly stopped", "timed out waiting for llama runner to start". KNOWN LIMIT:
+# a load failure in any other words is the cell's ERROR row on the one card, and a model that would
+# have run on both cards ends that run with NO USABLE ROWS / PARTIAL ROWS - fail-closed (no row is
+# wrong, nothing is moved on a guess); run it again with -Devices 0,1. Windows PowerShell 5.1 also
+# drops what looks like a tag (<...>) from the error body it keeps (seen in the review: a template
+# error lost "<.Foo>"), so the stored text can miss such a piece, and a memory word inside one would
+# not be seen.
+$script:BenchMemoryErrorPattern = '(?i)out of memory|\bOOM\b|cudaMalloc|CUDA error|requires more .*memory|insufficient .*memory|not enough memory|(failed|unable) to allocate|runner process has terminated|runner process no longer running|runner has unexpectedly stopped|waiting for llama runner to start'
+# An answer of the server: an HTTP status 4xx / 5xx in the text, or an HTTP 200 that is no reply.
+$script:BenchHttpAnswerPattern = '\([45]\d\d\)|^HTTP 200 '
 # The text of a failed call for the row and for the decision above: the exception's message and, when
 # the server answered with an error body (Windows PowerShell 5.1 keeps it in ErrorDetails, not in the
 # message), that body after it - white space collapsed, at most 400 characters (external audit 2.5.r).
@@ -710,7 +732,7 @@ function Get-BenchFallbackReason {
   if (-not $RunnerState) { $RunnerState = $(if ($GpuPct -ge 0) { "loaded" } else { "unknown" }) }
   if ($null -ne $CallErr) {
     if ($TimedOut -or ($RunnerState -eq "loaded")) { return "" }
-    if ((-not $WasLoaded) -and ([string]$CallErr -match '\([45]\d\d\)') -and ([string]$CallErr -notmatch $script:BenchMemoryErrorPattern)) { return "" }
+    if ((-not $WasLoaded) -and ([string]$CallErr -match $script:BenchHttpAnswerPattern) -and ([string]$CallErr -notmatch $script:BenchMemoryErrorPattern)) { return "" }
     $what = $(if ($RunnerState -eq "gone") { "the model is no longer loaded" } else { "the daemon does not answer" })
     return ("the call failed and " + $what + " (" + [string]$CallErr + ")")
   }
@@ -979,8 +1001,10 @@ function New-BenchLcppPlacement {
 function Test-BenchLcppUp { try { return ((Invoke-RestMethod "http://127.0.0.1:8080/health" -TimeoutSec 3).status -eq "ok") } catch { return $false } }
 # One argument of Start-Process -ArgumentList (external audit 2.5.e, 2026-12-11). Windows PowerShell 5.1
 # joins the list with blanks and quotes nothing, so a GGUF path with a blank in it reached llama-server
-# as two arguments. An argument that holds a blank is put between double quotes, a backslash run at its
-# end doubled (see ConvertTo-BenchNativeArg); any other argument is passed as it is.
+# as two arguments. An argument that holds white space is put between double quotes, a backslash run at
+# its end doubled (see ConvertTo-BenchNativeArg); any other argument is passed as it is. A double quote
+# INSIDE an argument is not escaped: none of the arguments the runners pass can hold one (the GGUF path
+# is a Windows path, which cannot; the others are fixed words and numbers).
 function ConvertTo-BenchProcessArg([string]$Value) {
   if ($Value -notmatch '\s') { return $Value }
   return ('"' + (ConvertTo-BenchNativeArg $Value) + '"')
@@ -1446,9 +1470,21 @@ function Test-BenchRowAnswer($Row) {
 # stores it and can only lose: a runner-side cut that differs from the reader's turns the reader's
 # input into something the reader would not have made of the raw reply. The rules of the set:
 #   * coding rows (and WTF rows, graded by the coding grader) store the reply as it came;
-#   * the text and reasoning runners that still cut use the functions below, which do exactly what
-#     response_norm does: Get-BenchFinalChannel = final_channel (the same END set, the named "final"
-#     channel, the generic <|message|> fallback), Remove-BenchThinkBlocks = _drop_think_blocks.
+#   * the text and reasoning runners that still cut use the functions below, which do what two of
+#     response_norm's functions do and nothing more: Get-BenchFinalChannel = final_channel (the same
+#     END set, the named "final" channel, the generic <|message|> fallback), Remove-BenchThinkBlocks =
+#     _drop_think_blocks (<think>...</think> blocks only). What strip_think adds - the dialects folded
+#     onto <think> (<ifm|think>, <|content_thinking|>, <|channel>thought, <seed:think>) and the close-only
+#     rule (the text after the last </think> when no <think> is left) - is NOT done here: the readers do
+#     it at grade time (response_norm.normalize / delivered_text), on the stored text.
+#   What that means for an unfinished reply, said plainly because the first account of these fixes got
+#   it wrong: final_channel's generic fallback takes the text after the last <|message|>, so a reply
+#   that ends inside its analysis channel ("<|channel|>analysis<|message|>We need ...", or
+#   "<|start|>assistant to=self<|message|>draft") loses that marker here - exactly as it loses it in the
+#   reader, whose normalize() runs final_channel first on the raw text too. Storing such a text raw would
+#   not change what the text and reasoning graders judge; changing what they judge is a change of
+#   response_norm, a file of the frozen v1 tables. Only the coding and WTF rows keep the marker, because
+#   their grader (grader.answer_text) reads it and they are now stored as they came.
 # Remove-BenchThinkBlocks: the text without its <think>...</think> blocks - what
 # [regex]::Replace($t, '<think>.*?</think>', '', 'Singleline, IgnoreCase') returns, in one pass over the
 # tags. That regex scans to the end of the text from every opening tag that is never closed: 8,000 such
@@ -1484,18 +1520,27 @@ function Get-BenchFinalChannel([string]$Text) {
 # none of them gets -Default. A recorded value that is not a positive whole number is NO budget: the
 # answer is 0 and the caller leaves the row alone (scoring.budget_problem calls such a row damaged).
 # Until 2026-12-11 the retry runners read such a value as "no budget" and used 20,000 in its place
-# (external audit 2.5.y).
+# (external audit 2.5.y). Every one of the three fields that is there is read, as scoring.budget and
+# budget_problem read them: a damaged one makes the row damaged even when an earlier field holds a
+# budget (the first version of this fix stopped at the first field that was there).
+function ConvertTo-BenchBudget($v) {
+  if (($v -is [bool]) -or (($v -is [string]) -and ($v -notmatch '^\s*\d+\s*$'))) { return 0 }   # as_budget: digits as text count, other text does not
+  $d = ConvertTo-BenchNumber $v
+  if (($null -eq $d) -or ([double]$d -le 0) -or ([double]$d -ne [math]::Floor([double]$d)) -or ([double]$d -ge 1e12)) { return 0 }
+  return [long][double]$d
+}
 function Get-BenchRowBudget($Row, [int]$Default) {
   $meta = $null; try { $meta = $Row.meta } catch {}
   if ($meta) {
+    $named = [long]0
     foreach ($k in @("num_predict", "n_predict", "max_tokens")) {
       $v = $null; try { $v = $meta.$k } catch {}
       if ($null -eq $v) { continue }
-      if (($v -is [bool]) -or (($v -is [string]) -and ($v -notmatch '^\s*\d+\s*$'))) { return 0 }   # as_budget: digits as text count, other text does not
-      $d = ConvertTo-BenchNumber $v
-      if (($null -eq $d) -or ([double]$d -le 0) -or ([double]$d -ne [math]::Floor([double]$d)) -or ([double]$d -ge 1e12)) { return 0 }
-      return [long][double]$d
+      $b = ConvertTo-BenchBudget $v
+      if ($b -le 0) { return 0 }
+      if ($named -le 0) { $named = $b }
     }
+    if ($named -gt 0) { return $named }
   }
   return $Default
 }
@@ -1519,15 +1564,44 @@ function Add-BenchThinkingTail($Meta, $Reply) {
 # (external audit 2.5.a / 2.5.b, 2026-12-11): until then four of them counted ROWS with eval_count > 0,
 # so a reply the engine cut (an answer, stored as the cell's row) made a complete run "PARTIAL", and two
 # rows of one cell could hide a missing one.
-function Measure-BenchDoneCells {
+# Get-BenchCellCount returns @{ done; gone }: done is that number; gone lists the cells among them whose
+# answer row - the first one, the row the resume and the readers take - is a reply a dying runner cut off
+# (meta.reply_cut "runner_gone", Get-OllamaAfterCall / Get-BenchLcppAfterCall), as "<test id>" or
+# "<test id> sample <s>". The review of these fixes (2026-12-11) found the first version counting such
+# cells as complete, so a run in which the runner died under every cell said ALL DONE: eval_count > 0
+# had kept them out (such a reply has no token count), and only the model's own cut replies
+# (reply_cut repeat_guard / unknown) were meant to count. The base runners subtract .gone from .done and
+# name the cells (Format-BenchRunnerGone). Measure-BenchDoneCells is .done, as in the first version.
+function Get-BenchCellCount {
   param([string]$ResFile, [string]$Model, $TestIds, [string]$Sampling = "protocol", [bool]$Sampled = $false, [int]$Samples = 0, [string]$Tier = "")
   $r = Get-BenchResume -ResFile $ResFile -Sampling $Sampling -Sampled $Sampled -Tier $Tier -Model $Model
-  $n = 0
+  $n = 0; $gone = New-Object System.Collections.ArrayList
   foreach ($id in @($TestIds)) {
-    if ($Sampled) { for ($s = 1; $s -le $Samples; $s++) { if ($r.done.ContainsKey(("{0}|{1}|{2}" -f $Model, $id, $s))) { $n++ } } }
-    elseif ($r.done.ContainsKey(("{0}|{1}" -f $Model, $id))) { $n++ }
+    if ($Sampled) {
+      for ($s = 1; $s -le $Samples; $s++) {
+        $k = ("{0}|{1}|{2}" -f $Model, $id, $s)
+        if ($r.done.ContainsKey($k)) { $n++; if ($r.gone.ContainsKey($k)) { $null = $gone.Add(("{0} sample {1}" -f $id, $s)) } }
+      }
+    } else {
+      $k = ("{0}|{1}" -f $Model, $id)
+      if ($r.done.ContainsKey($k)) { $n++; if ($r.gone.ContainsKey($k)) { $null = $gone.Add([string]$id) } }
+    }
   }
-  return $n
+  return @{ done = $n; gone = @($gone) }
+}
+function Measure-BenchDoneCells {
+  param([string]$ResFile, [string]$Model, $TestIds, [string]$Sampling = "protocol", [bool]$Sampled = $false, [int]$Samples = 0, [string]$Tier = "")
+  return (Get-BenchCellCount -ResFile $ResFile -Model $Model -TestIds $TestIds -Sampling $Sampling -Sampled $Sampled -Samples $Samples -Tier $Tier).done
+}
+# The line a base runner logs when cells of its run hold a reply a dying runner cut off (Get-BenchCellCount
+# .gone). Such a row is no answer of the model, yet the resume takes it as the cell's row (ok_http true)
+# and so do the readers (scoring.scored_rows: the first usable row), so no later run draws the cell
+# again: it has to be moved out of the results file by hand. The runner does not count these cells as
+# done, so a run made of nothing else ends in NO USABLE ROWS and says no ALL DONE.
+function Format-BenchRunnerGone([string]$Suite, [string]$Model, $Cells, [int]$Expected, [string]$ResFile) {
+  $list = @($Cells | Where-Object { $_ })
+  $shown = ((@($list | Select-Object -First 12)) -join ", ") + $(if ($list.Count -gt 12) { ", ... (" + $list.Count + " in all)" } else { "" })
+  return ("RUNNER GONE !! {0} {1} - {2} of the {3} cell(s) hold, as their row, a reply cut off by a runner that died in mid-generation (meta.reply_cut runner_gone): a stand failure, not the model's answer. They are not counted as done; but the resume and the readers take that row as the cell's row, so no later run draws them again - move these rows out of {4} and run the same command again: {5}" -f $Suite, $Model, $list.Count, $Expected, (Split-Path $ResFile -Leaf), $shown)
 }
 # The model name as the daemon-facing code compares it: lower case, a trailing ":latest" removed.
 function Get-BenchModelKey([string]$Model) {
@@ -1542,10 +1616,16 @@ function Get-BenchModelKey([string]$Model) {
 # never marks a cell done: the readers score a cell on its base attempt. The layout test of a sampled
 # run looks for the key "sample" with a number; the bare word, which a response can end in (the JSON
 # line then holds \"sample"), no longer hides a row without a sample index.
+# .gone (review of these fixes, 2026-12-11): the keys of .done whose FIRST answer row - the one the
+# resume stops at and the readers score - carries meta.reply_cut "runner_gone" (Test-BenchRunnerGoneRow):
+# a stand failure stored as the cell's row. Read by Get-BenchCellCount.
 function New-BenchExactMap { return (New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)) }
+function Test-BenchRunnerGoneRow($Row) {
+  try { return ([string]$Row.meta.reply_cut -ceq "runner_gone") } catch { return $false }
+}
 function Get-BenchResume {
   param([string]$ResFile, [string]$Sampling = "protocol", [bool]$Sampled = $false, [string]$Tier = "", [string]$Model = "", $TestIds = $null)
-  $out = @{ done = (New-BenchExactMap); failed = (New-BenchExactMap); mix = ""; alias = ""; labels = [ordered]@{}; cards = [ordered]@{} }
+  $out = @{ done = (New-BenchExactMap); failed = (New-BenchExactMap); gone = (New-BenchExactMap); mix = ""; alias = ""; labels = [ordered]@{}; cards = [ordered]@{} }
   if (-not (Test-Path -LiteralPath $ResFile -PathType Leaf)) { return $out }
   $arm = Get-BenchArm $Sampling
   $bare = Get-BenchModelKey $Model
@@ -1594,7 +1674,10 @@ function Get-BenchResume {
         $key = "$($o.model)|$($o.test_id)"
       }
       if (Test-BenchRetryRow $o) { continue }      # informational: never done, never a failed base row
-      if ($usable) { $out.done[$key] = $true }
+      if ($usable) {
+        if ((-not $out.done.ContainsKey($key)) -and (Test-BenchRunnerGoneRow $o)) { $out.gone[$key] = $true }
+        $out.done[$key] = $true
+      }
       else { $out.failed[$key] = 1 + [int]$out.failed[$key] }
     } catch {}
   }

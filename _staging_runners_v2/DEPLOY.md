@@ -483,7 +483,9 @@ alone. `results_v2_*.jsonl`, `results_speed.jsonl`, `discarded_attempts.jsonl` a
   `HARNESS_FAILED !!`, `ISOLATION FAILED !!`, `AUTO-FALLBACK ...`,
   `INCOMPLETE REPLY ...`, `WARNING: GPU n holds ...`, `WARNING: context - ...`,
   `WARNING: sampler record incomplete`, `ROW NOT WRITTEN !!`,
-  `devices: ... -> ... for num_ctx ...`.
+  `devices: ... -> ... for num_ctx ...`,
+  `RUNNER GONE !! <suite> <model> - n of the N cell(s) ...` (the base runners, since 2026-12-11:
+  cells whose row is a reply a dying runner cut off; section 21, item 3).
   The `ALL DONE ...`, `NO USABLE ROWS !!` and `PARTIAL ROWS !!` lines of a plain corpus run
   are unchanged; a study run's `ALL DONE` line ends with `[study: ...]` (above); v2.0 runs log
   to `run_v2_<suite>.log` and end with `ALL DONE v2_<suite> <model>` (the comparison arm:
@@ -2195,10 +2197,26 @@ written stay as they are.
 3. **Completion test (2.5.a, 2.5.b).** A run is complete when every cell of its own test set
    (every sample index 1..k) holds an answer, counted as the resume counts it
    (`Measure-BenchDoneCells`); `eval_count > 0` is no longer asked, and a cell is counted once.
+   A reply the model's own generation was cut in (`meta.reply_cut` `repeat_guard` or `unknown`)
+   counts. A reply a dying runner cut off (`meta.reply_cut` `runner_gone`) does NOT: it is a
+   stand failure. The base runners (`bench_new_model` / `_text` / `_reason`, `bench_lcpp_suite`,
+   and so the single-turn suites of `bench_v2`) log
+   `RUNNER GONE !! <suite> <model> - n of the N cell(s) ...` naming those cells and leave them out
+   of the count, so a run made of nothing else ends in `NO USABLE ROWS` and no `ALL DONE` - as on
+   931675d, where `eval_count > 0` kept such rows out. The resume still takes such a row as the
+   cell's row (as do the readers), so no later run draws the cell again: move those rows out of
+   the results file and run the same command again. (The first version of this fix counted them
+   as done; the review of these fixes found it.) The WTF runners and the agentic suite count
+   cells as they did on 931675d.
 4. **What is stored (2.1.a-d, 2.5.c, 2.5.f).** llama.cpp coding and WTF rows are stored as they
-   came; text and reasoning rows are cut exactly as `response_norm` cuts them
-   (`Get-BenchFinalChannel`, `Remove-BenchThinkBlocks`, which is linear in the length of the
-   reply). Blank `content` is no content; reasoning and content together are stored as
+   came. Text and reasoning rows are cut as `response_norm.final_channel` and
+   `response_norm._drop_think_blocks` cut them (`Get-BenchFinalChannel`, `Remove-BenchThinkBlocks`,
+   which is linear in the length of the reply) - nothing more: the dialects and the close-only
+   `</think>` rule of `response_norm.strip_think` are left to the readers, which apply them at
+   grade time. A reply that ends inside its analysis channel loses that marker in the stored text
+   (`final_channel`'s generic `<|message|>` fallback), exactly as it loses it in the reader, which
+   runs `final_channel` first on the raw text; only the coding and WTF rows keep it.
+   Blank `content` is no content; reasoning and content together are stored as
    `<think>reasoning</think>content`. An HTTP 200 with an `error` field or without `choices`
    is a failed call (an `ERROR:` row), drawn again by the next run.
 5. **What is sent (2.4.a, 2.4.b).** Every request body is ASCII on the wire (JSON escapes), the
@@ -2214,12 +2232,23 @@ written stay as they are.
    for that the Ollama runners read the server's error body, which Windows PowerShell 5.1 leaves
    out of the exception's message, and an Ollama `ERROR:` row now carries it after the message
    (`Get-BenchCallError`); `PULL_FAILED` resets the daemon; a daemon that does not come up is
-   `SERVE_FAILED`.
+   `SERVE_FAILED`. An HTTP 200 that is no reply is read by the same rule as a 4xx / 5xx before the
+   load. The wordings of a runner that died or never came up while loading count as such
+   ("llama runner process has terminated" / "... no longer running", "model runner has
+   unexpectedly stopped", "timed out waiting for llama runner to start"). **Known limit:** a load
+   failure in any other words is the cell's `ERROR:` row on the one card - a model that would
+   have run on both cards then ends the run with `NO USABLE ROWS` / `PARTIAL ROWS`; run it again
+   with `-Devices 0,1`. No row is wrong either way. Windows PowerShell 5.1 drops what looks like
+   a tag (`<...>`) from the error body it keeps, so such a piece is missing from the stored text.
+   The quoting of a llama-server argument is for white space only: no argument the runners pass
+   can hold a double quote (a Windows path cannot), and one would not be escaped.
 7. **Retry runners and the driver (2.5.u-z).** `ALL DONE` lines count what was retried; rows of
-   another spelling are refused; `runbench_retrunc.ps1` skips llama.cpp rows, needs `-Only` or
-   `-All`, and adopts the lock only with cells to retry; a recorded budget that is not one is
-   skipped and named (`BAD_BUDGET`); `driver_drain.ps1` refuses an unknown suite and a missing
-   or empty tests file.
+   another spelling are refused (the output names the refusal by its own word, `MODEL_SPELLING`
+   or `MIXED_SAMPLES`); `runbench_retrunc.ps1` skips llama.cpp rows (by `meta.engine`, or by the
+   `(llama.cpp)` in the model label), needs `-Only` or `-All`, and adopts the lock only with cells
+   to retry; a recorded budget that is not one is skipped and named (`BAD_BUDGET`) - any of
+   `num_predict`, `n_predict`, `max_tokens` that is there, as `scoring.budget_problem` reads
+   them; `driver_drain.ps1` refuses an unknown suite and a missing or empty tests file.
 8. **Sampler record, speed, the agentic wrapper (2.5.d, 2.5.i, 2.5.l, 2.5.m, 2.5.n, 2.5.aa).** A
    vendor card that has no value the endpoint can carry no longer asks the harness for the
    `vendor_card` label; the package's `num_ctx` is read from the parsed PARAMETER lines; a
@@ -2235,3 +2264,13 @@ written stay as they are.
     owner adopting again renews the stamp, log ages are UTC, a model pull has a 12 h limit
     (`$script:BenchPullTimeoutSec`) instead of the 24.86 days `-TimeoutSec 7200000` gave, and the
     comments that said a live owner is "never" reclaimed name the 168 h last resort.
+11. **The review of these fixes (2026-12-11).** A second reader checked the items above against
+    the code. What it found is in the items: a run whose cells all ended with the runner dead was
+    `ALL DONE` (item 3, now `RUNNER GONE` and not counted); the account of what a text or
+    reasoning row loses was too broad (item 4); the residual limit of the 2.5.r rule was not
+    written down, and an HTTP 200 that is no reply fell back whatever it said (item 6); a budget
+    was read from the first field only, a llama.cpp row was told by `meta.engine` only, and a
+    layout refusal of a retry runner was printed as `MODEL_SPELLING` (item 7). Comments in
+    `bench_new_text.ps1` / `bench_new_reason.ps1` (the llama.cpp runners never cut a bare
+    `</think>`), `retrunc_lcpp.ps1` and `bench_lock.ps1` (a pull may take 12 h) say what the code
+    does.
