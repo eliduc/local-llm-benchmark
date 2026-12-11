@@ -763,6 +763,11 @@ DEGENERATE = [
     ("64,000 spaces inside the answer line", "ANSWER: 1" + " " * 64000 + "(x)"),
     ("a code fence followed by 64,000 spaces", "```" + " " * 64000 + "x"),
     ("JSON string holding 64,000 spaces", '{"q1": "a' + " " * 64000 + '(x)"}'),
+    # the broken-final pattern of 2026-12-11 (second review: '[' and 20 pairs '//' took 28 s, every 2 more ~7 times as long)
+    ("'[' and 5,000 x '//'", "[" + "//" * 5000), ("'[ ' and 5,000 x '# '", "[ " + "# " * 5000 + "x"),
+    ("'[' and a line of 5,000 x '#'", "[\n" + "#" * 5000 + "\n"), ("'{' and 5,000 x '//'", "{" + "//" * 5000),
+    ("21,000 x '[/*' (an unclosed comment after every opener)", "[/*" * 21000),
+    ("16,000 x '[{/*'", "[{/*" * 16000), ("16,000 x '[ # [ '", "[ # [ " * 16000),
 ]
 
 
@@ -1624,7 +1629,11 @@ _DIALECT_PIECES = ["<think>", "</think>", "<ifm|think>", "</ifm|think>", "<ifm|t
                    "<|end_message|>", "<|channel>thought", "<|channel> thought ", "<channel|>", "<seed:think>",
                    "</seed:think>", "to=user<|message|>", "<|channel|> final <|message|>", "<|channel|>analysis<|message|>",
                    "<|message|>", "<|eot|>", "<|end|>", "<|return|>", "<|start|>assistant", "Final answer: 42", "ANSWER: 7",
-                   " some words ", "\n", "  ", "<THINK>", "</Think>", "x", ""]
+                   " some words ", "\n", "  ", "<THINK>", "</Think>", "x", "",
+                   # the markers of the repair of bench/response_norm.py after the external audit of 2026-12-11
+                   # (3.1.1-3.1.4): other Gemma channels, to=self, an analysis header without a message, <thinking>
+                   "<|channel>final", "<|channel> final ", "<|channel>other", "to=self<|message|>", "to=self",
+                   "<|channel|>analysis", "<thinking>", "</thinking>", "<Thinking>"]
 
 
 def check_normaliser_copy():
@@ -1642,7 +1651,10 @@ def check_normaliser_copy():
               or checker.builtin_reasoning_unclosed(t) != canon.reasoning_unclosed(t)
               or (isinstance(t, str) and checker.builtin_final_channel(t) != canon.final_channel(t))]
     check(not differ, "the copy of the normaliser in checker.py gives what bench/response_norm.py gives on %d texts "
-          "(every dialect marker and random mixtures of them); first difference: %r" % (len(texts), differ[:1]))
+          "(every dialect marker and random mixtures of them); first difference: %r%s" % (
+              len(texts), differ[:1], "" if hasattr(canon, "_fold_paired") else
+              " - bench/response_norm.py is older than its repair after the external audit of 2026-12-11 (3.1), which "
+              "the copy follows: the two files are changed together"))
     return len(texts)
 
 
@@ -2093,7 +2105,8 @@ def check_cli(suite, refs, wrongs, standalone=False):
     finally:
         checker._scoring = keep
     # stop kinds: the same answer as scoring.stop_kind for every row that records its budget
-    differ, n_rows = [], 0
+    pre = scoring_before_1211(scoring)
+    differ, n_rows, held = [], 0, 0
     for count in (None, 0, 1, 900, BUDGET - 1, BUDGET, 60000, "x"):
         for done in (None, "", "stop", "length", "load"):
             for where in ("meta", "row"):
@@ -2106,11 +2119,48 @@ def check_cli(suite, refs, wrongs, standalone=False):
                                 (row["meta"] if where == "meta" else row)["done_reason"] = done
                             n_rows += 1
                             mine, theirs = checker.stop_kind(ta, row, resp), scoring.stop_kind(row)
-                            if mine != theirs:
+                            want = stop_rule_1211(row, theirs, pre)
+                            held += want != theirs
+                            if mine != want:
                                 differ.append((row, mine, theirs))
-    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict; "
-          "first difference: %s" % (n_rows, differ[:1]))
+    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict - "
+          "None on a transport failure (ok_http false, or a text 'ERROR: ...': no answer, not an unfinished generation), "
+          "'aborted' on text with no token count and a stop reason other than 'stop' (external audit 2026-12-11, 4.3.c and "
+          "6.3); first difference: %s" % (n_rows, differ[:1]))
+    if pre:
+        print("NOTE: bench/scoring.py is older than its repair after the external audit of 2026-12-11 (6.3): %d of %d rows of "
+              "the stop-kind grid were held to the rule of that repair instead of to its answer" % (held, n_rows))
     return plain, mixed_print
+
+
+def scoring_before_1211(scoring):
+    """True when bench/scoring.py predates its repair after the external audit of 2026-12-11 (6.3): it gives a stop
+    kind to a text 'ERROR: ...' at the token cap."""
+    return scoring.stop_kind({"tier": "v2_text", "ok_http": True, "response": "ERROR: x", "eval_count": 10 ** 6,
+                              "meta": {"num_predict": 1000}}) is not None
+
+
+def stop_rule_1211(row, theirs, pre):
+    """What a checker's stop_kind must give for `row`, where scoring.stop_kind gives `theirs`. A transport failure
+    (ok_http false, or a text 'ERROR: ...') has no stop kind. From a scoring.py older than its repair after the
+    external audit of 2026-12-11 (6.3) the answer is also corrected where that repair changed it: text with no token
+    count (or 0) and a stop reason other than 'stop' or a length stop is aborted. With the repaired scoring.py its
+    answer stands - there the two files must agree on every row."""
+    resp = row.get("response")
+    if row.get("ok_http") is False or (isinstance(resp, str) and resp.startswith("ERROR:")):
+        return None
+    if pre and theirs is None and isinstance(resp, str) and resp.strip():
+        count = row.get("eval_count")
+        try:
+            zero = count is None or int(count) <= 0
+        except (TypeError, ValueError, OverflowError):
+            zero = False
+        reason = row.get("done_reason")
+        if reason is None:
+            reason = (row.get("meta") or {}).get("done_reason")
+        if zero and reason is not None and str(reason).strip().lower() not in ("", "stop"):
+            return "aborted"
+    return theirs
 
 
 _STANDALONE = r"""
@@ -2132,6 +2182,282 @@ print("STANDALONE checks=%d failures=%d printout=%s" % (
 for m in selftest.FAILS[:10]:
     print("  - " + m)
 """
+
+
+def check_audit_1211(suite, refs):
+    """The repairs after the external audit of 2026-12-11 (4.3.c, 4.3.e, 4.3.f, 4.3.i, 4.4.e, 4.4.f,
+    4.4.g, 4.4.i), each with the case that showed the defect - on the public instance set built in
+    memory. What stays as it was is checked too: the same value given twice, and '[] (no conflicts)'
+    (4.4.h, not changed: no list task of the suite has the empty list for its answer)."""
+    T = dict((t["id"], t) for t in suite["tests"])
+    row = {"tier": "v2_text", "ok_http": True, "eval_count": 500, "meta": {"num_predict": BUDGET, "done_reason": "stop"}}
+    g = lambda tid, text: checker.grade_one(T[tid], text, row)
+    ta = suite["tests"][0]
+    good_a = refs[ta["id"]]
+    # 4.3.c / 4.3.f: a transport failure has no stop kind; the order of the questions
+    capped = dict(_row("m", ta, ""), eval_count=BUDGET)
+    kinds = [checker.stop_kind(ta, dict(capped, ok_http=False), ""),
+             checker.stop_kind(ta, dict(_row("m", ta, good_a), ok_http=False, meta={"num_predict": BUDGET, "done_reason": "length"}), good_a)]
+    check(kinds == [None, None], "audit 4.3.c: stop_kind of a row with ok_http false is None at the cap and with done_reason "
+          "length (aggregate.py counted it as 'no answer' AND as an unfinished generation)", kinds)
+    got = [checker.grade_one(ta, "", capped)[1], checker.grade_one(ta, "", dict(_row("m", ta, ""), eval_count="abc"))[1],
+           checker.grade_one(ta, "", _row("m", ta, ""))[1], checker.grade_one(ta, good_a, dict(capped, ok_http=False))[1]]
+    check(got[0].startswith("unfinished (cap)") and got[1].startswith("damaged row: eval_count 'abc'")
+          and got[2] == checker.NO_ANSWER + " (empty response)" and got[3].startswith(checker.NO_ANSWER),
+          "audit 4.3.f: an empty reply at the cap is named as unfinished, on a damaged row as damaged, else as empty; a "
+          "transport failure first of all (until 2026-12-11 the empty reply was named first)", got)
+    # 4.3.e: an annulled test counts nowhere on the command line
+    tb = suite["tests"][1]
+    tc = dict(suite["tests"][2], annulled={"date": "2026-12-11", "reason": "self-test"})
+    rows = [_row("full", ta, good_a, k) for k in (1, 2, 3)] + [_row("full", tb, refs[tb["id"]], k) for k in (1, 2, 3)]
+    code, out, err = _run_cli([ta, tb, tc], rows + [dict(_row("full", tc, refs[tc["id"]], 1), eval_count="abc")])
+    line = _model_lines(out).get("full", ("", []))[0]
+    check(code == 0 and "2.00 / 2" in line and "NOT scored" not in line and "INCOMPLETE" not in line
+          and ("annulled, in no sum and no count: %s" % tc["id"]) in out and "[annulled: in no count]" in out,
+          "audit 4.3.e: an annulled test is listed, is in no sum and no count, and a cell of it that cannot be scored leaves "
+          "the exit code at 0 (until 2026-12-11 the field was not read)", (code, out[-300:]))
+    # 4.3.i: cells of unequal size are no suite score; an unreadable tests file is a message and exit code 1
+    uneven = [_row("uneven", ta, good_a, k) for k in (1, 2, 3)] + [_row("uneven", tb, refs[tb["id"]], 1)]
+    code, out, err = _run_cli([ta, tb], uneven)
+    line = _model_lines(out).get("uneven", ("", []))[0]
+    check(code == 0 and "[INCOMPLETE: cells hold 1 to 3 samples - not a suite score]" in line,
+          "audit 4.3.i: a sum over cells of 1 and 3 samples is marked INCOMPLETE, as the coding and long-context checkers "
+          "and aggregate.py mark it", line)
+    tmp = tempfile.mkdtemp(prefix="v2_text_selftest_")
+    try:
+        rf = os.path.join(tmp, "results_v2_text.jsonl")
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write(json.dumps(uneven[0]) + "\n")
+        for content, what in ((None, "a tests file that is not there"), ("[1, 2]", "a tests file that is no tests file"),
+                              ('{"tests": [', "a tests file that is not JSON")):
+            tf = os.path.join(tmp, "tests.json")
+            if content is not None:
+                with open(tf, "w", encoding="utf-8") as f:
+                    f.write(content)
+            o, e = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+                    code = checker.main([rf, tf])
+            except BaseException as x:                   # noqa: BLE001 - a traceback or SystemExit is the failure
+                code = "raised %s" % type(x).__name__
+            check(code == 1 and "nothing was scored" in e.getvalue() and not o.getvalue().strip(),
+                  "audit 4.3.i: %s - a message and exit code 1, not a traceback" % what, (code, e.getvalue()[:160]))
+            if os.path.exists(tf):
+                os.remove(tf)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 4.4.e: a field of the brief given twice with two values fails; the same value twice is as before
+    brief = refs["r03_work_brief"]
+    head = dict((l.split(":", 1)[0], l) for l in brief.splitlines() if l.split(":", 1)[0] in ("TITLE", "OWNER", "DUE"))
+    other_owner = T["r03_work_brief"]["not_owner"][0]
+    for label, text in (("OWNER", brief.replace(head["OWNER"] + "\n", head["OWNER"] + "\nOWNER: %s\n" % other_owner)),
+                        ("DUE", brief.replace(head["DUE"] + "\n", head["DUE"] + "\nDUE: 2031-07-01\n")),
+                        ("TITLE", brief.replace(head["TITLE"] + "\n", "TITLE: Other things\n" + head["TITLE"] + "\n"))):
+        ok, why = g("r03_work_brief", text)
+        check(not ok and ("field %s is given twice, with two values" % label) in why,
+              "audit 4.4.e: a brief that gives %s twice, with two values, fails (until 2026-12-11 the first one was taken "
+              "and the brief passed)" % label, why)
+    for label in ("OWNER", "DUE"):
+        ok, why = g("r03_work_brief", brief.replace(head[label] + "\n", head[label] + "\n" + head[label] + "\n"))
+        check(ok, "audit 4.4.e: a brief that gives %s twice with the same value passes, as before" % label, why)
+    due = datetime.date.fromisoformat(head["DUE"].split(":", 1)[1].strip())
+    for again in ("OWNER: " + head["OWNER"].split(":", 1)[1].strip().upper(),
+                  "DUE: %d %s %d" % (due.day, due.strftime("%B"), due.year)):
+        ok, why = g("r03_work_brief", brief.replace(head[again[:again.index(":")]] + "\n",
+                                                    head[again[:again.index(":")]] + "\n" + again + "\n"))
+        check(ok, "audit 4.4.e: a brief that gives a field twice with the same value in another spelling (%s) passes"
+              % again.split(":")[0], why)
+    # 4.4.f: a numbered line in bold ("**1.** ") is a numbered line
+    bold = re.sub(r"(?m)^(\d+)\. ", r"**\1.** ", brief)
+    check(g("r03_work_brief", bold)[0], "audit 4.4.f: the steps of the brief numbered '**1.** ' pass, as '1. ' does",
+          g("r03_work_brief", bold))
+    code_only = re.sub(r"(?m)^(\*\*\d+\.\*\* ).*?([A-Z]{2}-\d+)$", r"\1\2", bold)
+    ok, why = g("r03_work_brief", code_only)
+    check(not ok and "only a code" in why, "audit 4.4.f: a step '**1.** VA-63' is only a code and fails, as '1. VA-63' does "
+          "(until 2026-12-11 the bold number hid it)", why)
+    lines = refs["r02_exact_lines"].split("\n")
+    body = [l for l in lines if l and l not in ("BEGIN", "END")]
+    exact = "BEGIN\n" + "\n".join("**%d.** %s" % (i, l) for i, l in enumerate(body, 1)) + "\nEND"
+    check(g("r02_exact_lines", exact)[0], "audit 4.4.f: exact lines numbered '**1.** ' pass, as '1. ' does",
+          g("r02_exact_lines", exact))
+    tl = refs["r01_timeline"].split("\n")
+    events = [l for l in tl if l and l not in ("BEGIN", "END")]
+    as_bold = "BEGIN\n" + "\n".join("**%d.** %s" % (i, l) for i, l in enumerate(events, 1)) + "\nEND"
+    check(g("r01_timeline", as_bold)[0], "audit 4.4.f: timeline lines numbered '**1.** ' pass, as '1. ' does",
+          g("r01_timeline", as_bold))
+    # 4.4.g: AM / PM after the time counts only when blanks alone stand between them
+    first_time, first_code = events[0].split()[0], events[0].split()[1]
+    for text, want, what in (("%s - PM team signs %s off" % (first_time, first_code), True, "'<time> - PM team ...'"),
+                             ("%s: AM shift signs %s off" % (first_time, first_code), True, "'<time>: AM shift ...'"),
+                             ("%s PM team signs %s off" % (first_time, first_code), False, "'<time> PM team ...'")):
+        ok, why = g("r01_timeline", "BEGIN\n" + "\n".join([text] + events[1:]) + "\nEND")
+        check(ok == want, "audit 4.4.g: a timeline whose first line reads %s %s (%s)" % (
+            what, "passes" if want else "fails", "a word of the description, not a time of day" if want else
+            "'07:00 PM' is a time of day of its own - left failing on purpose"), why)
+    # 4.4.i: a broken final JSON with a comment, or with keys without quotes, is a broken final - the draft is not graded
+    t01 = T["t01_region_totals"]
+    good = json.dumps(t01["expected"])
+    wrong = json.loads(good)
+    wrong[0]["units"] += 1
+    wrong = json.dumps(wrong)
+    for what, final in (("a // comment", wrong.replace("[", "[ // final\n", 1)), ("a # comment", wrong.replace("[", "[ # final\n", 1)),
+                        ("a /* */ comment", wrong.replace("[", "[ /* final */\n", 1)),
+                        ("keys without quotes", re.sub(r'"(\w+)":', r"\1:", wrong))):
+        ok, why = g("t01_region_totals", "Draft:\n" + good + "\nFinal answer:\n" + final)
+        check(not ok and "does not parse" in why,
+              "audit 4.4.i: a right draft and a final JSON with %s that does not parse fails (until 2026-12-11 the draft was "
+              "graded)" % what, why)
+    check(g("t01_region_totals", good)[0] and g("t01_region_totals", "Draft:\n" + wrong + "\nFinal answer:\n" + good)[0],
+          "audit 4.4.i: the right JSON passes, and so does a wrong draft followed by the right final JSON")
+    # 4.4.h (not changed): '[] (no conflicts)' after the empty list is not the bare list the task asks for
+    empty = dict(t01, expected=[])
+    check(not checker.grade_one(empty, "[] (no conflicts)", row)[0] and checker.grade_one(empty, "[]", row)[0],
+          "audit 4.4.h, as it was: for a list whose answer were empty, '[]' passes and '[] (no conflicts)' fails")
+    check_audit_1211_review2(suite, refs, T, row, g, ta, good_a, brief, head, other_owner, t01, good)
+
+
+# the cases of the repair of bench/response_norm.py after the external audit of 2026-12-11 (section 3.1) that the
+# copy in checker.py follows: (raw response, what normalize gives) and (raw response, reasoning_unclosed)
+F96 = "Final answer: 96"
+COT = "Let me think. 87 or 96?\n"
+NORM_1211 = [
+    ("<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    ("<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>", F96),
+    ("<|channel>thought\n" + COT + "<channel|>" + F96 + "<channel|>\n<turn|>", F96 + "\n\n<turn|>"),
+    ("<|channel>thought\na<channel|>b<channel|>c", "b\nc"),
+    ("<|channel>final\nnegative<channel|>", "negative"),
+    ("<|content_thinking|>" + COT + "<|end_message|>" + F96 + "<|end_message|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    (COT + "<|end_message|>" + F96 + "<|end_message|>\nHope", F96 + "\n\nHope"),
+    ("<think>the token <|message|>wrong<|end|> is harmony</think>\n" + F96, F96),
+    ("<think>to=user<|message|>wrong<|end|></think>\n" + F96, F96),
+    ("<|channel>thought\nx <|message|>wrong<|end|> y<channel|>" + F96, F96),
+    ("<thinking>draft 87</thinking>\n" + F96, F96),
+    ("<Thinking>draft 87</Thinking>\n" + F96, F96),
+    ("<|channel|>analysis<|message|>" + F96, "<think>" + F96),
+    # as before the repair
+    ("<|channel>thought\n" + COT + "<channel|>" + F96, F96), (COT + "<channel|>" + F96, F96),
+    ("<|content_thinking|>" + COT + "<|end_message|>" + F96, F96), ("<|channel>final\nnegative", "<|channel>final\nnegative"),
+    ("<|channel|>analysis<|message|>cot 87<|end|><|start|>assistant<|channel|>final<|message|>" + F96 + "<|return|>", F96),
+    ("<|channel|>analysis<|message|>" + F96 + "<|end|>", F96), ("I was thinking: " + F96, "I was thinking: " + F96),
+]
+UNCLOSED_1211 = [("<|channel|>analysis<|message|>" + F96 + "\n" + F96, True), ("to=self<|message|>" + F96, True),
+                 ("<thinking>maybe " + F96, True), ("<|channel|>analysis<|message|>" + F96 + "<|end|>", False),
+                 ("<|channel|>final<|message|>" + F96, False), ("<|channel>thought\na<channel|><|channel>final\nb<channel|>", False)]
+
+
+def check_audit_1211_review2(suite, refs, T, row, g, ta, good_a, brief, head, other_owner, t01, good):
+    """The second review of the repairs of 2026-12-11: each problem it found, with the case that showed it."""
+    # 4.4.i: the gap pattern is read in one way only - a run of '//' or '#' cost exponential time (28 s for 20 pairs)
+    keys = list(t01["expected"][0])
+    for what, text in (("'[' and 5,000 x '//'", "[" + "//" * 5000), ("'[ ' and 5,000 x '# '", "[ " + "# " * 5000 + "x"),
+                       ("'[' and a line of 5,000 x '#'", "[\n" + "#" * 5000 + "\n"), ("'{' and 5,000 x '//'", "{" + "//" * 5000),
+                       ("'[' and 24 x '//' (the size that took hours)", "[" + "//" * 24 + "x"),
+                       ("21,000 x '[/*'", "[/*" * 21000), ("16,000 x '[ # [ '", "[ # [ " * 16000)):
+        t0 = time.process_time()
+        for want in (list, dict):
+            checker.json_answer(text, want, records=want is list, keys=keys)
+        dt = time.process_time() - t0
+        check(dt < 2.0, "review 4.4.i: json_answer reads %s in %.2f s of CPU time (limit 2 s; the first pattern of 2026-12-11 "
+              "backtracked exponentially on runs of '//' and '#')" % (what, dt))
+    # 4.4.i: a remark on the shape of the answer, with keys without quotes and the names of types, is no broken final
+    for remark in ("Shape used: [{%s: str, %s: int}]" % (keys[0], keys[-1]), "[{%s: string, %s: number}]" % (keys[0], keys[-1])):
+        ok, why = g("t01_region_totals", good + "\n\n" + remark)
+        check(ok, "review 4.4.i: the right JSON followed by the remark %r passes (keys without quotes before the name of a "
+              "type are no final answer; the first form of the repair failed it)" % remark, why)
+    ok, why = g("t01_region_totals", good + '\n\nShape: [{"%s": str}]' % keys[0])
+    check(not ok and "does not parse" in why, "review 4.4.i, as before 2026-12-11: a remark on the shape whose key stands in "
+          "quotes is read as a broken final (a known limit, README)", why)
+    # 4.4.e: a labelled line under STEPS is a step, unless the steps are numbered and it carries no list marker
+    lines_b = brief.splitlines()
+    idx = [i for i, l in enumerate(lines_b) if re.match(r"\d+\. ", l)]
+
+    def steps_as(marker, label, at):
+        out = list(lines_b)
+        for n, i in enumerate(idx):
+            body = re.sub(r"^\d+\. ", "", out[i])
+            if n == at:
+                body = "%s: %s" % (label, body[0].lower() + body[1:])
+            out[i] = marker + body
+        return "\n".join(out)
+    for label, at in (("Due", 0), ("Title", 1), ("Owner", 2)):
+        for marker, what in (("- ", "bulleted"), ("", "unmarked (the steps are not numbered)")):
+            ok, why = g("r03_work_brief", steps_as(marker, label, at))
+            check(ok, "review 4.4.e: a %s step that begins with '%s:' is a step, not a second %s (the first form of the "
+                  "check of 2026-12-11 failed the brief)" % (what, label, label.upper()), why)
+    end = brief.rindex("END")
+    ok, why = g("r03_work_brief", brief[:end] + "OWNER: %s\n" % other_owner + brief[end:])
+    check(not ok and "field OWNER is given twice" in why, "review 4.4.e: under numbered steps, a line 'OWNER: <another "
+          "name>' without a number is no step - it is a second OWNER and fails", why)
+    ok, why = g("r03_work_brief", brief[:end] + head["OWNER"] + "\n" + brief[end:])
+    check(ok, "review 4.4.e: under numbered steps, the same OWNER once more passes", why)
+    # 4.3.c / 6.3 of bench/scoring.py, followed here: a text 'ERROR: ...' is a transport failure; text with no token
+    # count and a stop reason other than 'stop' is aborted
+    err = dict(_row("m", ta, "ERROR: timed out"), eval_count=BUDGET)
+    err_len = _row("m", ta, "ERROR: timed out")
+    err_len["meta"]["done_reason"] = "length"
+    got = [checker.stop_kind(ta, err, err["response"]), checker.stop_kind(ta, err_len, err_len["response"]),
+           checker.grade_one(ta, err["response"], err)]
+    check(got == [None, None, (False, checker.NO_ANSWER + " (transport failure)")],
+          "review 4.3.c: a text 'ERROR: ...' (ok_http true) has no stop kind at the cap or with done_reason length, and "
+          "holds no answer (aggregate.py reads it as no answer; until then it was also an unfinished generation)", got)
+    for reason in ("error", "unload"):
+        r = _row("m", ta, good_a, eval_count=0)
+        r["meta"]["done_reason"] = reason
+        got = (checker.stop_kind(ta, r, good_a), checker.grade_one(ta, good_a, r))
+        check(got[0] == "aborted" and not got[1][0] and got[1][1].startswith("unfinished (aborted)") and reason in got[1][1],
+              "review 6.3: text with 0 tokens and the stop reason %r is aborted, as bench/scoring.py reads it since its "
+              "repair (until then: finished, and graded)" % reason, got)
+    r = _row("m", ta, good_a, eval_count=0)
+    check(checker.stop_kind(ta, r, good_a) is None and checker.grade_one(ta, good_a, r)[0],
+          "review 6.3: text with 0 tokens and the stop reason 'stop' is finished, as before")
+    # 3.1: the copy of the normaliser follows the repair of bench/response_norm.py
+    for raw, want in NORM_1211:
+        got = checker.builtin_normalize(raw)
+        check(got == want, "audit 3.1: the copy of the normaliser gives %r for %r (got %r)" % (want, raw[:60], got))
+    for raw, want in UNCLOSED_1211:
+        got = checker.builtin_reasoning_unclosed(raw)
+        check(got is want, "audit 3.1: the copy of reasoning_unclosed gives %r for %r" % (want, raw[:60]), got)
+    # 3.1: the verdicts, with the normaliser in use (bench/response_norm.py where it can be imported) and with the copy
+    t2 = T["r02_exact_lines"]
+    body = "\n".join(l for l in refs["r02_exact_lines"].split("\n") if l and l not in ("BEGIN", "END"))
+    be = "BEGIN\n" + body + "\nEND"
+    cases = [("3.1.1.c a Gemma 'final' block and a closing line", "<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n"
+              + be + "<channel|>\nHope this helps!", True),
+             ("3.1.1.c a Gemma 'final' block, the lines bare", "<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n"
+              + body + "<channel|>", True),
+             ("3.1.1.a a second Inkling terminator and a closing line", "<|content_thinking|>" + COT + "<|end_message|>" + be
+              + "<|end_message|>\nHope this helps!", True),
+             ("3.1.2 a harmony analysis block left open", "<|channel|>analysis<|message|>" + body, False),
+             ("3.1.3 a harmony token quoted in closed reasoning", "<think>the token <|message|>wrong<|end|> is harmony</think>\n"
+              + body, True),
+             ("3.1.4.a <thinking> never closed", "<thinking>\n" + body, False),
+             ("3.1.4.b a closed <thinking> block, then the lines", "<thinking>draft line</thinking>\n" + body, True),
+             ("as before: one Gemma thought block", "<|channel>thought\n" + COT + "<channel|>" + body, True)]
+    keep = (checker.normalize, checker.reasoning_unclosed, checker._final_channel, checker.REASONING_ONLY_IS_REPLY)
+    which_ones = ("in use", "copy")
+    canon = sys.modules.get("response_norm")
+    if checker.normalize is not checker.builtin_normalize and canon is not None and not hasattr(canon, "_fold_paired"):
+        # the copy-equality check has failed already and says why; these verdicts are checked with the copy only
+        which_ones = ("copy",)
+        print("NOTE: bench/response_norm.py is older than its repair after the external audit of 2026-12-11 (3.1): the "
+              "verdicts of section 3.1 are checked with the built-in copy only (the copy check above fails until the two "
+              "files are merged)")
+    try:
+        for which in which_ones:
+            if which == "copy":
+                checker.normalize, checker.reasoning_unclosed, checker._final_channel = (
+                    checker.builtin_normalize, checker.builtin_reasoning_unclosed, checker.builtin_final_channel)
+            for setting in (True, False):
+                checker.REASONING_ONLY_IS_REPLY = setting
+                for what, text, want in cases:
+                    ok, why = checker.grade_one(t2, text, row)
+                    check(ok is want, "audit 3.1 (%s normaliser, REASONING_ONLY_IS_REPLY=%s): %s - %s%s" % (
+                        "the" if which == "in use" else "the built-in copy of the", setting, what,
+                        "passes" if want else "fails", "" if what.startswith("as before") else
+                        " (until 2026-12-11 the other way)"), why)
+    finally:
+        checker.normalize, checker.reasoning_unclosed, checker._final_channel, checker.REASONING_ONLY_IS_REPLY = keep
 
 
 def check_standalone(plain, mixed):
@@ -2222,6 +2548,7 @@ def main(argv=None):
         print("NOTE: bench/scoring.py is not importable from here - the command line was checked on the cell rule as it is "
               "written in checker.py; the comparison with scoring.py was skipped")
     printed = check_cli(pub, pub_refs, pub_wrongs, standalone=alone)
+    check_audit_1211(pub, pub_refs)
     n_cli = COUNT[0] - n_before
     if printed is not None:
         check_standalone(*printed)

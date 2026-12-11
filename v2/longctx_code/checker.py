@@ -13,7 +13,8 @@ that the generation did not finish by itself, the verdict is FAIL whatever the t
 the reason names which of the three it was (stop_kind below):
     "unfinished: cut at the token cap"                       eval_count reached the budget
     "unfinished: the engine stopped it with done_reason length"
-    "unfinished: the engine aborted the generation"          text, but no token count and no stop reason
+    "unfinished: the engine aborted the generation"          text, but no token count and no stop
+                                                             reason that says it finished ("stop")
 The engine's stop reason is read as the reasoning and text checkers read it (stop_reason): the
 row's done_reason, finish_reason, stop_type or stop_reason, each on the row or in its meta; the
 values "length", "max_tokens" and "limit" are a length stop, and the reason then names the field
@@ -154,6 +155,9 @@ Usage as a script (needs the benchmark modules; cells are scored by scoring.scor
     python checker.py tests_public.json results.jsonl            # rows generated from the public set
     python checker.py --prompt-tokens tests.json results.jsonl   # engine prompt token counts next to the estimates
 
+The two files may be given in either order: the results file is the one that ends in .jsonl
+(since 2026-12-11, as in the coding, reasoning and text checkers).
+
 A model gets a mean only for a COMPLETE run: every test attempted, every cell scored, the same
 number of samples in every cell. How many samples a cell should hold is not checked unless the
 tests file names "samples_per_cell" (the files of this suite do not): then a complete run with
@@ -167,10 +171,17 @@ file is refused as a whole: nothing is scored, the message says how many rows of
 refused, exit code 1. Rows without a stamp are scored as they stand (bench/v2/aggregate.py does
 not score such rows).
 
-Exit code: 0; 1 when something could not be scored - a cell that mixes rows with and without a
-sample index or holds a damaged row, or rows that were generated from another instance set than
-the tests file given; 2 for wrong arguments, a tests or results file that cannot be read or is
-not what it should be (the message says which line), or missing benchmark modules.
+Exit code - one scheme in the four checkers of coding, long context, reasoning and text (since
+2026-12-11, external audit 4.3.i; until then this file said 1 for a cell that could not be scored
+and 2 for a file that could not be read, where the reasoning and text checkers said 3 and 1):
+  0  every cell was scored (a run may still be INCOMPLETE - that is said on its line);
+  1  nothing was scored: a tests or results file that cannot be read or is not what it should be
+     (the message says which line), rows generated from another instance set than the tests file
+     given, or missing benchmark modules;
+  2  the command line is wrong;
+  3  a cell of a test that is not annulled could not be scored - it mixes rows with and without a
+     sample index, holds a damaged row, or a row whose meta is not an object; it is shown as ?
+     and is in no mean.
 """
 import ast
 import functools
@@ -370,9 +381,16 @@ def stop_kind(row, test=None, response=None):
       cap      eval_count reached the budget
       length   the engine's stop reason (stop_reason: done_reason, finish_reason, stop_type or
                stop_reason, on the row or in its meta) is "length", "max_tokens" or "limit"
-      aborted  the row holds text, no positive token count and no stop reason
+      aborted  the row holds text, no positive token count and no stop reason that says the
+               generation ended by itself ("stop"; until 2026-12-11 only a row with no stop reason
+               at all - the repair of bench/scoring.py is_aborted after the external audit, 6.3)
+    A row that records a transport failure (ok_http false, or a text "ERROR: ...") holds no
+    generation and has no stop kind: None, whatever its token count or stop reason says (since
+    2026-12-11, external audit 4.3.c and 6.3 - bench/v2/aggregate.py counted such a sample as "no
+    answer" AND as an unfinished generation). The same in the four checkers of coding, long
+    context, reasoning and text.
     """
-    if not row:
+    if not isinstance(row, dict) or not row or transport_failure(row, response):
         return None
     cap = named_budget(row)
     if cap is None and test and not names_budget(row):
@@ -387,8 +405,7 @@ def stop_kind(row, test=None, response=None):
     if reason in _LENGTH_REASONS:
         return "length"
     text = row.get("response") if isinstance(row.get("response"), str) else response
-    if (row.get("ok_http") is not False and isinstance(text, str) and text.strip()
-            and not text.startswith("ERROR:") and reason == ""):
+    if isinstance(text, str) and text.strip() and reason != "stop":
         count = row.get("eval_count")
         if count is None:
             return "aborted"
@@ -398,6 +415,19 @@ def stop_kind(row, test=None, response=None):
         except (TypeError, ValueError, OverflowError):
             pass
     return None
+
+
+def transport_failure(row, response=None):
+    """The row records a request that got no generation: ok_http false, or a text the runner wrote
+    as "ERROR: ..." (the row's response; `response` where the row holds none). The reading of
+    bench/scoring.py stop_kind and bench/v2/aggregate.py is_usable; the same in the four checkers of
+    coding, long context, reasoning and text (external audit 2026-12-11, 4.3.c and 6.3)."""
+    if not isinstance(row, dict):
+        return False
+    if row.get("ok_http") is False:
+        return True
+    text = row.get("response") if isinstance(row.get("response"), str) else response
+    return isinstance(text, str) and text.startswith("ERROR:")
 
 
 def unfinished(row, test=None, response=None):
@@ -870,7 +900,7 @@ def extract_int(text):
 
 def grade_exact(test, response, row=None):
     """A finished generation's answer to an exact_int test (grade_one has failed every other one)."""
-    text = grader.answer_text(response, row)
+    text = grader.answer_text(response, graded_view(row, test))
     if not text.strip():
         return False, "no delivered answer: reasoning only"
     value, how = extract_int(text)
@@ -996,6 +1026,30 @@ def _first_line(node):
     return min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", ())])
 
 
+def _assigned_names(target, node, out):
+    """What an assignment to `target` binds, into `out`: a name it stores to (also inside a tuple,
+    a list or a starred target), and for an item or an attribute (RATES["A"] = 5, o.x = 1) the name
+    of the container it changes, as a "Mutate" of the statement. A name that only stands in the
+    index or in front of an attribute's dot is READ, not bound: CACHE[target] = 1 changes CACHE
+    and leaves target alone. (Until 2026-12-11 every name anywhere in the target counted as
+    rebound, so a usage example after a bug fix - seen[quote] = quote("A") - was taken for the
+    last rewrite of quote and graded instead of the fix; external audit 2026-12-11, 4.2.j.)"""
+    if isinstance(target, ast.Name):
+        if isinstance(target.ctx, ast.Store):
+            out[target.id] = "Assign|" + ast.dump(node.value)
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for element in target.elts:
+            _assigned_names(element, node, out)
+    elif isinstance(target, ast.Starred):
+        _assigned_names(target.value, node, out)
+    elif isinstance(target, (ast.Subscript, ast.Attribute)):
+        root = target.value
+        while isinstance(root, (ast.Subscript, ast.Attribute)):
+            root = root.value
+        if isinstance(root, ast.Name):
+            out[root.id] = "Mutate|" + ast.dump(node)
+
+
 def _bindings(tree, source=""):
     """{name: fingerprint} of everything a module binds at top level (None for a mere outline)."""
     out, elided = {}, _elision_lines(source) if source else {}
@@ -1008,9 +1062,7 @@ def _bindings(tree, source=""):
                 out[node.name] = None if _is_sketch(node, elided, until) else _fingerprint(node)
             elif isinstance(node, ast.Assign):
                 for target in node.targets:
-                    for n in ast.walk(target):
-                        if isinstance(n, ast.Name):
-                            out[n.id] = "Assign|" + ast.dump(node.value)
+                    _assigned_names(target, node, out)
             elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(node.target, ast.Name):
                 out[node.target.id] = type(node).__name__ + "|" + ast.dump(node)
             elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
@@ -1121,7 +1173,7 @@ def _run(test, code, timeout):
 
 def grade_python(test, response, row=None):
     """A finished generation's answer to a python test (grade_one has failed every other one)."""
-    text = grader.answer_text(response, row)
+    text = grader.answer_text(response, graded_view(row, test))
     if not text.strip():
         return False, "no delivered answer: reasoning only"
     text = normalise_fences(text)
@@ -1137,12 +1189,55 @@ def grade_python(test, response, row=None):
 
 
 # =============================================================================================
+class UnreadableRow(ValueError):
+    """A row whose `meta` is there and is not a JSON object. No verdict is given for it: the file
+    is damaged. score() lists the cell as one that could not be scored; grade_one raises this,
+    so that bench/v2/aggregate.py stops with the message instead of counting a failed sample
+    that nobody graded. (Until 2026-12-11 bench/scoring.py ended such a call with an
+    AttributeError; external audit 4.3.a.) damaged() does not name such a row: that function is
+    the same in the five checkers of bench/v2 and answers None for it."""
+
+
+def meta_problem(row):
+    """The sentence for a row whose `meta` is there and is not an object, else ""."""
+    if isinstance(row, dict) and row.get("meta") is not None and not isinstance(row.get("meta"), dict):
+        return "a row of the cell has a `meta` that is not an object - the file is damaged"
+    return ""
+
+
+def graded_view(row, test):
+    """The row as bench/grader.py is given it. grade_one has decided by now, by the rule of THIS
+    file, that the generation finished; a row that names no token budget is held here to the
+    budget of the test (stop_kind), while bench/scoring.py - which grader.answer_text asks again
+    - falls back on the budget of the row's v1 tier and could read the generation as cut and
+    erase its answer. Such a row is handed on with the budget this file used (meta.num_predict =
+    budget_tokens), so that both files read it under one budget (external audit 2026-12-11,
+    4.3). A row that names its budget - every row of the v2 runners - is handed on unchanged."""
+    if not isinstance(row, dict) or names_budget(row):
+        return row
+    cap = as_budget((test or {}).get("budget_tokens"))
+    if cap is None:
+        return row
+    meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+    return dict(row, meta=dict(meta, num_predict=cap))
+
+
 def grade_one(test, response, row=None):
     """(ok, reason) for one response to one test of this suite.
 
     `row` is the full JSONL record, or None when nothing is known about how the generation
-    stopped. A damaged row fails by name; an unfinished generation fails before its text is
-    looked at."""
+    stopped. The order of the questions is that of the four checkers of coding, long context,
+    reasoning and text (since 2026-12-11, external audit 4.3.b/4.3.f): a row that records a
+    transport failure (ok_http false) holds no answer (until then a direct call with such a row
+    and a full answer passed here; bench/scoring.py and bench/v2/aggregate.py never hand such a
+    row to grade_one, so no count was affected); a damaged row fails by name; an unfinished
+    generation fails before its text is looked at; an empty response holds no answer. A row
+    whose meta is not an object raises UnreadableRow. A text "ERROR: ..." is a transport failure
+    too (since the second review of 2026-12-11; until then it was graded as a reply and failed as one)."""
+    if transport_failure(row, response):
+        return False, NO_ANSWER
+    if meta_problem(row):
+        raise UnreadableRow("%s / %s: %s" % (row.get("model"), row.get("test_id"), meta_problem(row)))
     bad = damaged(row)
     if bad:
         return False, "damaged row: %s - whether the generation finished cannot be told" % bad
@@ -1230,8 +1325,10 @@ def score(tests, rows):
     problems  [(model, test id, message)]: cells that cannot be scored - because they hold rows
               with a sample index next to rows without one, or a sample index that is not a whole
               number (scoring.MixedSamplesError: neither layout may silently win), or because one
-              of their rows is damaged (damaged(): a file to repair, not a failed sample). Such a
-              cell has no score."""
+              of their rows is damaged (damaged(): a file to repair, not a failed sample) or has
+              a `meta` that is not an object (meta_problem; the words of the reasoning and text
+              checkers - until 2026-12-11 bench/scoring.py ended this function with an
+              AttributeError on such a row). Such a cell has no score."""
     _need_bench()
     by_cell = {}
     for r in rows:
@@ -1240,6 +1337,11 @@ def score(tests, rows):
     cells, problems = {}, []
     for (model, tid), rs in by_cell.items():
         verdicts = {}
+        unreadable = [p for p in (meta_problem(r) for r in rs) if p]
+        if unreadable:
+            problems.append((model, tid, unreadable[0]))
+            cells.setdefault(model, {})
+            continue
         broken = [b for b in (damaged(r) for r in rs) if b]
         if broken:
             problems.append((model, tid, "a row of the cell is damaged (%s) - the file is damaged" % broken[0]))
@@ -1355,8 +1457,9 @@ def prompt_token_report(tests, rows, out=print):
 
 
 def main(argv=None):
-    """Exit code 0; 1 when something could not be scored; 2 for a usage error, a file that cannot
-    be read or is not what it should be, or missing benchmark modules."""
+    """Exit code 0; 1 when nothing was scored (a file that cannot be read or is not what it should
+    be, rows of another instance set, missing benchmark modules); 2 for a usage error; 3 when a
+    cell of a test that is not annulled could not be scored."""
     args = list(sys.argv[1:] if argv is None else argv)
     if any(a in ("-h", "--help") for a in args):
         print(__doc__)
@@ -1366,12 +1469,14 @@ def main(argv=None):
     if len(args) != 2:
         print(__doc__)
         return 2
+    if args[0].lower().endswith(".jsonl") and args[1].lower().endswith(".json"):
+        args = [args[1], args[0]]                  # "results.jsonl tests.json", the order of the text checker
     try:
         doc, tests = load_suite(args[0])
         rows = read_rows(args[1])
     except InputError as e:
         print("cannot score: %s" % e)
-        return 2
+        return 1
     strangers = rows_of_another_set(doc, rows)
     if strangers:
         print("NOT SCORED: %s holds rows generated from another instance set than %s (seed entry %r): %s. The "
@@ -1386,9 +1491,13 @@ def main(argv=None):
         cells, problems = score(tests, rows)
     except BenchModulesMissing as e:
         print("cannot score: %s" % e)
-        return 2
+        return 1
     ids = list(tests)
     bad = {(m, t) for m, t, _ in problems}
+    # A cell of an annulled test is shown, but it counts nowhere - neither when it is scored nor when
+    # it cannot be (until 2026-12-11 such a cell made the model INCOMPLETE and the exit code 1;
+    # external audit 4.3.e)
+    counted = {(m, t) for m, t in bad if not tests[t].get("annulled")}
     print("suite %s, instance set %r, %d tests; scoring rules: protocol %s (bench/scoring.py)"
           % (doc.get("suite"), doc.get("set", doc.get("seed")), len(ids), scoring.PROTOCOL_VERSION))
     annulled = [i for i in ids if tests[i].get("annulled")]
@@ -1399,7 +1508,7 @@ def main(argv=None):
     budgets = {}
     for model in sorted(cells, key=str):
         res = cells[model]
-        info = summarize(tests, res, sum(1 for m, _ in bad if m == model), samples_wanted(doc))
+        info = summarize(tests, res, sum(1 for m, _ in counted if m == model), samples_wanted(doc))
         marks = "".join(("?" if (model, i) in bad else "%.2f" % res[i]["frac"] if i in res else "-").rjust(6)
                         for i in ids)
         other = other_budgets(tests, res)
@@ -1426,8 +1535,9 @@ def main(argv=None):
     if problems:
         print("\n--- cells that could NOT be scored (shown as ? above; in no mean) ---")
         for model, tid, message in problems:
-            print("  %s %s: %s" % (model, tid, message))
-    return 1 if problems else 0
+            print("  %s %s: %s%s" % (model, tid, message,
+                                     " (an annulled test: in no count)" if tests[tid].get("annulled") else ""))
+    return 3 if counted else 0
 
 
 if __name__ == "__main__":

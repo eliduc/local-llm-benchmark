@@ -12,7 +12,9 @@ GRADING PRINCIPLES
      generation is unfinished when the row says so - stop_kind(test, row):
        "cap"      the token count reached the budget the row was generated under
        "length"   the engine reported "length" as its stop reason
-       "aborted"  the engine gave up: text, but no token count and no stop reason
+       "aborted"  the engine gave up: text, but no token count and no stop reason that says the
+                  generation ended by itself ("stop"; until 2026-12-11: no stop reason at all)
+     A transport failure (ok_http false, or a text "ERROR: ...") is none of the three: no answer.
      The reason of the verdict names which of the three it was. Nothing in the text is read: a
      reply that is the complete answer and nothing else does not count (until 2026-12-06 it did).
      This file decides it alone, from the row and the test's budget, so the verdict is the same
@@ -106,29 +108,50 @@ if _BENCH not in sys.path:
 
 # ----------------------------------------------------------------------------------------------
 # The normaliser, written out. bench/response_norm.py is the benchmark's single copy and is the
-# one that is used whenever it can be imported; what follows is the same two functions (normalize,
-# reasoning_unclosed) for the suite directory on its own, dialect for dialect:
-#   <think> ... </think> (also close-only), harmony channels (to=user<|message|>, <|channel|> final),
-#   <ifm|think...>, <|content_thinking|> ... <|end_message|>, <|channel>thought ... <channel|>,
-#   <seed:think> ... </seed:think>.
+# one that is used whenever it can be imported; what follows is the same three functions (normalize,
+# reasoning_unclosed, final_channel) for the suite directory on its own, dialect for dialect:
+#   <think> ... </think> (also close-only), harmony channels (to=user<|message|>, <|channel|> final;
+#   an analysis or to=self block that runs unterminated to the end is open reasoning),
+#   <ifm|think...>, <|content_thinking|> ... <|end_message|>, <|channel>thought ... <channel|> (a
+#   terminator that closes no reasoning ends another block of its dialect), <seed:think> ...
+#   </seed:think>, <thinking> ... </thinking>.
 # Until 2026-12-06 the stand-alone fallback knew <think> only, so a reply that ended inside any
 # other wrapper was graded on its reasoning there and failed here. selftest.py compares the two
 # copies on every dialect and on random mixtures of their markers: a difference fails it.
+# 2026-12-11, external audit 3.1.1-3.1.4: the copy follows the repair of bench/response_norm.py
+# (commit b74ee36 of that repair): every Gemma-4 / Inkling-2 terminator used to become </think>, so
+# a second block of the dialect erased the answer; an unterminated harmony analysis block passed as
+# an answer; a harmony token quoted inside closed reasoning replaced the reply; <thinking> was unknown.
 # ----------------------------------------------------------------------------------------------
 _N_THINK = re.compile(r"<(/?)think>", re.I)
 _N_END = r"(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>|$)"
+# the header of a harmony block that is reasoning, and the terminator of a block (response_norm._H_*)
+_N_H_REASONING_HEAD = re.compile(r"(?:<\|channel\|>\s*analysis\b[^<]*|\bto=self\s*)\Z", re.I)
+_N_H_TERMINATED = re.compile(r"(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>)\Z")
+# Gemma-4 and Inkling-2 markers (response_norm._PAIRED): (1) Inkling reasoning opener, (2) Inkling
+# terminator, (3) Gemma thought opener, (4) the opener of any other Gemma channel, (5) Gemma terminator
+_N_PAIRED = re.compile(r"(<\|content_thinking\|>)|(<\|end_message\|>)|(<\|channel>\s*thought\b)"
+                       r"|(<\|channel>\s*[A-Za-z_][\w-]*)|(<channel\|>)", re.I)
 
 
 def builtin_final_channel(r):
-    """Last to=user channel; else the last "<|channel|> final" block; else the last <|message|> block; else unchanged."""
+    """Last to=user channel; else the last "<|channel|> final" block; else the last <|message|> block -
+    which comes back as an open "<think>" block when it is a reasoning block (analysis / to=self) that
+    runs to the end of the text without a terminator; else unchanged."""
     m = re.findall(r"to=user<\|message\|>(.*?)" + _N_END, r, re.S)
     if m:
         return m[-1].strip()
     m = re.findall(r"<\|channel\|>\s*final\s*<\|message\|>(.*?)" + _N_END, r, re.S)
     if m:
         return m[-1].strip()
-    m = re.findall(r"<\|message\|>(.*?)" + _N_END, r, re.S)
-    return m[-1].strip() if m else r
+    blocks = list(re.finditer(r"<\|message\|>(.*?)" + _N_END, r, re.S))
+    if not blocks:
+        return r
+    last = blocks[-1]
+    if (not r[last.end():].strip() and not _N_H_TERMINATED.search(last.group(0))
+            and _N_H_REASONING_HEAD.search(r, max(0, last.start() - 200), last.start())):
+        return "<think>" + last.group(1).strip()
+    return last.group(1).strip()
 
 
 def _n_drop_blocks(r):
@@ -148,13 +171,69 @@ def _n_drop_blocks(r):
     return "".join(kept)
 
 
-def _n_strip_think(r):
+def _n_fold_paired(r):
+    """Gemma-4 and Inkling-2 onto <think> ... </think> in one pass (response_norm._fold_paired): a
+    terminator becomes </think> when it closes an open reasoning block of its dialect or is the first
+    marker of its dialect (the close-only form); any other one ends a block that is not reasoning and
+    becomes a line break, and the header of that block ("<|channel>final") is dropped with it."""
+    out, pos = [], 0
+    ink_open = ink_seen = gem_open = gem_seen = False
+    header = -1
+    for m in _N_PAIRED.finditer(r):
+        out.append(r[pos:m.start()])
+        pos = m.end()
+        if m.group(1):
+            out.append("<think>")
+            ink_open = ink_seen = True
+        elif m.group(2):
+            out.append("</think>" if ink_open or not ink_seen else "\n")
+            ink_open, ink_seen = False, True
+        elif m.group(3):
+            out.append("<think>")
+            gem_open = gem_seen = True
+            header = -1
+        elif m.group(4):
+            out.append(m.group(4))
+            if not gem_open:
+                header = len(out) - 1
+            gem_seen = True
+        else:
+            if gem_open:
+                out.append("</think>")
+            elif header >= 0:
+                out[header] = ""
+                out.append("\n")
+            else:
+                out.append("</think>" if not gem_seen else "\n")
+            gem_open, gem_seen, header = False, True, -1
+    if not out:
+        return r
+    out.append(r[pos:])
+    return "".join(out)
+
+
+def _n_fold(r):
+    """Every reasoning dialect folded onto <think> ... </think> (response_norm._fold)."""
     r = re.sub(r"<(/?)ifm\|think(?:_fast|_faster)?>", r"<\1think>", r, flags=re.I)
-    r = re.sub(r"<\|content_thinking\|>", "<think>", r, flags=re.I)
-    r = re.sub(r"<\|end_message\|>", "</think>", r, flags=re.I)
-    r = re.sub(r"<\|channel>\s*thought\b", "<think>", r, flags=re.I)
-    r = re.sub(r"<channel\|>", "</think>", r, flags=re.I)
+    r = _n_fold_paired(r)
     r = re.sub(r"<(/?)seed:think>", r"<\1think>", r, flags=re.I)
+    return re.sub(r"<(/?)thinking>", r"<\1think>", r, flags=re.I)
+
+
+def _n_outside(r):
+    """The text in which a harmony channel is looked for: r folded, without its closed reasoning
+    blocks and, in the close-only form, without everything up to the last closing tag
+    (response_norm._outside_reasoning)."""
+    f = _n_drop_blocks(_n_fold(r))
+    if not re.search(r"<think>", f, flags=re.I) and re.search(r"</think>", f, flags=re.I):
+        tail = re.split(r"</think>", f, flags=re.I)[-1]
+        if tail.strip():
+            f = tail
+    return f
+
+
+def _n_strip_think(r):
+    r = _n_fold(r)
     s = _n_drop_blocks(r).strip()
     # prefilled opening tag: only a closing tag is left - everything up to the last one is reasoning
     if not re.search(r"<think>", s, flags=re.I) and re.search(r"</think>", s, flags=re.I):
@@ -167,7 +246,13 @@ def _n_strip_think(r):
 def builtin_normalize(r):
     if not isinstance(r, str) or not r:
         return r
-    return _n_strip_think(builtin_final_channel(r))
+    if "<|message|>" not in r:
+        return _n_strip_think(r)
+    # the harmony channel is looked for outside closed reasoning only
+    outside = _n_outside(r)
+    if "<|message|>" not in outside:
+        return _n_strip_think(r)
+    return _n_strip_think(builtin_final_channel(outside))
 
 
 def builtin_reasoning_unclosed(r):
@@ -200,10 +285,12 @@ try:
 except Exception:                                                # pragma: no cover
     _final_channel = builtin_final_channel
 
-# The reasoning wrappers response_norm folds onto <think> ... </think> (keep in step with that file).
+# The reasoning wrappers response_norm folds onto <think> ... </think> (keep in step with that file;
+# <thinking> since the external audit of 2026-12-11, 3.1.4).
 _R_OPEN = re.compile(r"<think>|<ifm\|think(?:_fast|_faster)?>|<\|content_thinking\|>|<\|channel>\s*thought\b"
-                     r"|<seed:think>", re.I)
-_R_CLOSE = re.compile(r"</think>|</ifm\|think(?:_fast|_faster)?>|<\|end_message\|>|<channel\|>|</seed:think>", re.I)
+                     r"|<seed:think>|<thinking>", re.I)
+_R_CLOSE = re.compile(r"</think>|</ifm\|think(?:_fast|_faster)?>|<\|end_message\|>|<channel\|>|</seed:think>"
+                      r"|</thinking>", re.I)
 _THINK_TAG = re.compile(r"</?think>", re.I)
 _FLOOD = 32
 
@@ -1201,6 +1288,25 @@ def _prose_mention(t, start, end, nxt, v, records):
 
 _LIKE_ARRAY = re.compile(r"\[\s*[{\[]")
 _LIKE_OBJECT = re.compile(r"\{\s*[\"']")
+# What may stand between the brackets and the first key of a final answer that does not parse:
+# blanks and comments (// ..., /* ... */, # ...). The key itself may stand without quotes. (Until
+# 2026-12-11 only '[{"key":' and "[{'key':" were taken for a broken final, so a final array that
+# opened with a comment or wrote its keys without quotes was passed over and the draft above it
+# was graded - a wrong final answer passed when the draft was right; external audit 2026-12-11, 4.4.i.)
+# Every piece of a gap can be read in ONE way only - a line comment runs to the end of its line, a
+# block comment to its first "*/" - so no run of "//" or "#" can be split into comments in many ways.
+# (The first form of this pattern, of the same day, could: "[" and 20 pairs "//" took 28 s of CPU, and
+# every 2 more pairs took about 7 times as long; second review of 2026-12-11.)
+_JSON_GAP = r"(?:\s|//[^\n]*(?![^\n])|/\*(?:[^*]|\*(?!/))*\*/|#[^\n]*(?![^\n]))*"
+# A key written without quotes is a key of a final answer unless the word after its colon is the name
+# of a type: "[{region: str, units: int}]" behind the answer describes the shape of the answer, it is
+# no second answer (second review of 2026-12-11: such a remark failed a right answer). A key in quotes
+# is read as before, whatever follows its colon.
+_TYPE_WORD = r"(?:str|string|int|integer|float|double|number|bool|boolean|list|array|dict|object|any|date)\b"
+# At most this many characters after a broken opener are read when it is tested for a final answer: the
+# first key stands far closer. So the time stays linear in the length of the reply - every opener of
+# "[/*[/*[/*..." costs one window, not a scan to the end of the reply (second review of 2026-12-11).
+_LIKE_WINDOW = 1000
 
 
 def json_answer(text, want, unwrap=False, records=False, keys=None):
@@ -1211,7 +1317,9 @@ def json_answer(text, want, unwrap=False, records=False, keys=None):
     If text follows that value which starts like the wanted value, names one of its `keys` and does
     not parse - a trailing comma, single quotes, an array that breaks off - then THAT text is the
     committed answer and it is not valid JSON: the reply fails. An earlier draft is never used in
-    its place."""
+    its place. Blanks and comments may stand between the brackets and that key, and the key may
+    stand without quotes - but then not in front of the name of a type ("{region: str}" is a remark
+    on the shape). Each broken opener is read for _LIKE_WINDOW characters at most."""
     name = "object" if want is dict else "array"
     t = str(text)
     vals, broken = json_scan(t)
@@ -1229,13 +1337,14 @@ def json_answer(text, want, unwrap=False, records=False, keys=None):
     # but is not valid JSON, is a broken final answer.
     like = _LIKE_OBJECT if want is dict else _LIKE_ARRAY
     if keys:
-        like = re.compile(r"%s\s*[\"'](?:%s)[\"']\s*:" % (r"\{" if want is dict else r"\[\s*\{",
-                                                         "|".join(re.escape(k) for k in keys)), re.I)
+        k, g = "|".join(re.escape(x) for x in keys), _JSON_GAP
+        like = re.compile(r"%s%s(?:[\"'](?:%s)[\"']?%s:|(?:%s)[\"']%s:|(?:%s)%s:(?!%s%s))" % (
+            r"\{" if want is dict else r"\[%s\{" % g, g, k, g, k, g, k, g, g, _TYPE_WORD), re.I)
     after = found[0] if found else 0
     for p in reversed(broken):
         if p < after:
             break
-        if like.match(t, p):
+        if like.match(t, p, min(len(t), p + _LIKE_WINDOW)):
             if found:
                 return None, "the last JSON %s of the reply does not parse (an earlier draft is not the answer)" % name
             return None, "the JSON %s in the answer does not parse" % name
@@ -1425,7 +1534,11 @@ def answer_block(text, info=None):
     return [ln for ln, m in zip(raw, marks) if ln.strip() and m is None]
 
 
-_BULLET = re.compile(r"^\s*(?:[-*+]|\u2022|\u2013|\u2014|\(?\d{1,2}[.)])\s+")
+# A list marker, also in emphasis: "**1.**", "__2)__", "*3.*" (until 2026-12-11 a marker in bold was
+# not taken off, so "**1.**" was a word of the line - a step that is only a code passed in the brief,
+# a correct line had one word too many in exact_lines, and a timeline line did not start with its
+# time; external audit 2026-12-11, 4.4.f). _NUMBERED below already allowed the emphasis.
+_BULLET = re.compile(r"^\s*[*_]{0,3}(?:[-*+]|\u2022|\u2013|\u2014|\(?\d{1,2}[.)])[*_]{0,3}\s+")
 _NUMBERED = re.compile(r"^[\s*_]*\(?\d{1,2}[.)][*_]*\s+")
 
 
@@ -1542,7 +1655,13 @@ def g_conflicts(test, text):
     return True, "ok"
 
 
-_TIME24 = re.compile(r"^[\[(]?(\d{1,2}):(\d{2})(?::\d{2}(?!\d))?(?!\d)[\])]?[\s:,-]*(a\.?m\b\.?|p\.?m\b\.?)?", re.I)
+# "am" / "pm" make a 12-hour time only when they stand right behind it, with nothing but blanks
+# between ("07:00 PM", "07:00pm", "[07:00] p.m."). Behind a dash, a colon or a comma they open the
+# description: "14:00 - PM team signs off", "07:00: AM shift" (until 2026-12-11 these failed as
+# times "not in 24-hour form"; external audit 2026-12-11, 4.4.g). "07:00 PM team ..." still fails:
+# whether PM belongs to the time or to the description cannot be told, and read as a 12-hour time
+# it may name another hour than the one it shows.
+_TIME24 = re.compile(r"^[\[(]?(\d{1,2}):(\d{2})(?::\d{2}(?!\d))?(?!\d)[\])]?(?:[ \t]*(a\.?m\b\.?|p\.?m\b\.?))?", re.I)
 
 
 def g_timeline(test, text):
@@ -1640,11 +1759,23 @@ _LABEL = re.compile(r"^[\W_]*([A-Za-z]+)[\W_]*?:(.*)$")
 _LABEL_DASH = re.compile(r"^[\W_]*(title|owner|due|steps)\s*-\s+(.*)$", re.I)
 
 
+def _brief_value(lab, v):
+    """What a field of the brief says, for telling two copies of it apart: the owner by name, the
+    due date as a date (a text that holds none by its words), the title by its words."""
+    if lab == "OWNER":
+        return canon_name(v)
+    if lab == "DUE":
+        due, _ = one_date(v)
+        return due if due is not None else canon_text(v)
+    return canon_text(v)
+
+
 def g_brief(test, text):
     """Labelled fields in a fixed order (TITLE, OWNER, DUE) followed by STEPS in execution order."""
     block = answer_block(text)
     order = ["TITLE", "OWNER", "DUE", "STEPS"]
     found, steps, pos = {}, [], []
+    late = []                                           # a field label again, under STEPS, on a line without a list marker
     cur = None
     for ln in block:
         s = _fold(_strip_markup(ln)).strip()
@@ -1654,6 +1785,23 @@ def g_brief(test, text):
         lab = m.group(1).upper() if m else None
         if lab not in order and re.fullmatch(r"[\W_]*steps[\W_]*", s, re.I):
             lab, m = "STEPS", None
+        if lab in ("TITLE", "OWNER", "DUE") and lab in found:
+            # The field once more. With the same value it is read as before (an extra line); with
+            # another one the brief names two owners (dates, titles) and commits to neither (until
+            # 2026-12-11 the second was ignored and "OWNER: <right>" / "OWNER: <wrong>" passed;
+            # external audit 2026-12-11, 4.4.e).
+            again = clean(m.group(2)) if m else ""
+            if cur != "STEPS":
+                if _brief_value(lab, again) != _brief_value(lab, found[lab]):
+                    return False, "field %s is given twice, with two values: %s and %s" % (
+                        lab, _show(found[lab]), _show(again))
+            elif not _BULLET.match(ln):
+                # Under STEPS a line is a step of the list as before - "- Due: inspect VA-63 before
+                # noon" is a step that begins with a word, not a second DUE (second review of
+                # 2026-12-11: the first form of this check failed such a brief). Only where the prompt
+                # says that the line is NOT a step - no list marker, under numbered steps - is it a
+                # second copy of the field; whether the steps are numbered is known after the loop.
+                late.append((lab, again))
         if lab in order and lab not in found:
             found[lab] = clean(m.group(2)) if m else ""
             pos.append(lab)
@@ -1669,6 +1817,9 @@ def g_brief(test, text):
     # 2026-12-07 "- Lock panel PN-85" under the numbered steps - the task the note says to leave out -
     # passed, because the line was not a step.)
     numbered = any(n for _, n in steps)
+    for lab, again in (late if numbered else []):
+        if _brief_value(lab, again) != _brief_value(lab, found[lab]):
+            return False, "field %s is given twice, with two values: %s and %s" % (lab, _show(found[lab]), _show(again))
     loose = [st for st, n in steps if numbered and not n]
     steps = [st for st, n in steps if n or not numbered]
     for lab in order:
@@ -1833,16 +1984,32 @@ def damaged(row):
     return None
 
 
-def is_aborted(row, response=None):
-    """The engine gave up mid-generation: text, but no token count and no stop reason - the same
-    reading as bench/scoring.py is_aborted, written out here. The v2 runners store a null token
-    count and meta.reply_cut for such a reply (repro_meta.ps1, Add-BenchRow)."""
+def transport_failure(row, response=None):
+    """The row records a request that got no generation: ok_http false, or a text the runner wrote
+    as "ERROR: ..." (the row's response; `response` where the row holds none). The reading of
+    bench/scoring.py stop_kind and bench/v2/aggregate.py is_usable; the same in the four checkers of
+    coding, long context, reasoning and text (external audit 2026-12-11, 4.3.c and 6.3)."""
     if not isinstance(row, dict):
         return False
     if row.get("ok_http") is False:
+        return True
+    text = row.get("response") if isinstance(row.get("response"), str) else response
+    return isinstance(text, str) and text.startswith("ERROR:")
+
+
+def is_aborted(row, response=None):
+    """The engine gave up mid-generation: text, but no token count and no stop reason that says the
+    generation ended by itself ("stop") - the same reading as bench/scoring.py is_aborted, written
+    out here. The v2 runners store a null token count and meta.reply_cut for such a reply
+    (repro_meta.ps1, Add-BenchRow). (Until 2026-12-11 only a row with no stop reason at all was
+    aborted, so text with no token count and the stop reason "error" read as finished; the repair
+    of bench/scoring.py after the external audit, 6.3, and this file since then.)"""
+    if not isinstance(row, dict):
+        return False
+    if transport_failure(row, response):
         return False
     text = row.get("response") if isinstance(row.get("response"), str) else response
-    if not isinstance(text, str) or not text.strip() or text.startswith("ERROR:"):
+    if not isinstance(text, str) or not text.strip():
         return False
     count = row.get("eval_count")
     if count is not None:
@@ -1851,14 +2018,19 @@ def is_aborted(row, response=None):
                 return False
         except (TypeError, ValueError, OverflowError):
             return False
-    return not stop_reason(row)
+    return stop_reason(row) != "stop"
 
 
 def stop_kind(test, row, response=None):
     """Why the generation is unfinished - "cap", "length", "aborted" - or None when it finished
     (or when there is no row to tell). The order is that of bench/scoring.py stop_kind: a token
-    count at the budget is the budget, whatever stop reason the row carries next to it."""
-    if not isinstance(row, dict):
+    count at the budget is the budget, whatever stop reason the row carries next to it.
+    A row that records a transport failure (ok_http false, or a text "ERROR: ...") holds no
+    generation and has no stop kind: None, whatever its token count or stop reason says (since
+    2026-12-11, external audit 4.3.c and 6.3 - bench/v2/aggregate.py counted such a sample as "no
+    answer" AND as an unfinished generation). The same in the four checkers of coding, long
+    context, reasoning and text."""
+    if not isinstance(row, dict) or transport_failure(row, response):
         return None
     cap = budget(test, row)
     if cap:
@@ -1881,16 +2053,22 @@ def unfinished_reason(kind, test, row):
     if kind == "length":
         return "unfinished (length): the engine stopped the generation with reason '%s'" % stop_reason(row)
     cut = _meta(row).get("reply_cut")
-    return ("unfinished (aborted): the engine gave up - text without a token count or a stop reason%s"
-            % ("; the runner recorded reply_cut=%s" % cut if cut else ""))
+    why = stop_reason(row)
+    return ("unfinished (aborted): the engine gave up - text without a token count or a stop reason%s%s"
+            % (" that says it finished (the reason is '%s')" % why if why else "",
+               "; the runner recorded reply_cut=%s" % cut if cut else ""))
 
 
 def grade_one(test, response, row=None):
-    """(ok, reason) for one response; see the module docstring for the rules."""
-    if isinstance(row, dict) and row.get("ok_http") is False:
+    """(ok, reason) for one response; see the module docstring for the rules. The order of the
+    questions is that of the four checkers of coding, long context, reasoning and text: transport
+    failure, damaged row, unfinished generation, empty response (since 2026-12-11; until then an
+    empty response was named first, and an empty reply at the token cap or on a damaged row read
+    "empty response" here while the coding checker named the cap or the damage - the verdict was
+    FAIL either way; external audit 4.3.f). A text "ERROR: ..." is a transport failure too (since
+    the second review of 2026-12-11; until then it was graded as a reply and failed as one)."""
+    if transport_failure(row, response):
         return False, NO_ANSWER + " (transport failure)"
-    if not isinstance(response, str) or not response.strip():
-        return False, NO_ANSWER + " (empty response)"
     try:
         bad = damaged(row)
         if bad:
@@ -1898,6 +2076,8 @@ def grade_one(test, response, row=None):
         cut = stop_kind(test, row, response)
         if cut:
             return False, unfinished_reason(cut, test, row)
+        if not isinstance(response, str) or not response.strip():
+            return False, NO_ANSWER + " (empty response)"
         if _reasoning_flood(response) or reasoning_unclosed(response):
             return False, NO_ANSWER + ": the response ends inside its reasoning"
         text = normalize(response)
@@ -2074,12 +2254,18 @@ def score(tests, rows):
 
 
 def main(argv=None):
-    """CLI: python checker.py results.jsonl [tests.json] - per model the sum of the cell scores.
+    """CLI: python checker.py results.jsonl [tests.json] - per model the sum of the cell scores over
+    the tests that are not annulled (a test whose definition carries "annulled" is listed and
+    counts nowhere - since 2026-12-11, external audit 4.3.e). A sum over cells of unequal size, or
+    over a part of the tests, is marked INCOMPLETE - not a suite score.
 
-    Exit code 0; 1 when nothing is scored - the results file is not UTF-8, a line of it is not
-    JSON (named on stderr), or it holds rows of another instance set than the tests file (their
-    number is said); 3 when at least one cell could not be scored (it is listed as an ERROR and is
-    in no sum). A byte-order mark at the start of the results file is ignored."""
+    Exit code - one scheme in the four checkers of coding, long context, reasoning and text
+    (2026-12-11): 0; 1 when nothing is scored - the tests file cannot be read (until 2026-12-11: a
+    traceback), the results file is not UTF-8, a line of it is not JSON (named on stderr), or it
+    holds rows of another instance set than the tests file (their number is said); 2 for a wrong
+    command line; 3 when at least one cell of a test that is not annulled could not be scored (it
+    is listed as an ERROR and is in no sum). A byte-order mark at the start of the results file is
+    ignored."""
     import argparse
     ap = argparse.ArgumentParser(description="Score a results JSONL file with the text checker of Benchmark v2.0 "
                                              "(every cell by the cell rule of bench/scoring.py).")
@@ -2097,9 +2283,14 @@ def main(argv=None):
         print("checker.py: bench/scoring.py is not importable from %s - the cells are scored by the copy of its cell "
               "rule in this file (first usable row per sample, fraction over samples, no mixed cells)." % _BENCH,
               file=sys.stderr)
-    with open(a.tests, encoding="utf-8") as f:
-        doc = json.load(f)
-    tests = {t["id"]: t for t in doc["tests"]}
+    try:                                            # a tests file that cannot be read: a message, exit code 1
+        with open(a.tests, encoding="utf-8") as f:
+            doc = json.load(f)
+        tests = {t["id"]: t for t in doc["tests"]}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print("checker.py: %s is not a tests file that can be read (%s: %s) - nothing was scored"
+              % (a.tests, type(e).__name__, e), file=sys.stderr)
+        return 1
     rows = []
     # utf-8-sig, as the coding, reasoning and long-context checkers open their input: a results file
     # that begins with a byte-order mark (Windows PowerShell 5.1 writes one into every file it creates
@@ -2132,33 +2323,45 @@ def main(argv=None):
                  ", ".join("%d row(s) of set %r" % (n, k) for k, n in sorted(strangers.items()))), file=sys.stderr)
         return 1
     cells, errors = score(tests, rows)
+    annulled = [tid for tid in tests if tests[tid].get("annulled")]
+    counted = [tid for tid in tests if tid not in annulled]
+    if annulled:
+        print("annulled, in no sum and no count: " + ", ".join(annulled))
     unscored = 0
     for model in sorted(set(cells) | set(errors), key=str):
-        total, fails = 0.0, []
+        total, fails, ks = 0.0, [], set()
         for tid in tests:
             s = cells.get(model, {}).get(tid)
             if s is None:
                 continue
-            total += s["frac"]                  # the pass fraction of the cell
+            if tid not in annulled:
+                total += s["frac"]              # the pass fraction of the cell
+                ks.add(s["k"])
             if s["frac"] < 1:
                 why = s["lost"][0][:70]
                 if s["k"] > 1:
                     why = "%d of %d samples pass; first lost sample: %s" % (s["k"] - len(s["lost"]), s["k"], why)
-                fails.append("%s %.2f (%s)" % (tid, s["frac"], why))
+                fails.append("%s %.2f (%s)%s" % (tid, s["frac"], why, "  [annulled: in no sum]" if tid in annulled else ""))
         bad = [(tid, errors[model][tid]) for tid in tests if tid in errors.get(model, {})]
-        have = len(cells.get(model, {}))
+        hurt = [tid for tid, _ in bad if tid not in annulled]
+        have = sum(1 for tid in counted if tid in cells.get(model, {}))
+        ks = sorted(ks)
         note = ""
-        if bad:
-            note = "   [%d cell(s) NOT scored - see ERROR]" % len(bad)
-        elif have < len(tests):
+        if hurt:
+            note = "   [%d cell(s) NOT scored - see ERROR]" % len(hurt)
+        elif have < len(counted):
             # as the reasoning checker prints it: a sum over a part of the tests is not a suite score
-            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (have, len(tests))
-        print("%-60s %6.2f / %d%s" % (model, total, len(tests), note))
+            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (have, len(counted))
+        elif len(ks) > 1:
+            # cells of unequal size: the sum is not a suite score either (the coding and long-context
+            # checkers and aggregate.py say the same; external audit 2026-12-11, 4.3.i)
+            note = "   [INCOMPLETE: cells hold %d to %d samples - not a suite score]" % (ks[0], ks[-1])
+        print("%-60s %6.2f / %d%s" % (model, total, len(counted), note))
         for f_ in fails:
             print("      " + f_)
         for tid, problem in bad:
-            print("      ERROR %s: not scored - %s" % (tid, problem))
-        unscored += len(bad)
+            print("      ERROR %s: not scored - %s%s" % (tid, problem, "  [annulled: in no count]" if tid in annulled else ""))
+        unscored += len(hurt)
     return 3 if unscored else 0
 
 
