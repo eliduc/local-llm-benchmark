@@ -5099,7 +5099,7 @@ def self_test():
     fixture_esc = "x = " + q + esc + "006cive-" + "0123456789ab" + q
     expect(not check_text("v2/coding/selftest.py", fixture_esc, ctx, {}), "the fixture fingerprint of a v2 selftest, written with an escape, was reported")
     expect([k for _, _, k, _ in check_text("v2/coding/gen.py", fixture_esc, ctx, {})] == ["live-fingerprint"],
-           "the fixture fingerprint written with an escape is allowed outside the selftests")
+           "the fixture fingerprint written with an escape is reported outside the selftests (allowed only in them)")
     got = check_text("x.json", "{\n  " + q + "a" + q + ": 1,\n  " + q + "set" + q + ": " + q + esc + "006cive" + q + "\n}", ctx, {})
     expect([(n, k) for n, _, k, _ in got] == [(3, "live-set")], "a head written with escapes must be reported on its own line")
     for text in ("{" + q + "set" + q + ": " + q + "public" + q + "}", "set:\n  public\n", "{" + q + "set" + q + ": " + q + esc + "0070ublic" + q + "}",

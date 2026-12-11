@@ -616,12 +616,13 @@ Check "none of these runs started the copy tool" (Never-Copied) ""
 Write-Output "P  the gate: a private item in a file that would be published stops the run with exit code 16, before the copy step"
 Check "publish_gate.py lies next to this script, and its two markers for a knowledge page could be read from it" ((Test-Path -LiteralPath $GateScript -PathType Leaf) -and ($MarkerPublic -like '<meta name=*content="public">') -and ($MarkerPrivate -like '<meta name=*content="private*">') -and ($MarkerPublic -ne $MarkerPrivate)) ($MarkerPublic + "`n" + $MarkerPrivate)
 # The PDF cases of the external audit 5.2 (2026-12-11), read with each installed reader by the gate's own test: a stream of
-# UTF-8 Cyrillic text, a Cyrillic part after 4000 ASCII bytes, XMP metadata (also with pypdf), an incremental update, /Annots
-# as a reference or to null, and reader 'fitz' asked for without PyMuPDF.
+# UTF-8 Cyrillic text, a Cyrillic part after 4000 ASCII bytes, XMP metadata (also with pypdf, and behind /ASCIIHexDecode, which
+# only the reader's own XMP read decodes), an incremental update, /Annots as a reference or to null, reader 'fitz' asked for
+# without PyMuPDF, and a pypdf too old to have PdfReader.attachments. 14 lines with one reader installed, 25 with both.
 $pt = Invoke-Python @($GateScript, "--pdf-self-test")
 $ptOk = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+ok\s' }).Count
 $ptFail = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+FAIL\s' }).Count
-Check ("the gate's PDF self-test passes with every installed reader ({0} cases ok): a stream of UTF-8 Cyrillic text and a Cyrillic part after 4000 ASCII bytes are read as UTF-8, XMP metadata is read with pypdf too, the old revision of an incremental update is read, /Annots as a reference, to nothing or to null is read with pypdf, and reader 'fitz' without PyMuPDF is an error (old: each of them passed a private item, or stopped the gate with an AttributeError)" -f $ptOk) (($pt.Code -eq 0) -and ($ptFail -eq 0) -and ($ptOk -ge 12) -and ($pt.Out -match "publish gate: PDF self-test OK")) ($pt.Out + "`n" + $pt.Err)
+Check ("the gate's PDF self-test passes with every installed reader ({0} cases ok): a stream of UTF-8 Cyrillic text and a Cyrillic part after 4000 ASCII bytes are read as UTF-8, XMP metadata is read with pypdf too (also ASCII XMP behind /ASCIIHexDecode, which the stream pass does not decode), the old revision of an incremental update is read, /Annots as a reference, to nothing or to null is read with pypdf, reader 'fitz' without PyMuPDF is an error, and a pypdf without PdfReader.attachments is an error that names the pypdf needed (old: each of them passed a private item, or stopped the gate with an AttributeError)" -f $ptOk) (($pt.Code -eq 0) -and ($ptFail -eq 0) -and ($ptOk -ge 14) -and ($pt.Out -match "publish gate: PDF self-test OK")) ($pt.Out + "`n" + $pt.Err)
 
 # The lines the gate printed about one file: from its "ok" / "REFUSED" / "CANNOT CHECK" line to the next one.
 function Gate-Block([string]$Text, [string]$FileName) {

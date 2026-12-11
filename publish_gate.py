@@ -106,7 +106,9 @@ and missing, the gate's own samples are no longer found by its patterns, or the 
 Everything but 0 means: do not publish. The last line of a run that found nothing is
 "publish gate: PASSED - no private item in N file(s)."; publish.ps1 wants that line as well as exit code 0.
 
-Python 3. No third-party module is needed for text files; PyMuPDF or pypdf for PDFs.
+Python 3. No third-party module is needed for text files; PyMuPDF or pypdf for PDFs. pypdf must be 3.5.0
+or later (the first with PdfReader.attachments; tested with 6.13.3): an older one is named and not used, exit
+code 2 (external audit 5.2, 2026-12-11).
 """
 import base64
 import bisect
@@ -1037,8 +1039,17 @@ def _pdf_null(o):
     return o
 
 
+# The first pypdf that has PdfReader.attachments, which _pypdf_parts reads (its changelog: 3.5.0, "Add reader.attachments
+# public interface"). The gate is tested with pypdf 6.13.3. An older one (PyPDF2 3.0.1 installed under the name pypdf)
+# stopped the gate with an AttributeError; now it is named with this version (external audit 5.2, 2026-12-11).
+PYPDF_MIN = "3.5.0"
+
+
 def _pypdf_parts(pypdf, path):
     parts = []
+    if not hasattr(pypdf.PdfReader, "attachments"):
+        raise GateError("pypdf %s cannot read every part of %s: it has no PdfReader.attachments. Install pypdf %s or later "
+                        "(tested: 6.13.3), or PyMuPDF" % (getattr(pypdf, "__version__", "?"), os.path.basename(path), PYPDF_MIN))
     rd = pypdf.PdfReader(path)
     if rd.is_encrypted:
         try:
@@ -1401,9 +1412,19 @@ def pdf_self_test(say=print):
         raw = b"q 1 0 0 1 0 0 cm " * 300 + (cyr + cred + ".").encode("utf-8")
         p = write("late_cyrillic.pdf", _sample_pdf(_sample_objs(extra=[_sample_stream(raw)]))[0])
         expect("a stream whose first 4000 bytes are ASCII and whose Cyrillic part holds a credential", p, "refused", "token")
-        # 5.2.3a: XMP metadata with Cyrillic and an address - pypdf reads the XMP as PyMuPDF does
+        # 5.2.3a: XMP metadata with Cyrillic and an address. The stream pass of 5.2.1 refuses this file with any reader,
+        # so it does not hold the XMP read of the pypdf path; the next case does
         p = write("xmp.pdf", _sample_pdf(_sample_objs(xmp=_sample_xmp(cyr + " host " + _S_LAN)))[0])
         expect("XMP metadata of Cyrillic text with a private address in it", p, "refused", "ipv4-address")
+        # 5.2.3a: ASCII XMP behind /ASCIIHexDecode, a filter the stream pass does not decode: only the reader's own read
+        # of /Metadata finds the address (a check of a sceptic, 2026-12-11: without the XMP read in _pypdf_parts, and
+        # on the code before the audit, pypdf passed this file)
+        hexed = _sample_xmp("build note host " + _S_LAN).hex().encode() + b">"
+        objs = _sample_objs(xmp=b"")
+        objs[5] = (b"<< /Length %d /Filter /ASCIIHexDecode /Type /Metadata /Subtype /XML >>\nstream\n" % len(hexed)
+                   + hexed + b"\nendstream")
+        p = write("xmp_hex.pdf", _sample_pdf(objs)[0])
+        expect("ASCII XMP metadata behind /ASCIIHexDecode with a private address in it", p, "refused", "ipv4-address")
         # 5.2.1 (refuter R4): an incremental update replaced that XMP with a clean one; the old one stays in the bytes
         objs = _sample_objs(xmp=_sample_xmp(cyr + " host " + _S_LAN))
         body, x1 = _sample_pdf(objs)
@@ -1442,6 +1463,28 @@ def pdf_self_test(say=print):
         say("  %-4s  reader 'fitz' asked for while PyMuPDF cannot be imported: %s" % ("ok" if good else "FAIL", got[0]))
         if not good:
             problems.append("reader 'fitz' without PyMuPDF: %s (expected an error, not another reader)" % (got,))
+        # 5.2.3b: a pypdf too old to have PdfReader.attachments (PyPDF2 3.0.1 under the name pypdf) is named with the
+        # version that is needed, before it reads anything
+        class _OldReader(object):
+            def __init__(self, *a, **k):
+                raise AssertionError("an old pypdf was asked to read the file")
+        keep = {m: sys.modules.get(m, "absent") for m in ("fitz", "pypdf")}
+        sys.modules["fitz"] = None
+        sys.modules["pypdf"] = type(sys)("pypdf")
+        sys.modules["pypdf"].PdfReader = _OldReader
+        sys.modules["pypdf"].__version__ = "3.0.1"
+        try:
+            got = verdict(p, "pypdf")
+        finally:
+            for m, v in keep.items():
+                if v == "absent":
+                    del sys.modules[m]
+                else:
+                    sys.modules[m] = v
+        good = got[0] == "cannot" and ("pypdf %s or later" % PYPDF_MIN) in got[1] and "3.0.1" in got[1]
+        say("  %-4s  a pypdf without PdfReader.attachments: %s, naming pypdf %s" % ("ok" if good else "FAIL", got[0], PYPDF_MIN))
+        if not good:
+            problems.append("a pypdf without PdfReader.attachments: %s (expected an error that names pypdf %s)" % (got, PYPDF_MIN))
         # the old rule stays: a stream whose first 4000 bytes are ASCII and the rest binary is still read; binary is not
         tail = bytes(range(128, 256)) * 40
         st = _stream_texts(b"BT (" + _S_DOC.encode() + b") Tj ET " * 600 + tail)
