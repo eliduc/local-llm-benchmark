@@ -1305,6 +1305,22 @@ def part_arms_and_sets():
         with open(path, "w", encoding="utf-8-sig") as f:
             f.write(json.dumps(own[0]) + "\n\n" + json.dumps(own[1]) + "\n")
         check(len(A.read_rows(path)) == 2, "a file with a byte-order mark and an empty line is read")
+        # integration of the fixes of 2026-12-12 (note of 4.3.a): a meta that is neither null nor an object stops
+        # everything, as in the coding, long-context and agentic checkers; a null meta is no meta and is read
+        said = []
+        for meta in ("a text", [1], 5, True):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps(own[0]) + "\n" + json.dumps(dict(own[1], meta=meta)) + "\n")
+            try:
+                A.read_rows(path)
+                said.append((meta, "read"))
+            except A.InputError as e:
+                said.append((meta, "line 2" in str(e) and "not an object" in str(e)))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(own[0], meta=None)) + "\n")
+        check(said == [(m, True) for m in ("a text", [1], 5, True)] and len(A.read_rows(path)) == 1,
+              "a row whose meta is not an object stops the aggregation with its line named; a null meta is read "
+              "(until 2026-12-12 such a row was read with an empty meta and the reasoning and text checkers graded it): %s" % (said,))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -4875,7 +4891,21 @@ def part_audit_1211_pilot():
           and P.run_looks_like_loop({"response": "\n".join(["Let me check."] * 5), "meta": {"thinking_tail": think}}) is None,
           "the end of the generation decides: a loop the model left behind before 40 new lines is no loop; a loop before a short "
           "response ('42', '') is one; a response that loops is one; five repeated lines are too few to judge")
-    aliased =[{"n": i, "tool": "read_file", "ok": True} for i in range(1, 9)]
+    # A response that loops after 12,000 characters of new reasoning in meta.thinking_tail - the row the runners write for
+    # every reasoning model since 2026-12-11: the tail fills the window of looks_like_loop when the parts are joined, so the
+    # joined view alone called a looping answer of 30 lines (or one line of 4,000 characters) an honest cut (sceptic of the
+    # fix, round 2; integration 2026-12-12). The text judged before 2026-12-11 - thinking and response - decides there too.
+    long_tail = "\n".join("thought %04d: a new consideration about the task at hand" % i for i in range(260))[:12000]
+    one_line = "\n".join(["Answer: the value is computed from the table below and the result is final."] * 30)
+    one_long = "Answer: " + "the same words again " * 200
+    check(len(long_tail) == 12000
+          and P.run_looks_like_loop({"response": one_line, "meta": {"thinking_tail": long_tail}}) == "text"
+          and P.run_looks_like_loop({"response": one_long, "meta": {"thinking_tail": long_tail}}) == "text"
+          and P.run_looks_like_loop({"response": one_line, "meta": {}}) == "text"
+          and P.run_looks_like_loop({"response": fresh, "meta": {"thinking_tail": long_tail}}) is None,
+          "a looping answer after a 12,000-character reasoning tail is a loop: 30 repeated lines, or one line of %d characters "
+          "(an answer of new lines after the same tail is none)" % len(one_long))
+    aliased = [{"n": i, "tool": "read_file", "ok": True} for i in range(1, 9)]
     pathed = [{"n": i, "tool": "read_file", "ok": True, "path": "src/a.py"} for i in range(1, 9)]
     check(P.call_rounds(aliased) == [1] * 8 and not P.calls_look_like_loop(aliased) and P.calls_look_like_loop(pathed)
           and P.call_rounds([{"n": 1, "tool": "run_tests", "ok": True}, {"n": 2, "tool": "run_tests", "ok": True}]) == [1, 2],

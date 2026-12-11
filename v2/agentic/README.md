@@ -924,7 +924,7 @@ Exit codes of `checker.py` - since 2026-12-11 the scheme of the four other check
 
 | code | meaning |
 |---|---|
-| 0 | every cell was scored |
+| 0 | every cell was scored. A model may still be INCOMPLETE - rows for a part of the tasks, or cells of unequal size: then a line `INCOMPLETE <model>: ...` below the table says that its mean pass rate is no suite score, as the four other checkers say it (since the integration of the fixes of the external audit, 2026-12-12, 4.3.h; before, only the column "tasks run" showed it) |
 | 1 | nothing was scored, no table: there is no results file at the path given (asked before any container is started; a batch that was stopped in its first run leaves only `<out>.errors.jsonl`, and the message says so); the tests file or the results file cannot be read (not there, not JSON, not UTF-8); a line of the results file is not a row (not JSON, JSON that is not an object, a row whose `meta` is not an object or whose model or test id is not a text - the message names the lines); or the place the replay runs in fails, at its start-up check or while it is in use |
 | 2 | the command line is wrong, or does not say where a replay may run (`--isolation` missing, `--isolation none` without `--accept-no-isolation`, an image name that is none) |
 | 3 | a cell of a task that is not annulled could not be scored: `ERROR` in the table, in no mean |

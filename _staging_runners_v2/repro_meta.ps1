@@ -1478,13 +1478,14 @@ function Test-BenchRowAnswer($Row) {
 #     rule (the text after the last </think> when no <think> is left) - is NOT done here: the readers do
 #     it at grade time (response_norm.normalize / delivered_text), on the stored text.
 #   What that means for an unfinished reply, said plainly because the first account of these fixes got
-#   it wrong: final_channel's generic fallback takes the text after the last <|message|>, so a reply
-#   that ends inside its analysis channel ("<|channel|>analysis<|message|>We need ...", or
-#   "<|start|>assistant to=self<|message|>draft") loses that marker here - exactly as it loses it in the
-#   reader, whose normalize() runs final_channel first on the raw text too. Storing such a text raw would
-#   not change what the text and reasoning graders judge; changing what they judge is a change of
-#   response_norm, a file of the frozen v1 tables. Only the coding and WTF rows keep the marker, because
-#   their grader (grader.answer_text) reads it and they are now stored as they came.
+#   it wrong: a reply that ends inside its analysis channel ("<|channel|>analysis<|message|>We need ...",
+#   or "<|start|>assistant to=self<|message|>draft") comes back as an open "<think>" block here, exactly
+#   as response_norm.final_channel returns it since protocol v4.2 (audit 3.1.2; until the integration of
+#   2026-12-12 this copy, like response_norm before v4.2, dropped the marker and kept the draft as text).
+#   Since v4.2 the readers also look for a harmony channel only outside closed reasoning (audit 3.1.3);
+#   this copy cannot see reasoning, so bench_lcpp_suite.ps1 keeps a reply that holds a reasoning marker
+#   as it came and leaves it to the readers. Only the coding and WTF rows are never cut, because their
+#   grader (grader.answer_text) reads the markers itself.
 # Remove-BenchThinkBlocks: the text without its <think>...</think> blocks - what
 # [regex]::Replace($t, '<think>.*?</think>', '', 'Singleline, IgnoreCase') returns, in one pass over the
 # tags. That regex scans to the end of the text from every opening tag that is never closed: 8,000 such
@@ -1506,14 +1507,26 @@ function Remove-BenchThinkBlocks([string]$Text) {
 }
 # response_norm.final_channel: the last to=user channel; else the last named "final" channel (the
 # llm-jp dialect, whose blocks end in <|end|>); else the last <|message|> block; else the text as it is.
+# A last block that is a REASONING block (analysis / to=self) and runs to the end of the text without a
+# terminator comes back as an open "<think>" block, as response_norm.final_channel returns it since
+# protocol v4.2 (audit 3.1.2): the model never left its reasoning (integration of the fixes, 2026-12-12).
 function Get-BenchFinalChannel([string]$Text) {
   if ([string]::IsNullOrEmpty($Text)) { return $Text }
   $end = '(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>|$)'
-  foreach ($pat in @(('to=user<\|message\|>(.*?)' + $end), ('<\|channel\|>\s*final\s*<\|message\|>(.*?)' + $end), ('<\|message\|>(.*?)' + $end))) {
+  foreach ($pat in @(('to=user<\|message\|>(.*?)' + $end), ('<\|channel\|>\s*final\s*<\|message\|>(.*?)' + $end))) {
     $ms = [regex]::Matches($Text, $pat, 'Singleline')
     if ($ms.Count -gt 0) { return $ms[$ms.Count - 1].Groups[1].Value.Trim() }
   }
-  return $Text
+  $ms = [regex]::Matches($Text, ('<\|message\|>(.*?)' + $end), 'Singleline')
+  if ($ms.Count -eq 0) { return $Text }
+  $last = $ms[$ms.Count - 1]
+  # response_norm: nothing but blanks after the block, no terminator at its end, and a reasoning head in
+  # the 200 characters in front of it (searched as Python searches it: the text before the block, from 200 back)
+  $open = ([string]::IsNullOrWhiteSpace($Text.Substring($last.Index + $last.Length)) -and
+           ($last.Value -notmatch '(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>)\z') -and
+           ([regex]::new('(?:<\|channel\|>\s*analysis\b[^<]*|\bto=self\s*)\z', 'IgnoreCase').Match($Text.Substring(0, $last.Index), [Math]::Max(0, $last.Index - 200)).Success))
+  if ($open) { return ("<think>" + $last.Groups[1].Value.Trim()) }
+  return $last.Groups[1].Value.Trim()
 }
 # Token budget a stored row was generated under, for the retry runners' "was it cut at its cap?" - the
 # same lookup as scoring.budget(): meta.num_predict, else n_predict, else max_tokens; a row that records

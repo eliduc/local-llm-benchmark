@@ -726,6 +726,10 @@ def load_rows(resfiles=RESFILES, bench=BENCH, tests=None, warn=None, allow_sampl
         (scoring.budget gives None for it). Any row of the file, scored or not, a retry included,
         and no model is exempt: run_conditions registers a run measured under other conditions,
         not a record that cannot be read;
+      * a row in another form that scoring.record_problem names: a meta.retrunc that is not a JSON
+        boolean (the text "false" was read as a set flag), an eval_count that is a boolean (true
+        was read as one token). Since 2026-12-12 (external audit of 2026-12-11, 6.3.a / 6.3.e; the
+        graders' command lines refused such rows from 2026-12-11); no stored row has either form;
       * a row carries a `sample` index. The published tables are one generation per cell by
         definition: a model scored on k samples has a fractional score that falls between the
         tiers of 220 models scored on one, and a one-sample top-up of an existing cell would
@@ -782,6 +786,14 @@ def load_rows(resfiles=RESFILES, bench=BENCH, tests=None, warn=None, allow_sampl
                         "nor the budget of its tier is taken in its place. The runners of the tables record the budget "
                         "they sent, a positive number: repair the row or remove it from %s."
                         % (f, no, m, tid, bad_budget, f))
+                # the other forms scoring.record_problem names (integration of the fixes of the external audit,
+                # 2026-12-12, 6.3.a / 6.3.e: the graders' command lines refused them, this path read them)
+                bad_record = scoring.record_problem(r)
+                if bad_record:
+                    raise StudyDataError(
+                        "%s line %d (model %r, test %r): %s. No runner writes such a row, and the scoring cannot read "
+                        "it as it stands (a text 'false' read as a set retry flag, true read as one token): repair "
+                        "the row or remove it from %s." % (f, no, m, tid, bad_record, f))
                 if is_study_row(r):
                     raise StudyDataError(
                         "%s line %d (model %r, test %r) is a row of the sampling study (protocol stamp "

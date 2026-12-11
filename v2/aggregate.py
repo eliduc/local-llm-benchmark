@@ -292,7 +292,12 @@ class MixedCell(ValueError):
 # =============================================================================================
 def read_rows(path):
     """Every row of a results file, in file order. A line that is not JSON stops everything: a
-    row left out could raise a cell's score."""
+    row left out could raise a cell's score. So does a row whose meta is there and is neither
+    null nor an object: meta is where a row records its budget, its sampling and whether it is a
+    retry, and the checkers of reasoning and text would grade such a row as if it recorded none
+    (the coding and long-context checkers raise UnreadableRow for it, the agentic checker scores
+    nothing). Until the integration of the fixes of the external audit (2026-12-12, note of 4.3.a)
+    it was read here with an empty meta; no stored v2.0 row has the form."""
     rows = []
     try:
         with open(path, encoding="utf-8-sig") as f:
@@ -305,6 +310,9 @@ def read_rows(path):
                     raise InputError("%s: line %d is not JSON (%s) - nothing was scored" % (path, n, e))
                 if not isinstance(row, dict):
                     raise InputError("%s: line %d is not a JSON object - nothing was scored" % (path, n))
+                if row.get("meta") is not None and not isinstance(row.get("meta"), dict):
+                    raise InputError("%s: line %d has a meta that is not an object (%s) - nothing was scored"
+                                     % (path, n, type(row.get("meta")).__name__))
                 rows.append(row)
     except UnicodeDecodeError as e:
         raise InputError("%s is not UTF-8 text (%s) - nothing was scored" % (path, e))

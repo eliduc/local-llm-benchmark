@@ -196,7 +196,12 @@ function Flush($s){ ($s|ConvertTo-Json -Compress)|Set-Content $statusF -Encoding
 # RIGHT (Muse-Glimmer text scored 5/10 instead of 9/10 before this). Keep only the final to=user channel.
 function Final-Channel([string]$r){
   # response_norm.final_channel, exactly (repro_meta.ps1 Get-BenchFinalChannel): until 2026-12-11 this
-  # copy lacked the <|end|> / <|return|> ends and the named "final" channel (external audit 2.1.b)
+  # copy lacked the <|end|> / <|return|> ends and the named "final" channel (external audit 2.1.b).
+  # A reply that also holds a reasoning marker of any dialect response_norm folds is kept as it came: the
+  # readers look for the channel outside the closed reasoning only (response_norm.normalize, protocol v4.2,
+  # audit 3.1.3), and a channel the model quoted while thinking is not its answer. This copy cannot see
+  # the reasoning, so the readers cut such a reply at grade time (integration of the fixes, 2026-12-12).
+  if ($r -match '(?i)</?think>|</?thinking>|</?seed:think>|</?ifm\|think|<\|content_thinking\|>|<\|end_message\|>|<\|channel>|<channel\|>') { return $r }
   return (Get-BenchFinalChannel $r)
 }
 # BACKEND PARITY with the Ollama runners. Ollama's /api/generate puts reasoning in a separate `.thinking`

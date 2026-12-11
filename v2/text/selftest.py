@@ -2368,6 +2368,23 @@ def check_audit_1211_review2(suite, refs, T, row, g, ta, good_a, brief, head, ot
     ok, why = g("t01_region_totals", good + '\n\nShape: [{"%s": str}]' % keys[0])
     check(not ok and "does not parse" in why, "review 4.4.i, as before 2026-12-11: a remark on the shape whose key stands in "
           "quotes is read as a broken final (a known limit, README)", why)
+    # 4.4.i: the window of 1,000 characters is for the new forms only - a broken final whose first quoted key stands 1,100
+    # blanks or line breaks after its bracket failed on 931675d and must still fail (the window alone let the wrong final
+    # pass and graded the right draft above it; integration of 2026-12-12)
+    wrong01 = json.loads(json.dumps(t01["expected"]))
+    wrong01[0][keys[-1]] = (wrong01[0][keys[-1]] + 1) if isinstance(wrong01[0][keys[-1]], int) else "x"
+    body01 = json.dumps(wrong01)[1:].replace("}]", "},]")
+    for gap, what in ((" " * 1100, "1,100 blanks"), ("\n" * 1100, "1,100 line breaks"), (" " * 10, "10 blanks")):
+        ok, why = g("t01_region_totals", "Draft:\n" + json.dumps(t01["expected"]) + "\nFinal answer:\n[" + gap + body01)
+        check(not ok and "does not parse" in why, "review 4.4.i: a right draft, then a broken final whose first quoted key "
+              "stands %s after its bracket, fails as on 931675d (the window does not hide it)" % what, why)
+    for what, text in (("'[' and 200,000 blanks", "[" * 1000 + " " * 200000), ("5,000 x '[' and 40 blanks", ("[" + " " * 40) * 5000)):
+        t0 = time.process_time()
+        for want in (list, dict):
+            checker.json_answer(text, want, records=want is list, keys=keys)
+        dt = time.process_time() - t0
+        check(dt < 2.0, "review 4.4.i: the unwindowed pattern of 931675d stays linear: json_answer reads %s in %.2f s of CPU "
+              "time (limit 2 s)" % (what, dt))
     # 4.4.e: a labelled line under STEPS is a step, unless the steps are numbered and it carries no list marker
     lines_b = brief.splitlines()
     idx = [i for i, l in enumerate(lines_b) if re.match(r"\d+\. ", l)]

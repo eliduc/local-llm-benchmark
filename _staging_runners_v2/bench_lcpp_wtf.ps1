@@ -169,7 +169,7 @@ foreach ($id in $order) {
   Flush ([ordered]@{phase="test";model=$Model;suite="wtf";test_id=$id;idx=$n;total=$tot;vram=$P.smi;updated=(Get-Date -Format HH:mm:ss)})
   # temperature 0.2 / top_p 0.9 / top_k 40, as every llama.cpp runner pins them (New-LcppBody)
   $bh = New-LcppBody -Prompt $t.prompt -MaxTokens $WtfMaxTok
-  $body = $bh | ConvertTo-Json -Depth 6
+  $body = ConvertTo-BenchAsciiJson ($bh | ConvertTo-Json -Depth 6)   # ASCII on the wire (2.4.a)
   $discarded = $null
   for ($attempt=1; $attempt -le 2; $attempt++) {
     # the envelope and where the server was started are on record in every row

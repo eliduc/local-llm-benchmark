@@ -60,7 +60,10 @@ Exit code - the scheme of the four other checkers of bench/v2 (since 2026-12-11,
 4.3.g / 4.3.i; until then this program said 2 for a missing results file and for a failed
 isolation, 0 after skipping lines that were not rows, and ended in a traceback on a tests file
 or a results file it could not read):
-  0  every cell was scored;
+  0  every cell was scored (a model may still be INCOMPLETE - rows for a part of the tasks, or
+     cells of unequal size: a line "INCOMPLETE <model>: ..." below the table says that its mean
+     is not a suite score, as the four other checkers say it; since the integration of the
+     fixes of the external audit, 4.3.h, 2026-12-12);
   1  nothing was scored: a tests or results file that is not there or cannot be read (not
      UTF-8), a line of the results file that is not a row (not JSON, not an object, a meta that
      is not an object, a model or test id that is not a text - the message names the lines), or
@@ -771,6 +774,19 @@ def main(argv=None):
         if model in cut:
             print("unfinished generations of %s (each a failed sample): %s" % (
                 model, "; ".join("%d x %s" % (cut[model][k], harness.STOP_KIND_TEXT[k]) for k in sorted(cut[model]))))
+    # A mean over a part of the tasks, or over cells of unequal size, is no suite score: said per model, as the
+    # four single-turn checkers say it (external audit of 2026-12-11, 4.3.h; until the integration of the fixes,
+    # 2026-12-12, such a mean stood in the table with nothing but "tasks run" next to it). A model with a cell that
+    # was not scored is named by its ERROR lines instead.
+    for model in models:
+        if any(tid in errors.get(model, {}) for tid in counted):
+            continue
+        have = [table[model][tid] for tid in counted if tid in table.get(model, {})]
+        ks = sorted({c["k"] for c in have})
+        if len(have) < len(counted):
+            print("INCOMPLETE %s: rows for %d of %d tasks - its mean pass rate is not a suite score" % (model, len(have), len(counted)))
+        elif len(ks) > 1:
+            print("INCOMPLETE %s: its cells hold %d to %d samples - its mean pass rate is not a suite score" % (model, ks[0], ks[-1]))
     unscored = 0
     for model in models:
         for tid in counted:

@@ -1200,6 +1200,23 @@ def test_study_guard(root, code):
         check(how.startswith("refused") and "results_new.jsonl line 2" in how and "'strmeta'" in how and "`meta` field is" in how and "not an object" in how,
               "a row whose meta is %s stops the load with a message that names file, line and model (old: accepted here, then an "
               "AttributeError from scoring.is_retry when the cell is scored)" % type(bad_meta).__name__)
+    # the other forms scoring.record_problem names stop the load too (integration of the fixes of 2026-12-12, external
+    # audit 6.3.a / 6.3.e: the graders' command lines refused them, load_rows read "false" as a set retry flag and true
+    # as one token); a JSON boolean retrunc and a number eval_count are read as before
+    said = []
+    for i, (label, odd_row) in enumerate((("retrunc 'false'", row("oddrow", t1, "PASS", meta={"num_predict": 20000, "retrunc": "false"})),
+                                           ("eval_count true", dict(row("oddrow", t1, "PASS"), eval_count=True)))):
+        d = mk("record_problem_%d" % i, [row("alpha", t1, "PASS"), odd_row])
+        try:
+            MT.load_rows(["results_new.jsonl"], d)
+            said.append((label, "accepted"))
+        except MT.StudyDataError as e:
+            said.append((label, "results_new.jsonl line 2" in str(e) and "'oddrow'" in str(e)
+                         and ("retrunc" in str(e) if "retrunc" in label else "boolean" in str(e))))
+    d = mk("record_problem_fine", [row("alpha", t1, "PASS"), row("fine", t1, "PASS", meta={"num_predict": 20000, "retrunc": False})])
+    check(said == [("retrunc 'false'", True), ("eval_count true", True)] and sorted(m for m, _ in loaded(d)) == ["alpha", "fine"],
+          "a row with meta.retrunc 'false' or eval_count true stops the load with file, line and model named (scoring.record_problem); "
+          "a JSON boolean retrunc is read (until 2026-12-12 load_rows read both forms): %s" % (said,))
     try:
         scoring.is_retry({"tier": "new", "meta": "temp=0.2"})
         died = False

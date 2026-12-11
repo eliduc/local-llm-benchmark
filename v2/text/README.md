@@ -411,12 +411,16 @@ them is a question of reading leniently, and `selftest.py` checks each with the 
   with a trailing comma, single quotes or a missing bracket did already, and as the same value alone always did.
   Second review of 2026-12-11: the first form of the pattern read a run of `//` or `#` in more than one way and its
   time grew exponentially (`[` and 20 pairs `//`: 28 s); each comment is now read in one way only, the opener is
-  looked at over its next 1,000 characters, and `selftest.py` times the runs that showed it. A remark on the shape of
-  the answer with keys without quotes before the name of a type (`Shape used: [{region: str, units: int}]`) is no
-  final answer and does not fail a right reply. Known limits, both failing closed: a remark of that kind whose keys
-  stand in quotes (`[{"region": str}]`) is still read as a broken final, as before 2026-12-11; a broken final whose
-  bare keys stand before type-like bare values, or whose first key lies more than 1,000 characters after its
-  bracket, is not recognised and the draft before it is graded, as before 2026-12-11.
+  looked at over its next 1,000 characters for the new forms, and `selftest.py` times the runs that showed it. The
+  form read before 2026-12-11 - blanks and a key in quotes - is still looked at over any distance (its pattern is
+  linear), so a broken final with 1,100 blanks or line breaks before its first key fails as it did then (integration
+  of 2026-12-12; the window alone had let it pass). A remark on the shape of the answer with keys without quotes
+  before the name of a type (`Shape used: [{region: str, units: int}]`) is no final answer and does not fail a right
+  reply. Known limits: a remark of that kind whose keys stand in quotes (`[{"region": str}]`) is still read as a
+  broken final, as before 2026-12-11 (this fails closed); a broken final whose bare keys stand before type-like bare
+  values, or whose first key lies behind a comment or stands without quotes more than 1,000 characters after its
+  bracket, is not recognised and the draft before it is graded (this fails open, as every such form did before
+  2026-12-11, when no comment and no key without quotes was recognised at all).
 - **The copy of `bench/response_norm.py`** (3.1.1.a, 3.1.1.c, 3.1.2, 3.1.3, 3.1.4.a, 3.1.4.b; second review of
   2026-12-11). The copy in `checker.py` follows the repair of `bench/response_norm.py` (commit b74ee36 of that
   repair): a second Gemma-4 or Inkling-2 terminator ends a block that is not reasoning instead of erasing the answer

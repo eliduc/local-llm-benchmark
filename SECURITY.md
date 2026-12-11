@@ -301,8 +301,10 @@ and 1.7, none of it was run for this file).
   connection lost while the command ran, a daemon that has stopped answering: each is a
   failure of the stand. The run becomes an error row (`ended_by: isolation_error`) in the
   error file, never in the results file, and the batch stops with `ISOLATION FAILED` and exit
-  code 2; a replay by `checker.py` that meets the same failure ends with exit code 2 and no
-  table. The command is not run on the host instead. With 1.4 a daemon that went away after
+  code 2; a replay by `checker.py` that meets the same failure ends with no table and exit
+  code 1 (exit code 2 until 2026-12-11, when the external audit gave the agentic checker the
+  exit-code scheme of the other four checkers of Benchmark v2.0). The command is not run on
+  the host instead. With 1.4 a daemon that went away after
   the start-up check produced FAIL rows, and the replay failed rows that had passed.
   The price, as the README states it: code a model wrote can stop a batch by printing one of
   docker's own failure texts; that run is an error row, visible, and can produce no pass.

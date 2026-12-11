@@ -247,10 +247,13 @@ def _n_fold_paired(r):
     """Gemma-4 and Inkling-2 onto <think> ... </think> in one pass (response_norm._fold_paired): a
     terminator becomes </think> when it closes an open reasoning block of its dialect or is the first
     marker of its dialect (the close-only form); any other one ends a block that is not reasoning and
-    becomes a line break, and the header of that block ("<|channel>final") is dropped with it."""
+    becomes a line break, and the header of that block ("<|channel>final") is dropped with it. Only the
+    "final" Gemma channel is read that way: a block of any other named channel keeps its header and is
+    closed with </think>, as before the audit (review of the fix, 2026-12-12)."""
     out, pos = [], 0
     ink_open = ink_seen = gem_open = gem_seen = False
     header = -1
+    header_final = False
     for m in _N_PAIRED.finditer(r):
         out.append(r[pos:m.start()])
         pos = m.end()
@@ -268,13 +271,16 @@ def _n_fold_paired(r):
             out.append(m.group(4))
             if not gem_open:
                 header = len(out) - 1
+                header_final = m.group(4)[len("<|channel>"):].strip().lower() == "final"
             gem_seen = True
         else:
             if gem_open:
                 out.append("</think>")
-            elif header >= 0:
+            elif header >= 0 and header_final:
                 out[header] = ""
                 out.append("\n")
+            elif header >= 0:
+                out.append("</think>")          # another channel: closed as before the audit
             else:
                 out.append("</think>" if not gem_seen else "\n")
             gem_open, gem_seen, header = False, True, -1

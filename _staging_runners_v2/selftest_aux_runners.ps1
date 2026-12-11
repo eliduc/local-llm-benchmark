@@ -1778,13 +1778,19 @@ Scenario "audit 2026-12-11 lib: what is stored is what the readers make of it (2
   # more. Pinned to what response_norm.final_channel / _drop_think_blocks return for these texts (computed
   # with response_norm.py on 2026-12-11); the live comparison below repeats it where response_norm.py is.
   $an = "<|channel|>analysis<|message|>We need the draft ..."; $ts = "<|start|>assistant to=self<|message|>draft text"
-  Check "2.1.c text/reasoning (argued, parity): an unfinished analysis-only or to=self reply loses its marker in Get-BenchFinalChannel exactly as in response_norm.final_channel, which the readers run first on the raw text" ((Get-BenchFinalChannel $an) -ceq "We need the draft ..." -and (Get-BenchFinalChannel $ts) -ceq "draft text")
+  # integration of the fixes (2026-12-12): response_norm.final_channel of protocol v4.2 (audit 3.1.2) returns
+  # such a reply as an open <think> block; this copy dropped the marker and kept the draft as text
+  Check "2.1.c text/reasoning (parity with protocol v4.2): an unfinished analysis-only or to=self reply comes back from Get-BenchFinalChannel as an open <think> block, exactly as from response_norm.final_channel" ((Get-BenchFinalChannel $an) -ceq "<think>We need the draft ..." -and (Get-BenchFinalChannel $ts) -ceq "<think>draft text")
+  Check "2.1.c a finished analysis block, or one with text after it, is not reasoning left open (response_norm.final_channel)" ((Get-BenchFinalChannel "<|channel|>analysis<|message|>We need<|end|>") -ceq "We need" -and (Get-BenchFinalChannel "<|channel|>analysis<|message|>x<|end|> tail") -ceq "x" -and (Get-BenchFinalChannel "<|start|>assistant<|message|>plain") -ceq "plain")
   Check "2.1.b (argued, parity): a bare </think> and the other dialects are NOT cut by Remove-BenchThinkBlocks, as response_norm._drop_think_blocks does not cut them (strip_think does, at grade time)" ((Remove-BenchThinkBlocks "reasoning here</think>answer") -ceq "reasoning here</think>answer" -and (Remove-BenchThinkBlocks "<ifm|think>r</ifm|think>answer") -ceq "<ifm|think>r</ifm|think>answer")
   $rnDir = @($RunnerDir, (Split-Path $RunnerDir -Parent)) | Where-Object { Test-Path -LiteralPath (Join-Path $_ "response_norm.py") -PathType Leaf } | Select-Object -First 1
   $py = @(Get-Command python -CommandType Application -ErrorAction SilentlyContinue)[0]
   if ($rnDir -and $py) {
     $all = @($shapes + @($an, $ts, "reasoning here</think>answer", "<ifm|think>r</ifm|think>answer", "<|channel|>analysis<|message|>think<|end|><|start|>assistant<|channel|>final<|message|>ANSWER<|return|>",
-                          "<|channel|>analysis<|message|>t<|end|><|start|>assistant to=user<|message|> HI <|end|>", "no markers", "a<|message|>b<|eom|>c<|message|>d"))
+                          "<|channel|>analysis<|message|>t<|end|><|start|>assistant to=user<|message|> HI <|end|>", "no markers", "a<|message|>b<|eom|>c<|message|>d",
+                          "<|channel|>analysis<|message|>We need<|end|>", "<|channel|>analysis<|message|>x<|end|> tail", "<|channel|>analysis<|message|>draft`n",
+                          "<|channel|>ANALYSIS commentary<|message|>d", ((" " * 230) + "to=self<|message|>far"), ("w" + (" " * 199) + "xto=self<|message|>q"),
+                          ("x" + "to=self" + (" " * 193) + "<|message|>q"), (" to=self" + (" " * 193) + "<|message|>q")))
     $in = Join-Path $sandbox "rn_parity_in.json"; [IO.File]::WriteAllText($in, (ConvertTo-Json -InputObject $all -Compress), (New-Object Text.UTF8Encoding($false)))
     $code = "import sys, json; sys.path.insert(0, sys.argv[1]); import response_norm as rn; xs = json.load(open(sys.argv[2], encoding='utf-8')); sys.stdout.write(json.dumps([[rn.final_channel(x), rn._drop_think_blocks(x)] for x in xs], ensure_ascii=True))"
     $outTxt = (@(& $py.Source -I -B -c $code $rnDir $in 2>&1) | ForEach-Object { [string]$_ }) -join ""
@@ -1957,6 +1963,17 @@ Scenario "audit 2026-12-11 runners: what a base runner stores and when it says A
     $sent = @($global:AuxMock.http | Where-Object { $_.uri -like "*/api/generate" } | ForEach-Object { [string]$_.body })
     Check "2.4.a the euro sign goes on the wire as a JSON escape: the body is ASCII" ($sent.Count -eq 1 -and $sent[0] -match '\\u20ac' -and $sent[0] -notmatch '[^\x00-\x7F]') $sent[0]
   } finally { [IO.File]::WriteAllText($tf, $keepT) }
+  # 2.4.a in every runner that sends a prompt (review of the fixes, integration 2026-12-12): bench_lcpp_wtf.ps1,
+  # retrunc_lcpp.ps1 and retrunc_lcpp_coding.ps1 sent the plain ConvertTo-Json string, so a character outside ASCII
+  # reached llama-server as '?'. Every request body made with ConvertTo-Json -Depth 6 goes through ConvertTo-BenchAsciiJson.
+  $plain = @()
+  foreach ($f in @("bench_new_model.ps1", "bench_new_text.ps1", "bench_new_reason.ps1", "bench_lcpp_suite.ps1", "bench_lcpp_wtf.ps1",
+                   "bench_wtf.ps1", "bench_speed.ps1", "bench_v2.ps1", "retrunc_coding.ps1", "retrunc_lcpp.ps1", "retrunc_lcpp_coding.ps1",
+                   "runbench_retrunc.ps1")) {
+    $n = 0
+    foreach ($ln in ((Get-FileText $f) -split "`n")) { $n++; if ($ln -match 'ConvertTo-Json -Depth 6' -and $ln -notmatch 'ConvertTo-BenchAsciiJson') { $plain += ("{0}:{1}" -f $f, $n) } }
+  }
+  Check "2.4.a every runner that sends a prompt passes each body made by ConvertTo-Json -Depth 6 through ConvertTo-BenchAsciiJson" ($plain.Count -eq 0) ($plain -join ", ")
   # 2.5.s
   Clear-Bench; Reset-Mock
   Invoke-Runner "bench_new_text.ps1" @{ Model = "absent:q4" }
@@ -2094,6 +2111,19 @@ Scenario "audit 2026-12-11 runners: llama.cpp replies are stored as they came, c
   Invoke-Runner "retrunc_lcpp_coding.ps1" @{ Model = "Lcpp-Model"; Gguf = $GGUF }
   $big = @(Get-Rows "results_new.jsonl" | Where-Object { $_.tier -eq "new_big" }); $by = @{}; foreach ($x in $big) { $by[[string]$x.test_id] = $x }
   Check "2.1.a retrunc_lcpp_coding.ps1 stores the retried reply as it came" ($big.Count -eq 2 -and ([string]$by["t01_a"].response) -ceq $draft -and ([string]$by["t02_b"].response) -ceq $unfinished) (($big | ForEach-Object { [string]$_.response }) -join " / ")
+  # integration of the fixes (2026-12-12): what bench_lcpp_suite.ps1 -Suite text stores is what the readers of
+  # protocol v4.2 make of the reply. Until then a channel quoted inside closed reasoning was cut out as the
+  # answer (the readers look outside closed reasoning since audit 3.1.3), and an unfinished analysis-only
+  # reply was stored as plain text (the readers keep it an open block since audit 3.1.2).
+  Clear-Bench; Reset-Mock
+  $global:AuxMock.reply["t01"] = (& $ok "<think>the format is to=user<|message|>EXAMPLE<|eot|></think>REAL" $null)
+  $global:AuxMock.reply["t02"] = (& $ok "<|channel|>analysis<|message|>We need the draft" $null)
+  $global:AuxMock.reply["t03"] = (& $ok "<|channel|>analysis<|message|>t<|end|><|start|>assistant<|channel|>final<|message|>ANSWER<|return|>" $null)
+  Invoke-Runner "bench_lcpp_suite.ps1" @{ Model = "Lcpp-Model"; Gguf = $GGUF; Suite = "text" }
+  $rows = @(Get-Rows "results_text.jsonl"); $by = @{}; foreach ($x in $rows) { $by[[string]$x.test_id] = $x }
+  Check "3.1.3 parity: bench_lcpp_suite.ps1 -Suite text does not cut out a channel quoted inside closed reasoning as the answer (the reasoning pair is cut, the answer after it stays)" ($by.ContainsKey("t01") -and ([string]$by["t01"].response) -ceq "REAL") ([string]$by["t01"].response)
+  Check "3.1.2 parity: bench_lcpp_suite.ps1 -Suite text stores an unfinished analysis-only reply as an open <think> block" ($by.ContainsKey("t02") -and ([string]$by["t02"].response) -ceq "<think>We need the draft") ([string]$by["t02"].response)
+  Check "2.1.b bench_lcpp_suite.ps1 -Suite text still cuts a reply without reasoning markers to its final channel" ($by.ContainsKey("t03") -and ([string]$by["t03"].response) -ceq "ANSWER") ([string]$by["t03"].response)
   Reset-Mock; Clear-Bench
 }
 

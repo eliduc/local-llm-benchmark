@@ -417,7 +417,9 @@ tail of it a row keeps in `meta.thinking_tail` and the tail of the last generati
 agentic run in `meta.last_generation_tail`, where the runners write them, then the response.
 Each part is judged on its own: the end of the generation (the last part long enough to judge
 - 20 lines or 2000 characters; before a short response such as "42", the reasoning) must look
-like a loop by itself, and the parts joined must too. A reasoning that drafts the answer and a
+like a loop by itself, and the parts joined must too - or, as before 2026-12-11, the reasoning
+field and the response without the meta tails (so a response that loops after a long reasoning
+tail is still a loop; integration of the fixes, 2026-12-12). A reasoning that drafts the answer and a
 response that copies the draft look like one text said twice when joined, though neither
 repeats itself; that is no loop. A llama.cpp row that keeps the reasoning glued in front of
 the answer in one response (`meta.answer_field` `reasoning_content+content`) cannot be split,

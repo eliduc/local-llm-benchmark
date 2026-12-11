@@ -175,10 +175,13 @@ def _n_fold_paired(r):
     """Gemma-4 and Inkling-2 onto <think> ... </think> in one pass (response_norm._fold_paired): a
     terminator becomes </think> when it closes an open reasoning block of its dialect or is the first
     marker of its dialect (the close-only form); any other one ends a block that is not reasoning and
-    becomes a line break, and the header of that block ("<|channel>final") is dropped with it."""
+    becomes a line break, and the header of that block ("<|channel>final") is dropped with it. Only the
+    "final" Gemma channel is read that way: a block of any other named channel keeps its header and is
+    closed with </think>, as before the audit (review of the fix, 2026-12-12)."""
     out, pos = [], 0
     ink_open = ink_seen = gem_open = gem_seen = False
     header = -1
+    header_final = False
     for m in _N_PAIRED.finditer(r):
         out.append(r[pos:m.start()])
         pos = m.end()
@@ -196,13 +199,16 @@ def _n_fold_paired(r):
             out.append(m.group(4))
             if not gem_open:
                 header = len(out) - 1
+                header_final = m.group(4)[len("<|channel>"):].strip().lower() == "final"
             gem_seen = True
         else:
             if gem_open:
                 out.append("</think>")
-            elif header >= 0:
+            elif header >= 0 and header_final:
                 out[header] = ""
                 out.append("\n")
+            elif header >= 0:
+                out.append("</think>")          # another channel: closed as before the audit
             else:
                 out.append("</think>" if not gem_seen else "\n")
             gem_open, gem_seen, header = False, True, -1
@@ -1319,7 +1325,8 @@ def json_answer(text, want, unwrap=False, records=False, keys=None):
     committed answer and it is not valid JSON: the reply fails. An earlier draft is never used in
     its place. Blanks and comments may stand between the brackets and that key, and the key may
     stand without quotes - but then not in front of the name of a type ("{region: str}" is a remark
-    on the shape). Each broken opener is read for _LIKE_WINDOW characters at most."""
+    on the shape). For a comment or a key without quotes each broken opener is read for _LIKE_WINDOW
+    characters at most; blanks and a quoted key, the form read before 2026-12-11, at any distance."""
     name = "object" if want is dict else "array"
     t = str(text)
     vals, broken = json_scan(t)
@@ -1336,15 +1343,21 @@ def json_answer(text, want, unwrap=False, records=False, keys=None):
     # Text after the last candidate that starts like the wanted value and names one of its keys,
     # but is not valid JSON, is a broken final answer.
     like = _LIKE_OBJECT if want is dict else _LIKE_ARRAY
+    # The pattern of 931675d (blanks only, the key in quotes) is tested as well, WITHOUT the window: it
+    # has no nested quantifier, so it stays linear, and a broken final whose first key stands more than
+    # _LIKE_WINDOW blanks after its bracket is still caught, as it was before the window existed (the
+    # window alone let such a wrong final pass - sceptic of the second review; integration 2026-12-12).
+    old = like
     if keys:
         k, g = "|".join(re.escape(x) for x in keys), _JSON_GAP
         like = re.compile(r"%s%s(?:[\"'](?:%s)[\"']?%s:|(?:%s)[\"']%s:|(?:%s)%s:(?!%s%s))" % (
             r"\{" if want is dict else r"\[%s\{" % g, g, k, g, k, g, k, g, g, _TYPE_WORD), re.I)
+        old = re.compile(r"%s\s*[\"'](?:%s)[\"']\s*:" % (r"\{" if want is dict else r"\[\s*\{", k), re.I)
     after = found[0] if found else 0
     for p in reversed(broken):
         if p < after:
             break
-        if like.match(t, p, min(len(t), p + _LIKE_WINDOW)):
+        if like.match(t, p, min(len(t), p + _LIKE_WINDOW)) or old.match(t, p):
             if found:
                 return None, "the last JSON %s of the reply does not parse (an earlier draft is not the answer)" % name
             return None, "the JSON %s in the answer does not parse" % name

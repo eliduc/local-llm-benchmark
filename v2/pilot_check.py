@@ -402,8 +402,13 @@ def text_looks_like_loop(row):
       loop the model left behind in its reasoning, after which it wrote new text until the
       budget ran out, is no generation that ran into the budget while repeating itself. A short
       response ("42") is no view at all: then the part before it decides;
-    - the parts joined (row_text) look like a loop too, as before 2026-12-11 - so a row that holds
-      no meta tail is a loop only where it was one before.
+    - the parts joined (row_text) look like a loop too - or the text that was judged before
+      2026-12-11 does: the field thinking and the response, without the meta tails. So a row that
+      holds no meta tail is a loop only where it was one before, and a response that loops after a
+      long reasoning tail is still one: 12,000 characters of new reasoning in front of it fill the
+      window of looks_like_loop and would hide a looping answer of a few hundred lines (integration
+      of the fixes, 2026-12-12: the runners write meta.thinking_tail next to every answer of a
+      reasoning model).
     When no part is judgeable, there is no loop. Where the views disagree the run counts as an
     honest answer the budget cut, which can only make a budget look tighter (NOT OK: a person
     looks), never pass one (external audit of 2026-12-11, 1.3: the reader of meta.thinking_tail
@@ -412,7 +417,8 @@ def text_looks_like_loop(row):
     "reasoning_content+content", the llama.cpp runners) is one part, which nothing here can split:
     a draft the answer copies can still look like a loop there."""
     parts = text_parts(row)
-    if not looks_like_loop("\n".join(parts)):
+    before = "\n".join(x for x in (row.get("thinking"), row.get("response")) if isinstance(x, str) and x)
+    if not (looks_like_loop("\n".join(parts)) or looks_like_loop(before)):
         return False
     for part in reversed(parts):
         if judgeable(part):

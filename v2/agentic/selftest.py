@@ -4519,7 +4519,7 @@ def _audit_parsing(t1, lab):
 
 
 def _audit_checker_cli(t1, sol1, lab, tmp, tests_file):
-    section("X7 a6 4.3.a / 4.3.g / 4.3.i: a meta that is not an object; lines that are not rows; the exit codes")
+    section("X7 a6 4.3.a / 4.3.g / 4.3.h / 4.3.i: a meta that is not an object; lines that are not rows; the exit codes; INCOMPLETE")
     good, _, _ = lab.run(t1, ms.edit_script(sol1), isolation=SELFTEST_ISOLATION)
     check(good["passed"], "a row of the reference answer passes", good["meta"]["hidden"]["reason"])
     # 4.3.a: from code - grade_one, no_verdict and score() (both cell rules) answer a damaged row, not an AttributeError
@@ -4613,6 +4613,44 @@ def _audit_checker_cli(t1, sol1, lab, tmp, tests_file):
           "results file, a file not UTF-8, a tests file that cannot be read, docker not there); 2 the command line; 3 a "
           "cell not scored (X1) - and no traceback (harness 1.8: 2 for a missing file and a failed isolation, a "
           "traceback for the tests file and for UTF-16)", wrong)
+    # 4.3.h (integration of the fixes, 2026-12-12): a mean over a part of the tasks, or over cells of unequal size, is
+    # marked INCOMPLETE below the table, as the four other checkers mark it; a complete model is not marked
+    with open(tests_file, encoding="utf-8") as f:
+        full_doc = json.load(f)
+    one_doc = dict(full_doc, tests=[t for t in full_doc["tests"] if t.get("id") == t1["id"]])
+    one_tests = os.path.join(tmp, "x7_tests_one.json")
+    with open(one_tests, "w", encoding="utf-8") as f:
+        json.dump(one_doc, f)
+    k2_file = os.path.join(tmp, "x7_k2.jsonl")
+    with open(k2_file, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(dict(good, sample=0)) + "\n" + json.dumps(dict(good, sample=1)) + "\n")
+    # two tasks, the first with two samples and the second with one: cells of unequal size
+    loaded = harness.load_tests(tests_file)["tests"]
+    t_b = [t for t in loaded if t["id"] != t1["id"]][0]
+    two_doc = dict(full_doc, tests=[t for t in full_doc["tests"] if t.get("id") in (t1["id"], t_b["id"])])
+    two_tests = os.path.join(tmp, "x7_tests_two.json")
+    with open(two_tests, "w", encoding="utf-8") as f:
+        json.dump(two_doc, f)
+    uneq_file = os.path.join(tmp, "x7_uneq.jsonl")
+    with open(uneq_file, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(dict(good, sample=0)) + "\n" + json.dumps(dict(good, sample=1)) + "\n"
+                + json.dumps(dict(good, sample=0, test_id=t_b["id"], meta=dict(good["meta"], instance=harness.instance_id(t_b)))) + "\n")
+    # --arm all: the row comes from harness.Config's default, which sends no sampler field
+    part = _cli([chk, tests_file, ok_file, "--trust", "--arm", "all"])
+    whole = _cli([chk, one_tests, ok_file, "--trust", "--arm", "all"])
+    whole_k2 = _cli([chk, one_tests, k2_file, "--trust", "--arm", "all"])
+    uneq = _cli([chk, two_tests, uneq_file, "--trust", "--arm", "all"])
+    mark = "INCOMPLETE %s: " % good["model"]
+    said = [(part.returncode, (mark + "rows for 1 of ") in part.stdout, "| %s |" % good["model"] in part.stdout),
+            (whole.returncode, "INCOMPLETE" in whole.stdout, "| %s | 1/1 |" % good["model"] in whole.stdout),
+            (whole_k2.returncode, "INCOMPLETE" in whole_k2.stdout, "| %s | 2/2 |" % good["model"] in whole_k2.stdout),
+            (uneq.returncode, (mark + "its cells hold 1 to 2 samples") in uneq.stdout)]
+    check(said == [(0, True, True), (0, False, True), (0, False, True), (0, True)],
+          "4.3.h: a model with rows for 1 of the tasks is marked 'INCOMPLETE <model>: rows for 1 of N tasks' below the "
+          "table, and one whose cells hold 1 and 2 samples is marked too (its mean is no suite score; exit code 0, as in "
+          "the four other checkers); the same row against a tests file of that one task, with one or two samples, is not "
+          "marked (until 2026-12-12 nothing marked a partial run)",
+          (said, part.stdout[-400:], whole.stdout[-300:], uneq.stdout[-400:], uneq.stderr[-300:]))
 
 
 def check_second_python(also_python, doc, index, ref_dir, label):
