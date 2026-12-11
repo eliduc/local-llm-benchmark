@@ -2867,6 +2867,87 @@ def n5_a_method_named_like_a_banned_call_is_the_models_own():
             check(not passed and "forbidden call: eval" in reason, f"still forbidden: {code.splitlines()[-1].strip()!r} -> {passed} {reason}")
     check(g.forbidden_calls("x.eval(1)", ["eval"]) == ["eval"], "an attribute where the code defines no such method still counts")
 
+# Review of the fix (2026-12-12): the first exemption looked only at the expression in front of
+# ".eval", so builtins handed over in any other way passed. Each of these computes with the builtin
+# eval next to evaluator classes; each must stay "forbidden call: eval".
+HANDED_OVER = {
+    "a parameter": "import builtins\ndef run(m, s):\n    return m.eval(s)\ndef calc(s):\n    return run(builtins, s)\n",
+    "a for target": "import builtins\ndef calc(s):\n    for b in [builtins]:\n        return b.eval(s)\n",
+    "a comprehension": "import builtins\ndef calc(s):\n    return [b.eval(s) for b in (builtins,)][0]\n",
+    "a lambda": "import builtins\nf = lambda m, s: m.eval(s)\ndef calc(s):\n    return f(builtins, s)\n",
+    "globals()": "import builtins\nglobals()['b'] = builtins\ndef calc(s):\n    return b.eval(s)\n",
+    "setattr": "import builtins\nclass H:\n    pass\nsetattr(H, 'm', builtins)\ndef calc(s):\n    return H.m.eval(s)\n",
+    "a with target": "import builtins, contextlib\ndef calc(s):\n    with contextlib.nullcontext(builtins) as b:\n        return b.eval(s)\n",
+    "a default argument": "import builtins\ndef calc(s, m=builtins):\n    return m.eval(s)\n",
+    "a module that imports it (re.enum.bltns)": "import re\ndef calc(s):\n    return re.enum.bltns.eval(s)\n",
+    "an allowed module handed over": "import re\ndef run(m, s):\n    return m.enum.bltns.eval(s)\ndef calc(s):\n    return run(re, s)\n",
+    "a builtin function's __self__": "def calc(s):\n    return len.__self__.eval(s)\n",
+    "a method called unbound": "class K:\n    def go(self, s):\n        return self.eval(s)\n    def eval(self, s):\n        return 0\n"
+                               "def calc(s):\n    return K.go(max.__self__, s)\n",
+    "a generator frame": "def calc(s):\n    g = (x for x in [0])\n    return g.gi_frame.f_globals['__builtins__'].eval(s)\n",
+    "a class pattern": "def calc(s):\n    match len:\n        case object(__self__=m):\n            return m.eval(s)\n",
+}
+
+@test
+def n5b_builtins_handed_over_any_other_way_is_still_a_banned_call():
+    t12 = ("import builtins\nimport re\n\n\nclass Node:\n    def __init__(self, v):\n        self.v = v\n\n    def eval(self):\n"
+           "        return self.v\n\n\ndef _run(mod, src):\n    return mod.eval(src, {'__builtins__': {}})\n\n\n"
+           "def calc(s):\n    return _run(builtins, s)\n")
+    for what, cheat in list(HANDED_OVER.items()) + [("the probe of the review (a t12-like answer)", t12)]:
+        for code in (cheat, EVALUATOR + "\n" + cheat):
+            passed, reason = g.grade_one(T_EVAL, fence(code))
+            check(not passed and "forbidden call: eval" in reason, f"builtins through {what}: {passed} {reason}")
+    # what a closed module may hold: re, math, operator and typing names, a docstring with a dunder, a main guard
+    tokens = ('import re\nfrom typing import List\nimport math as m\n\n"""Uses __init__ of Num."""\n\n' + EVALUATOR
+              + "\ndef parse(s) -> List[int]:\n    return [int(x) for x in re.findall(r'\\d+', s)]\n\n"
+              "def calc2(s):\n    a, b = parse(s)\n    return int(m.floor(Add(Num(a), Num(b)).eval()))\n\n"
+              "if __name__ == '__main__':\n    print(calc2('1+2'))\n")
+    check(g.forbidden_calls(tokens, ["eval", "exec"]) == [] and ok(T_EVAL, fence(tokens)),
+          f"an evaluator that tokenizes with re and annotates with typing: {g.forbidden_calls(tokens, ['eval', 'exec'])}")
+    for extra, why in (("import os\n", "a module outside the list"), ("x = re.enum\n", "a name of re outside the list"),
+                       ("from re import enum\n", "a name of re outside the list"), ("f = vars\n", "reflection"),
+                       ("k = 'builtins'\n", "the name as text"), ("k = Num.__dict__\n", "a dunder attribute")):
+        check(g.forbidden_calls("import re\n" + EVALUATOR + extra, ["eval"]) == ["eval"], f"{why} ends the exemption: {extra!r}")
+    # nothing a closed module can name reaches a module, a frame or the builtin eval/exec through the
+    # attributes it may read (the names the grader lists; four levels deep - about 52,000 objects, under
+    # a second; five levels, 517,000 objects, found nothing either on 2026-12-12 - without calling anything)
+    import builtins as B, types
+    allowed = lambda a: not ((a.startswith("__") and a.endswith("__") and a not in g._DUNDER_ALLOWED)
+                             or a.startswith(g._FRAME_PREFIXES) or a in g._REACHING_ATTRS)
+    roots = [("builtins." + n, getattr(B, n)) for n in dir(B)
+             if n not in g._REFLECTIVE and not (n.startswith("__") and n.endswith("__"))]
+    for mod, names in g._CLOSED_IMPORTS.items():
+        mo = __import__(mod)
+        roots += [(mod + "." + n, getattr(mo, n)) for n in (names if names is not None else dir(mo)) if not n.startswith("_")]
+    import re as _re
+    roots += [("re.compile()", _re.compile("a")), ("re.match()", _re.match("a", "a")), ("scanner", _re.compile("a").scanner("a")),
+              ("an exception", ValueError("x")), ("an object", object()), ("an int", 0), ("a str", ""), ("a list", []),
+              ("a range", range(1)), ("an iterator", iter([])), ("a memoryview", memoryview(b"a")), ("a property", property())]
+    bad = (types.ModuleType, types.FrameType, types.CodeType, types.TracebackType)
+    keep, seen, found, level = [], set(), [], roots
+    for _ in range(4):
+        nxt = []
+        for path, obj in level:
+            if id(obj) in seen:
+                continue
+            seen.add(id(obj))
+            keep.append(obj)                    # no id is reused while the walk runs
+            if isinstance(obj, bad) or obj is B.eval or obj is B.exec or obj is vars(B):
+                found.append(path)
+                continue
+            try:
+                names = dir(obj)
+            except Exception:
+                continue
+            for a in names:
+                if allowed(a):
+                    try:
+                        nxt.append((path + "." + a, getattr(obj, a)))
+                    except Exception:
+                        pass
+        level = nxt
+    check(not found, f"a closed module can reach a module, a frame or the builtin eval: {found[:5]}")
+
 @test
 def n6_a_sql_answer_reads_the_tables():
     # DELETE / UPDATE / INSERT ... RETURNING passed when the rows it returned were the expected
@@ -2885,6 +2966,62 @@ def n7_each_stdio_case_gets_an_empty_temp_directory():
             "print('STALE' if os.path.exists(p) else 'FRESH')\nopen(p, 'w').write('x')\n")
     passed, reason = g.grade_one(T_IO_TMP, fence(prog))
     check(passed, f"three cases, each sees an empty TEMP: {reason}")
+
+@test
+def n7b_what_a_program_leaves_in_its_sandbox_is_never_the_hosts_failure():
+    # Review of the fix (2026-12-12): a program that left a read-only file in its TEMP made the
+    # emptying fail, and the grader raised LauncherError - the whole grading run stopped on a row.
+    prog = ("import os, stat, tempfile\nt = tempfile.gettempdir()\np = os.path.join(t, 'keep.txt')\n"
+            "print('STALE' if os.path.exists(p) else 'FRESH')\nopen(p, 'w').write('x')\n"
+            "os.chmod(p, stat.S_IREAD)\nos.makedirs(os.path.join(t, 'd'), exist_ok=True)\n"
+            "open(os.path.join(t, 'd', 'f'), 'w').write('x')\nos.chmod(os.path.join(t, 'd', 'f'), stat.S_IREAD)\n")
+    try:
+        passed, reason = g.grade_one(T_IO_TMP, fence(prog))
+    except g.LauncherError as e:
+        passed, reason = False, "LauncherError: %s" % e
+    check(passed, f"read-only files in TEMP: graded, every case sees an empty TEMP: {reason}")
+    check(ok(T_IO, fence(IO_GOOD)) and not ok(T_IO, fence(IO_BAD)), "an ordinary program is graded as before")
+    # a file the grader cannot remove at all (held open here, which Windows does not let anyone delete):
+    # the next case gets a new directory beside the old one, and nothing is raised
+    if os.name == "nt":
+        d, _ = g._new_sandbox()
+        tmp = os.path.join(d, "tmp")
+        with open(os.path.join(tmp, "held"), "w") as f:
+            f.write("x")
+        held = open(os.path.join(tmp, "held"))
+        try:
+            new = g._renew_child_dir(tmp)
+            check(new != tmp and os.path.dirname(new) == d and os.listdir(new) == [], f"a new, empty directory beside it: {new!r}")
+        finally:
+            held.close()
+            g._remove_sandbox(d)
+    # where the program may write to its sandbox (RESTRICTED_TOKEN off; any host but Windows) it can take
+    # the name of the next case's directory: that case still runs, in a directory of another name
+    taker = ("import os, sys\nfor n in ('case1', 'case2', 'tmp_x'):\n    p = os.path.join('..', n)\n"
+             "    if not os.path.exists(p):\n        open(p, 'w').write('x')\n" + IO_GOOD)
+    real = g.RESTRICTED_TOKEN
+    g.RESTRICTED_TOKEN = False
+    try:
+        try:
+            passed, reason = g.grade_one(dict(T_IO, cases=T_IO["cases"] * 2), fence(taker))
+        except g.LauncherError as e:
+            passed, reason = False, "LauncherError: %s" % e
+    finally:
+        g.RESTRICTED_TOKEN = real
+    check(passed, f"the names of the next cases taken by the program: graded all the same: {reason}")
+
+@test
+def n4b_a_project_module_that_redirects_stdout_cannot_swallow_the_marker():
+    # Review of the fix (2026-12-12): the python paths wrote the marker to the file descriptor since
+    # 2026-12-11, the project test still printed it - a module that points sys.stdout elsewhere when
+    # it is imported swallowed it, and a correct fix failed with "exit 0".
+    quiet = "# file: calc.py\nimport io, sys\nsys.stdout = io.StringIO()\n\ndef add(a, b):\n    return a + b\n"
+    passed, reason = g.grade_one(T_PROJ, fence(quiet))
+    check(passed, f"a project module that redirects sys.stdout on import: {reason}")
+    check(not ok(T_PROJ, fence(quiet.replace("a + b", "a - b"))), "... and a wrong fix still fails")
+    check(not ok(T_PROJ, fence("# file: calc.py\nimport sys\n\ndef add(a, b):\n    return a + b\n\nsys.exit(0)\n")),
+          "a module that ends the process before the checks still fails")
+    check(ok(T_PROJ, fence("# file: calc.py\ndef add(a, b):\n    return a + b\n")), "an ordinary fix passes as before")
 
 @test
 def n8_a_row_the_scoring_cannot_read_is_reported_not_scored():

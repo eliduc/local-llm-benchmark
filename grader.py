@@ -1022,15 +1022,22 @@ def forbidden_calls(code: str, names):
     check the test always meant. Unparseable code is reported by the run itself, not here.
 
     A banned name read as an ATTRIBUTE ("builtins.eval", "x.eval") counts - except where the
-    code defines a method of that name in one of its classes and nothing in the expression the
-    attribute is read from can be the builtins module: "node.eval()" then calls the model's own
-    method. An expression evaluator (t12, the one task with forbid_calls) naturally gives its
-    node classes an eval method, and that was a FAIL for "forbidden call: eval" (external audit
-    of 2026-12-11, 6.1; no stored answer has the shape). Fail-closed: the attribute still counts
-    when its expression names `builtins`, `__builtins__`, a name bound to either (`import
-    builtins as b`, `b = builtins`), `__import__`, `import_module`, `getattr`, `vars`, `globals`
-    or `sys`, or holds the string "builtins". `from builtins import eval` counts as well (it was
-    not seen).
+    code defines a method of that name in one of its classes AND the whole module is closed
+    (_closed_module): it imports nothing but a few listed names of re, math, operator and
+    typing, and names nothing that can reach the builtins module - no reflection (getattr,
+    vars, globals, ...), no dunder name or attribute but __name__ / __init__ / __class__, no
+    frame or code attribute, no string that spells "builtins" or a dunder name. In such a module
+    no expression can be the builtins module, so "node.eval()" calls the model's own method. An
+    expression evaluator (t12, the one task with forbid_calls) naturally gives its node classes
+    an eval method, and that was a FAIL for "forbidden call: eval" (external audit of 2026-12-11,
+    6.1; no stored answer has the shape).
+    Fail-closed at the level of the module, not of the expression: the first version of this
+    exemption (2026-12-11) looked only at the expression in front of ".eval", so builtins handed
+    over through a parameter, a default argument, a loop or `with` target, a lambda, globals()
+    or setattr passed (review of the fix, 2026-12-12) - and so would `re.enum.bltns`, a module
+    that imports the builtins module under another name. A module that is not closed is checked
+    as before the audit: every .eval attribute counts. `from builtins import eval` counts as
+    well (it was not seen).
     """
     try:
         tree = ast.parse(code)
@@ -1040,43 +1047,100 @@ def forbidden_calls(code: str, names):
         return []
     want = set(names)
     hit = set()
-    # names that may stand for the builtins module, or reach it (fail-closed; see the docstring)
-    suspect = {"builtins", "__builtins__", "__import__", "import_module", "getattr", "vars", "globals", "sys"}
     methods = set()                             # banned names the code defines as methods of its classes
     for n in ast.walk(tree):
-        if isinstance(n, ast.Import):
-            suspect.update(a.asname for a in n.names if a.name in ("builtins", "sys", "importlib") and a.asname)
-        elif isinstance(n, ast.ImportFrom) and n.module == "builtins":
+        if isinstance(n, ast.ImportFrom) and n.module == "builtins":
             hit.update(a.name for a in n.names if a.name in want)      # from builtins import eval
         elif isinstance(n, ast.ClassDef):
             methods.update(b.name for b in n.body
                            if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)) and b.name in want)
-    if methods:
-        grew = True
-        while grew:                             # b = builtins; c = b: every name bound from a suspect one
-            grew = False
-            for n in ast.walk(tree):
-                if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None \
-                        and any(isinstance(v, ast.Name) and v.id in suspect for v in ast.walk(n.value)):
-                    targets = n.targets if isinstance(n, ast.Assign) else [n.target]
-                    for t in targets:
-                        for v in ast.walk(t):
-                            if isinstance(v, ast.Name) and v.id not in suspect:
-                                suspect.add(v.id)
-                                grew = True
-
-    def reaches_builtins(expr):
-        return any((isinstance(v, ast.Name) and v.id in suspect)
-                   or (isinstance(v, ast.Attribute) and v.attr in suspect)
-                   or (isinstance(v, ast.Constant) and v.value == "builtins") for v in ast.walk(expr))
-
+    exempt = methods if methods and _closed_module(tree) else set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in want:
             hit.add(n.id)                      # eval(...), or `f = eval` smuggling
-        elif isinstance(n, ast.Attribute) and n.attr in want:
-            if n.attr not in methods or reaches_builtins(n.value):
-                hit.add(n.attr)                # builtins.eval(...)
+        elif isinstance(n, ast.Attribute) and n.attr in want and n.attr not in exempt:
+            hit.add(n.attr)                    # builtins.eval(...)
     return sorted(hit)
+
+
+# _closed_module: the imports a closed module may hold - per module the names it may use (None: every
+# name without a leading underscore; math is a C module of functions and numbers). Each name is a
+# function, a class, a constant or a typing form; none is a module or reaches one without a dunder
+# attribute (selftest_coding.py n5 walks them). `import re` may be used only as `re.<listed name>`.
+_CLOSED_IMPORTS = {
+    "re": frozenset("compile match fullmatch search sub subn split findall finditer escape error Pattern Match "
+                    "A ASCII I IGNORECASE M MULTILINE S DOTALL X VERBOSE".split()),
+    "math": None,
+    "operator": frozenset("add sub mul truediv floordiv mod pow neg pos abs lt le eq ne gt ge and_ or_ xor "
+                          "not_ invert lshift rshift matmul".split()),
+    "typing": frozenset("Any Callable Dict FrozenSet Iterable Iterator List Mapping Optional Sequence Set Tuple "
+                        "Union".split()),
+}
+# names a closed module may not use: each reaches the builtins module, a module or a frame by name,
+# or runs text (eval and exec count as banned calls in any case)
+_REFLECTIVE = frozenset("builtins getattr setattr delattr vars globals locals breakpoint exec eval "
+                        "importlib import_module sys inspect".split())
+# attributes a closed module may not read: dunders but these three, frames and code objects, and two
+# names under which modules hand on other modules (`sys.modules`, `x.builtins`)
+_DUNDER_ALLOWED = frozenset(("__init__", "__name__", "__class__"))
+_FRAME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
+_REACHING_ATTRS = frozenset(("builtins", "modules"))
+_DUNDER_TEXT = re.compile(r"__\w+__")
+
+
+def _closed_module(tree):
+    """True when nothing in the module `tree` can be the builtins module (see forbidden_calls). Any
+    doubt answers False: the module is then checked as it was before the exemption existed."""
+    def bad_attr(a):
+        a = str(a)
+        return (a.startswith("__") and a.endswith("__") and a not in _DUNDER_ALLOWED) \
+            or a.startswith(_FRAME_PREFIXES) or a in _REACHING_ATTRS
+    modules = {}                                # name bound by `import m [as n]` -> m
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name not in _CLOSED_IMPORTS:
+                    return False
+                modules[a.asname or a.name] = a.name
+        elif isinstance(n, ast.ImportFrom):
+            if n.level or n.module is None:
+                return False
+            if n.module == "__future__":
+                continue
+            if n.module not in _CLOSED_IMPORTS:
+                return False
+            allowed = _CLOSED_IMPORTS[n.module]
+            for a in n.names:
+                if a.name == "*" or a.name.startswith("_") or (allowed is not None and a.name not in allowed):
+                    return False
+    bases = set()                               # Name nodes that are `<module>.<allowed name>`
+    docstrings = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in modules:
+            allowed = _CLOSED_IMPORTS[modules[n.value.id]]
+            if not n.attr.startswith("_") and (allowed is None or n.attr in allowed):
+                bases.add(id(n.value))
+        elif isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
+            docstrings.add(id(n.value))         # a bare string statement is never a value
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            if n.id in _REFLECTIVE or (n.id.startswith("__") and n.id.endswith("__") and n.id != "__name__"):
+                return False
+            if n.id in modules and id(n) not in bases:
+                return False                    # the module itself handed on, or an attribute not listed
+        elif isinstance(n, ast.Attribute):
+            if bad_attr(n.attr):
+                return False
+        elif isinstance(n, getattr(ast, "MatchClass", ())):     # `case C(attr=...)` reads attributes by name
+            if any(bad_attr(a) for a in n.kwd_attrs):
+                return False
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
+            if "builtins" in n.value or any(m != "__main__" for m in _DUNDER_TEXT.findall(n.value)):
+                return False
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            if any(x in _REFLECTIVE or x in modules for x in n.names):
+                return False
+    return True
 
 
 # ---- running model code -----------------------------------------------------------------------
@@ -1126,7 +1190,7 @@ def _sweep_stale_sandboxes(now=None):
                     continue
         except OSError:
             continue                            # no marker, or not readable: not ours to delete
-        shutil.rmtree(e.path, ignore_errors=True)
+        _rmtree(e.path)                         # a file left read-only goes as well (2026-12-12)
         if not os.path.exists(e.path):
             removed.append(e.name)
     return removed
@@ -1196,20 +1260,81 @@ def _child_dir(path):
 
 
 def _renew_child_dir(path):
-    """Empty a sandbox directory the child may write to - remove it, create it again with its label
-    (_child_dir) - between two runs of the same program. Used for the TEMP of the stdio path, which
-    every case of a test used to share: a program that cached state in its temp directory saw the
+    """An empty directory the child may write to, in place of `path`, between two runs of the same
+    program -> the directory to use from now on. Used for the TEMP of the stdio path, which every
+    case of a test used to share: a program that cached state in its temp directory saw the
     previous case's file (external audit of 2026-12-11, 6.1; SECURITY.md section 3 item 1 promised
-    otherwise). Its processes are dead by then, but Windows releases their files a moment later,
-    hence the retries; a directory that stays is the host's failure: LauncherError."""
+    otherwise).
+
+    Normally `path` itself, removed and made again with its label (_child_dir). Its processes are
+    dead by then, but Windows releases their files a moment later, hence the retries; a file the
+    program marked read-only is removed as well (_rmtree). Whatever still stays - a file the program
+    made undeletable for the grader - stays where it is, and the next case gets a new directory
+    beside it instead (_fresh_child_dir). What a program writes never raises LauncherError (review
+    of the fix, 2026-12-12: the first version raised it when `path` could not be emptied, so a
+    program that left a read-only file in its TEMP stopped the whole grading run)."""
     for attempt in range(6):
-        shutil.rmtree(path, ignore_errors=True)
+        _rmtree(path)
         if not os.path.exists(path):
-            break
+            return _fresh_child_dir(path)
         time.sleep(0.05 * (attempt + 1))
-    else:
-        raise LauncherError("cannot empty the temp directory of the grading child between two cases (%s)" % path)
-    _child_dir(path)
+    return _fresh_child_dir(path, beside=True)
+
+
+def _fresh_child_dir(path, beside=False):
+    """`path`, made as _child_dir makes it -> its name. With `beside`, or when something already
+    stands at that name, a new directory with a random name next to it instead (tempfile.mkdtemp):
+    only a program graded in this sandbox can have put something there - where the sandbox's own
+    directory is writable for it, i.e. RESTRICTED_TOKEN off or a host other than Windows - and what
+    it put there is its business, not the host's failure. LauncherError only when the host cannot
+    make a directory at all."""
+    if not beside:
+        try:
+            os.mkdir(path)
+        except FileExistsError:
+            pass
+        except OSError as e:
+            raise LauncherError("cannot create a directory in the sandbox of the grading child (%s: %s)" % (type(e).__name__, e)) from e
+        else:
+            if RESTRICTED_TOKEN and os.name == "nt":
+                _label_low(path)
+            return path
+    try:
+        path = tempfile.mkdtemp(prefix=os.path.basename(path) + "_", dir=os.path.dirname(path))
+    except OSError as e:
+        raise LauncherError("cannot create a directory in the sandbox of the grading child (%s: %s)" % (type(e).__name__, e)) from e
+    if RESTRICTED_TOKEN and os.name == "nt":
+        _label_low(path)
+    return path
+
+
+def _rmtree(path):
+    """shutil.rmtree that also takes files and directories the program marked read-only: on a
+    failure it clears the mark and tries once more. Errors are ignored - the caller looks at what is
+    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)"""
+    top = os.path.normcase(os.path.abspath(path))
+
+    def again(func, p, _exc):
+        if func not in (os.unlink, os.remove, os.rmdir):
+            return
+        try:
+            # never through a link: the mark is cleared on the entry of the tree, not on what it points at
+            if os.path.islink(p) or getattr(os.path, "isjunction", lambda q: False)(p):
+                return
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(p) else 0))
+            parent = os.path.normcase(os.path.abspath(os.path.dirname(p)))
+            if os.name != "nt" and (parent == top or parent.startswith(top + os.sep)):
+                os.chmod(parent, stat.S_IRWXU)  # POSIX: removing an entry needs a writable directory of the tree
+            func(p)
+        except OSError:
+            pass
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=again)
+        else:
+            shutil.rmtree(path, onerror=again)
+    except OSError:
+        pass
 
 
 def _put(path, text):
@@ -1227,9 +1352,12 @@ def _put(path, text):
 
 def _remove_sandbox(root):
     """Remove a sandbox. Its processes are dead by now (_run_child ends the whole tree), but
-    Windows releases their files a moment after they die - hence the few short retries."""
+    Windows releases their files a moment after they die - hence the few short retries. A file the
+    program marked read-only goes as well (_rmtree; since 2026-12-12 - such a file used to keep the
+    whole sandbox in the temp directory, and the clean-up of stale sandboxes could not remove it
+    either)."""
     for attempt in range(6):
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root)
         if not os.path.exists(root):
             return
         time.sleep(0.05 * (attempt + 1))
@@ -2246,9 +2374,15 @@ def _run_project_files(files, test_code, applied, timeout):
         # source is replaced by this run's random one, so a project file that prints the fixed
         # string and exits earns nothing. A test without the literal keeps the fixed marker.
         marker = _new_marker() if _MARKER in test_code else _MARKER
+        # That last statement, print('<marker>') at the top level, is written as _marker_lines writes
+        # it, to the file descriptor of stdout: a project module that points sys.stdout elsewhere
+        # when it is imported swallowed the marker (review of the audit fix, 2026-12-12; the python
+        # paths were changed on 2026-12-11). Every project test of the corpus has that line.
+        source = re.sub(r"(?m)^print\((['\"])%s\1\)[ \t]*$" % re.escape(marker),
+                        lambda _m: _marker_lines(marker).strip("\n"), test_code.replace(_MARKER, marker))
         runtest = os.path.join(tmp, "_runtest.py")
         with open(runtest, "w", encoding="utf-8") as f:
-            f.write(test_code.replace(_MARKER, marker))
+            f.write(source)
         # cwd is the rebuilt project itself: the test imports the project's modules from it.
         ok, why = _verdict(_run_child(runtest, tmp, timeout, tmp=os.path.join(root, _SANDBOX_TMP)), marker)
         return ok, (why if ok else why + " [changed: " + ",".join(applied.keys()) + "]")
@@ -2281,10 +2415,11 @@ def _run_stdio_one(test, code, timeout=15):
         _put(path, code)
         tmp = os.path.join(d, _SANDBOX_TMP)
         for i, c in enumerate(test["cases"]):
-            cwd = os.path.join(d, f"case{i}")      # a fresh, empty cwd per case: a file the
-            _child_dir(cwd)                        # program wrote for one input is gone for the next
+            # a fresh, empty cwd per case: a file the program wrote for one input is gone for the
+            # next (a name the program took itself, where it can write to the sandbox, is not reused)
+            cwd = _fresh_child_dir(os.path.join(d, f"case{i}"))
             if i:
-                _renew_child_dir(tmp)              # ... and so is one it wrote to its TEMP
+                tmp = _renew_child_dir(tmp)        # ... and so is one it wrote to its TEMP
             try:
                 p = _run_child(path, cwd, timeout, stdin=c["stdin"], tmp=tmp)
             except subprocess.TimeoutExpired as e:
