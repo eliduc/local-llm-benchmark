@@ -35,7 +35,7 @@
 # devices the daemon was started with, VRAM before load and after the call, done_reason - empty when
 # the engine gave none - and reply_cut for an HTTP 200 reply without a token count); the 250 rows this
 # runner wrote before 2026-12-05 have none.
-param([string]$KvType="q8_0", [string]$Only="", [string[]]$StopOverride=@(), [switch]$Think, [switch]$Exact, [int]$MaxTries=0, [string]$Devices="auto")
+param([string]$KvType="q8_0", [string]$Only="", [string[]]$StopOverride=@(), [switch]$Think, [switch]$Exact, [int]$MaxTries=0, [string]$Devices="auto", [switch]$All)
 $ErrorActionPreference = "Continue"
 $Devices = (($Devices.Trim() -replace '[\s,;]+', ',').Trim(',')).ToLowerInvariant()
 $bench  = Join-Path $HOME "bench"
@@ -49,8 +49,17 @@ function Log($m){ Add-Content $logF ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss),
 # servers through it, so a missing or older copy is refused BEFORE the stand is touched, exactly as the
 # base runners do. (Between 2026-12-05 and -06 this runner carried on with a minimal meta instead.)
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Log "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
+# A sweep over every model ever benchmarked pulls the weights of each one that is no longer on the box:
+# since 2026-12-11 it has to be asked for by name, -All (external audit 2.5.w). driver_drain.ps1 passes
+# -Only <model> -Exact.
+if ((-not $Only) -and (-not $All)) { Log "NO_FILTER: give -Only <model> (with -Exact for one tag) or -All for a sweep over every model - aborting (no rows written)"; return }
+if ($Only -and $Exact) {
+  # one spelling per model, as in the base runners (MODEL_SPELLING; external audit 2.5.v)
+  $spell = Get-BenchResumeRefusal $resF (Get-BenchResume -ResFile $resF -Sampled $false -Model $Only) $false $Only
+  if ($spell) { Log $spell; return }
+}
 
 # Ollama normally splits reasoning into .thinking, but some GGUFs carry a template that emits the
 # chain of thought into .response and closes it with a BARE </think> - no opening tag. The graders then
@@ -65,19 +74,18 @@ function Final-Answer([string]$r){
     $t = $r.Substring($i + 8).Trim()
     if (-not [string]::IsNullOrWhiteSpace($t)) { return $t }
   }
-  $s = [regex]::Replace($r, '<think>.*?</think>', '', 'Singleline, IgnoreCase').Trim()
+  $s = (Remove-BenchThinkBlocks $r).Trim()
   if ([string]::IsNullOrWhiteSpace($s)) { return $r }
   return $s
 }
 # A row holds an ANSWER if the HTTP call succeeded and the text is not a runner's own "ERROR: ..." marker.
-function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and ($o.response -notlike 'ERROR:*')) }
-# Token budget the row was generated under (same lookup as scoring.py budget()).
-function Get-RowBudget($o, [int]$default){
-  $b = 0
-  try { foreach ($k in "num_predict","n_predict","max_tokens") { if (($b -le 0) -and $o.meta -and $o.meta.$k) { $b = [int]$o.meta.$k } } } catch { $b = 0 }
-  if ($b -le 0) { $b = $default }
-  return $b
-}
+# (the marker in exactly that case, as scoring.py reads it - str.startswith; the case-blind -notlike
+# took a model's own "error: ..." answer for a failed call until 2026-12-11, external audit 2.2.c)
+function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and (-not ([string]$o.response).StartsWith("ERROR:", [StringComparison]::Ordinal))) }
+# Token budget the row was generated under (same lookup as scoring.py budget(); repro_meta.ps1
+# Get-BenchRowBudget). 0 = the row records a budget that is not one (num_predict -1, say): such a row is
+# left alone and named in the log - until 2026-12-11 it was judged against 20000 (external audit 2.5.y).
+function Get-RowBudget($o, [int]$default){ return (Get-BenchRowBudget $o $default) }
 
 $tmap = @{}
 foreach ($t in (Get-Content (Join-Path $bench "tests_reason3.json") -Raw -Encoding UTF8 | ConvertFrom-Json).tests) { $tmap[$t.id] = $t }
@@ -95,15 +103,20 @@ foreach ($ln in (Get-Content $resF -Encoding UTF8)) {
   }
   if ($o.tier -and ($o.tier -ne "reason3")) { continue }             # a row without a tier is a base row (as for scoring.py)
   if ($o.sampling -and ($o.sampling -ne "protocol")) { continue }   # study rows are not corpus rows
+  # a llama.cpp row: this runner retries through Ollama only - retrunc_lcpp.ps1 is that row's retry runner;
+  # until 2026-12-11 the sweep tried to pull such a model from the Ollama registry (external audit 2.5.w)
+  if ($o.meta -and ([string]$o.meta.engine -eq "llama.cpp")) { continue }
   if (-not (Test-RowUsable $o)) { continue }                         # a failed call was not cut at the cap
-  if ([int]$o.eval_count -ge (Get-RowBudget $o 20000)) { $capped[$key] = @{ model=$o.model; test=$o.test_id } }
+  $bud = Get-RowBudget $o 20000
+  if ($bud -le 0) { Log ("BAD_BUDGET {0} {1}: the row records a token budget that is not a positive whole number - not judged, not retried (2.5.y)" -f $o.model, $o.test_id); continue }
+  if ([int]$o.eval_count -ge $bud) { $capped[$key] = @{ model=$o.model; test=$o.test_id } }
 }
 # Build per-model worklist
 $work = [ordered]@{}; $gaveUp = @()
 foreach ($k in $capped.Keys) {
   if ($bigok[$k]) { continue }
   $m = $capped[$k].model; $t = $capped[$k].test
-  if ($Only) { if ($Exact) { if ($m -ne $Only) { continue } } elseif ($m -notlike "*$Only*") { continue } }
+  if ($Only) { if ($Exact) { if ($m -cne $Only) { continue } } elseif ($m -notlike "*$Only*") { continue } }
   if (($MaxTries -gt 0) -and ([int]$bigfail[$k] -ge $MaxTries)) { $gaveUp += $k; continue }
   if (-not $work.Contains($m)) { $work[$m] = New-Object System.Collections.ArrayList }
   [void]$work[$m].Add($t)
@@ -112,14 +125,18 @@ foreach ($k in $capped.Keys) {
 # tolerant tag match: Ollama appends ':latest' to HF repos whose quant is in the repo name, so compare ignoring a trailing ':latest'
 function Has-Model($have, $m){ $b = $m -replace ':latest$',''; foreach ($h in $have) { if (($h -eq $m) -or (($h -replace ':latest$','') -eq $b)) { return $true } }; return $false }
 # GPU lock (audit #16): record this process as the owner of the lock it runs under. One request below
-# may take 40 minutes without a single log line; bench_lock.ps1 never reclaims a lock whose owner is
-# alive. Nothing is taken or released here - the orchestrator does that (LOCKING.md).
-Log (Register-BenchLockOwner $bench ("runbench_retrunc.ps1 " + $Only))
+# may take 40 minutes without a single log line; bench_lock.ps1 does not reclaim a lock whose owner is
+# alive before it is 168 h old (its last resort; LOCKING.md). Nothing is taken or released here - the
+# orchestrator does that. Only a run that has cells to retry adopts the lock: adopting rewrites the
+# lock file, which made a stale lock of a dead owner look fresh for another 45 minutes although this
+# run was gone 3 seconds later (external audit 2.5.x, 2026-12-11).
+if ($work.Keys.Count -gt 0) { Log (Register-BenchLockOwner $bench ("runbench_retrunc.ps1 " + $Only)) }
 
 $totalCells = 0; foreach ($m in $work.Keys) { $totalCells += $work[$m].Count }
 Log "retrunc models: $($work.Keys.Count); cells: $totalCells (informational: scoring.py scores a cell on its base attempt, retry rows do not change a score)"
 if ($gaveUp.Count) { Log ("retrunc: not retried again after {0} failed attempts (-MaxTries): {1}" -f $MaxTries, ($gaveUp -join ", ")) }
 
+$nAns = 0; $nErr = 0; $nGone = 0   # for the ALL DONE line (2.5.u)
 $P = $null
 foreach ($model in $work.Keys) {
   # q8 weights are big (~38GB) -> less KV room; smaller ctx. q4/MoE (<=24GB) -> large ctx.
@@ -130,17 +147,18 @@ foreach ($model in $work.Keys) {
   # at its retry context, start the daemon on that device list.
   $P = New-BenchOllamaPlacement -Model $model -Requested $Devices -KvType $KvType -BenchDir $bench -OllamaExe $ollama -Log ${function:Log}
   $sel0 = Enter-BenchOllamaPlacement $P $nctx
+  if (-not $P.up) { Log ("SERVE_FAILED {0}: ollama serve did not answer within 60 s - its cells are left for the next run (2.5.t)" -f $model); $nGone++; continue }
   Log ("devices {0}: requested={1} using={2} [{3}] - {4}; idle vram(MiB): {5}" -f $model, $Devices, $P.cur, (Get-BenchGpuLabel $P.cur), $sel0.why, $P.vramIdle)
   $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
-  if (-not (Has-Model $have $model)) { Log ("pulling {0} (not on this box) for its retry cells" -f $model); $pb=(@{name=$model;stream=$false}|ConvertTo-Json); try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $pb -ContentType "application/json" -TimeoutSec 7200000 | Out-Null } catch { Log ("pull ERROR {0}: {1}" -f $model,$_.Exception.Message) }; $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name) }
-  if (-not (Has-Model $have $model)) { Log ("PULL_FAILED {0}" -f $model); continue }
+  if (-not (Has-Model $have $model)) { Log ("pulling {0} (not on this box) for its retry cells" -f $model); $pb=(@{name=$model;stream=$false}|ConvertTo-Json); try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $pb -ContentType "application/json" -TimeoutSec $script:BenchPullTimeoutSec | Out-Null } catch { Log ("pull ERROR {0}: {1}" -f $model,$_.Exception.Message) }; $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name) }
+  if (-not (Has-Model $have $model)) { Log ("PULL_FAILED {0}" -f $model); $nGone++; continue }
   # a model that was not on disk before the pull has a size only now: decide again
   Sync-BenchOllamaModelSize $P
   Update-BenchOllamaPlacement $P $nctx
   foreach ($id in $work[$model]) {
     $t = $tmap[$id]
     $opt=@{temperature=0.2;num_ctx=$nctx;num_predict=$npred}; if ($StopOverride.Count) { $opt["stop"]=$StopOverride }
-    $bh=@{model=$model;prompt=$t.prompt;stream=$false;options=$opt}; if ($Think) { $bh["think"]=$true }; $b=$bh|ConvertTo-Json -Depth 6
+    $bh=@{model=$model;prompt=$t.prompt;stream=$false;options=$opt}; if ($Think) { $bh["think"]=$true }; $b=ConvertTo-BenchAsciiJson ($bh|ConvertTo-Json -Depth 6)   # ASCII on the wire (2.4.a)
     $discarded = $null
     for ($attempt=1; $attempt -le 2; $attempt++) {
       # the budget and where the daemon was started are on record in every row: the budget decides
@@ -154,7 +172,7 @@ foreach ($model in $work.Keys) {
       if ($null -ne $discarded) { $meta["discarded_attempt"] = $discarded }
       $rec=[ordered]@{ tier="reason3_big"; model=$model; test_id=$id; ok_http=$false; tok_s=0; eval_count=0; total_s=0; num_ctx=$nctx; response=""; meta=$meta }
       $r = $null; $callErr = $null; $raw = $null; $timedOut = $false
-      try { $r=Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body $b -ContentType "application/json" -TimeoutSec $TimeoutSec } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
+      try { $r=Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body $b -ContentType "application/json" -TimeoutSec $TimeoutSec; $why = Get-BenchReplyProblem $r "ollama"; if ($why) { throw $why } } catch { $callErr = Get-BenchCallError $_; $timedOut = Test-BenchTimeout $_ }
       if ($null -ne $callErr) { $rec.response="ERROR: "+$callErr }
       else {
         # .thinking fallback, as in bench_new_reason.ps1: some GGUFs route everything to .thinking and
@@ -162,6 +180,8 @@ foreach ($model in $work.Keys) {
         # cut at the cap the text stored this way is unfinished reasoning, not a delivered answer.
         $raw = $r.response
         if ([string]::IsNullOrWhiteSpace($raw)) { $raw = $r.thinking; if (-not [string]::IsNullOrWhiteSpace($raw)) { $meta["answer_field"] = "thinking" } }
+        # an answer AND reasoning: the end of the reasoning stays on record (meta.thinking_tail, external audit 1.3.a)
+        Add-BenchThinkingTail $meta $r
         # The answer goes into the record first; extraction and the derived numbers come after it, each
         # on its own, so an exception there cannot turn a delivered answer into an ERROR row.
         $rec.ok_http=$true; $rec.response=$raw; $rec.eval_count=$r.eval_count
@@ -179,6 +199,7 @@ foreach ($model in $work.Keys) {
     }
     # the row is written before anything is logged
     if (-not (Add-BenchRow $resF $rec)) { Log ("ROW NOT WRITTEN !! {0} {1} - {2} could not be opened; the row is in {2}.unwritten" -f $model, $id, (Split-Path $resF -Leaf)) }
+    if (Test-RowUsable $rec) { $nAns++ } else { $nErr++ }
     if ($null -ne $callErr) { Log ("gen ERR {0} {1}: {2}" -f $model,$id,$callErr) }
     Write-BenchAfterCallLog $P $after $meta ($model + " " + $id)
     Log ("BIG {0} {1} ctx={2} tok/s={3} evtok={4}" -f $model,$id,$nctx,$rec.tok_s,$rec.eval_count)
@@ -188,4 +209,4 @@ foreach ($model in $work.Keys) {
 # Release GPU memory before signalling ALL DONE and leave an idle daemon that sees both cards. A sweep
 # that had nothing to retry started no server and stops none.
 if ($null -ne $P) { $vfin = Reset-BenchOllama $P; Log (Format-BenchVramFreed $vfin) } else { Log "retrunc: nothing to retry - no server was started or stopped" }
-Log "ALL DONE retrunc"
+Log ("ALL DONE retrunc - {0} cell(s) retried: {1} answered, {2} failed calls; {3} model(s) not available (PULL_FAILED / SERVE_FAILED) (informational rows; a failed call is tried again by the next run)" -f ($nAns + $nErr), $nAns, $nErr, $nGone)

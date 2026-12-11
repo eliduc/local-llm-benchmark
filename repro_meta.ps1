@@ -102,9 +102,48 @@
 #     (Get-BenchErrorRows, Format-BenchRedraw; the row says it as meta.redrawn_after_error).
 #   * meta.host is the name the machine gives itself (Get-BenchHost). Until then every row said
 #     one fixed word, wherever it had been generated.
+# External audit of the public repository, 2026-12-11 (file version 10). Each item names the audit's
+# claim; the runners of the set need this version (they refuse an older copy):
+#   * 2.2.a / 2.2.b - one spelling per model, letter case included. The resume pass compared the stored
+#     name with -Model ignoring case, while every Python reader compares it exactly: rows of
+#     "Qwen4:latest" resumed under "qwen4:latest" skipped the old cells and wrote the new ones under the
+#     other spelling - two half models in the tables. A name that differs only in case or by ":latest"
+#     is now MODEL_SPELLING; the maps of the pass compare keys exactly (ordinal).
+#   * 2.2.c - an "ERROR:" marker is told in its exact case (Python: startswith("ERROR:")); a model's own
+#     answer that begins "error: ..." is an answer.
+#   * 2.5.g / 2.5.h - the layout test reads the key "sample" with a value, not the word anywhere in the
+#     line; a retry row (tier *_big, meta.retrunc) never marks a base cell done.
+#   * 2.5.a / 2.5.b - Measure-BenchDoneCells: the completion test of the base runners counts the distinct
+#     cells of the run's own test set that the resume counts as done, as bench_wtf.ps1 has done since
+#     2026-12-05 (eval_count > 0 is no longer asked: a reply the engine cut is an answer, not a failure).
+#   * 2.1.a-d - Remove-BenchThinkBlocks (one pass over the tags, not the lazy regex that rescans the text
+#     from every unclosed tag), Get-BenchFinalChannel (the END set and the named "final" channel of
+#     response_norm.final_channel; with no final channel the text is kept as it came).
+#   * 2.5.c - Get-BenchLcppText: blank content is no content; reasoning and content are stored with the
+#     reasoning between <think> tags, so that the graders can cut it.
+#   * 2.5.f - Get-BenchReplyProblem: HTTP 200 with an "error" field, without a reply object or (llama.cpp)
+#     without choices is a failed call, an ERROR row, drawn again by the next run.
+#   * 2.5.e - Start-BenchLcppServer quotes an argument with a blank (a GGUF path with a space).
+#   * 2.5.k - a failed /api/show, /api/version or /api/tags answer is not kept: the next row asks again.
+#   * 2.5.l - a whole-number top_k of a vendor card is handed over as an integer ("20", never "20.0").
+#   * 2.5.o - Wait-BenchGpuIdle waits for a stable residual below $script:BenchIdleDrainedMiB on every
+#     card; the reading says when it timed out (meta.idle_not_drained).
+#   * 2.5.p / 2.5.q - llama.cpp fallback: a reply cut with the server gone falls back like a failed call;
+#     a restart that fails leaves no reading of the dead server in the meta.
+#   * 2.5.r - before the model was ever in place, an HTTP error (4xx / 5xx) gives up the single card only
+#     when its text - the server's error body included (Get-BenchCallError) - names memory or a runner
+#     that died while loading; other failures before the load (no answer at all) fall back as before.
+#   * 2.5.t - Start-BenchOllamaServe says whether the daemon came up ($P.up); the runners stop with
+#     SERVE_FAILED instead of reporting PULL_FAILED.
+#   * 2.5.y - Get-BenchRowBudget: a recorded budget that is not a positive whole number is no budget.
+#   * 2.5.aa - numbers in meta.sampler_note are written with Format-BenchNumber (0.95, never 0,95).
+#   * 2.5.ab - $script:BenchPullTimeoutSec: a model pull has a time limit (12 h), well under the lock's
+#     last-resort age of 168 h.
+#   * 1.3.a - Add-BenchThinkingTail: an Ollama reply that has an answer AND reasoning keeps the last
+#     12,000 characters of the reasoning in meta.thinking_tail (the loop detector reads it).
 # Everything here is plain ASCII on purpose: Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 
-$script:ReproMetaVersion     = 9            # runners refuse to start against an older copy of this file
+$script:ReproMetaVersion     = 10           # runners refuse to start against an older copy of this file
 # THE STAMP. Every row this set writes carries the name of the RUNNER SET that generated it:
 #   meta.runner_set        "v2" - the set of runner scripts this file belongs to
 #   meta.runner_lib        the version of this file (ReproMetaVersion), to tell revisions of the set apart
@@ -147,6 +186,20 @@ $script:BenchForeignHeldMiB  = 1536
 # Ollama cuts a generation by itself when one token (compared after trimming white space) comes more
 # than 30 times in a row; the 31 repeats that were already forwarded are what the reply ends in.
 $script:BenchRepeatGuardRun  = 31
+# A model pull (POST /api/pull, stream=false) gives up after this many SECONDS (external audit 2.5.ab,
+# 2026-12-11). The runners passed -TimeoutSec 7200000: two hours written in milliseconds, which Windows
+# PowerShell 5.1 clamps to Int32.MaxValue ms (24.86 days) - no limit in practice, and longer than the
+# lock's last-resort age (bench_lock.ps1 -MaxAgeHours 168), after which another session may take the
+# lock from this live runner. 12 h is far above any pull seen on the stand and far below 168 h.
+$script:BenchPullTimeoutSec  = 43200
+# Wait-BenchGpuIdle: a card counts as drained when it holds at most this much and two readings in a row
+# agree within $script:BenchIdleStableMiB (external audit 2.5.o). The desktop holds up to ~2.2 GiB of
+# the 5090 at idle; a model, even the smallest, holds well over 3 GiB with its context.
+$script:BenchIdleDrainedMiB  = 3072
+$script:BenchIdleStableMiB   = 64
+# Add-BenchThinkingTail: how much of an Ollama reply's reasoning field a row keeps when the reply also
+# has an answer - the window the loop detector of the pilot check reads (external audit 1.3.a).
+$script:BenchThinkingTailChars = 12000
 
 $script:_reproOllamaVer = $null
 $script:_reproDigest    = @{}
@@ -248,19 +301,35 @@ function Get-BenchGpuState {
   return $out
 }
 
-# The reading the fit decision is based on must be taken with the cards drained: a runner killed a
-# moment ago can still hold its VRAM for a second or two. Same 8000 MiB "still busy" line as Free().
+# The reading the fit decision is based on - and meta.vram_idle, the baseline every later reading of
+# the row is compared with - must be taken with the cards drained: a runner killed a moment ago can
+# still hold its VRAM for a second or two. Until 2026-12-11 a card counted as drained at 8000 MiB or
+# less, the "still busy" line of Free(); a card halfway through freeing a model passed, and 186 of 1,595
+# stored idle readings show GPU 0 at 4,000 MiB or more (external audit 2.5.o). Now every card must be at
+# or below $script:BenchIdleDrainedMiB and two readings in a row must agree within
+# $script:BenchIdleStableMiB. A reading that is still not drained after -MaxSec seconds is returned as
+# it is, with drained = $false: the rows then say meta.idle_not_drained (Test-BenchIdleNotDrained).
 function Wait-BenchGpuIdle([int]$MaxSec = 20) {
-  $g = Get-BenchGpuState
-  for ($i = 0; $i -lt $MaxSec; $i++) {
+  $g = Get-BenchGpuState; $prev = $null; $ok = $false
+  for ($i = 0; $i -le $MaxSec; $i++) {
     if (-not $g.ok) { break }
-    $busy = $false
-    foreach ($k in @($g.cards.Keys)) { if ([int]$g.cards[$k].used -gt 8000) { $busy = $true } }
-    if (-not $busy) { break }
+    $settled = ($null -ne $prev)
+    foreach ($k in @($g.cards.Keys)) {
+      $u = [int]$g.cards[$k].used
+      if ($u -gt $script:BenchIdleDrainedMiB) { $settled = $false }
+      elseif ($prev -and $prev.cards.ContainsKey($k) -and ([math]::Abs($u - [int]$prev.cards[$k].used) -gt $script:BenchIdleStableMiB)) { $settled = $false }
+    }
+    if ($settled) { $ok = $true; break }
+    if ($i -ge $MaxSec) { break }
     Start-Sleep 1
-    $g = Get-BenchGpuState
+    $prev = $g; $g = Get-BenchGpuState
   }
+  if ($g.ok) { $g["drained"] = $ok }
   return $g
+}
+# A reading Wait-BenchGpuIdle gave up on (cards still above the drained line, or still moving).
+function Test-BenchIdleNotDrained($Idle) {
+  try { return [bool]($Idle -and $Idle.ok -and $Idle.Contains("drained") -and ($Idle["drained"] -eq $false)) } catch { return $false }
 }
 
 function Get-BenchNeedMiB([double]$ModelBytes, [int]$NumCtx, [string]$KvType = "q8_0") {
@@ -614,13 +683,34 @@ function Test-BenchTimeout($Err) {
 # what the answer says.
 # -RunnerState is "loaded" / "gone" / "unknown" (Get-BenchRunnerState). A caller that does not pass it
 # gets the cautious reading of the GPU share: rule 2 as before, rule 3 never.
+# -WasLoaded $false (external audit 2.5.r, 2026-12-11): no call of this daemon has yet shown the model
+# in place ($P.gpuLoaded is empty). An HTTP error then - a 400 for a request the daemon rejects, a 500
+# for a template it cannot render or a model it does not support - leaves the model "gone" too, and
+# both cards would not change that answer. Such an error (the status in the text: "(4xx)" / "(5xx)")
+# gives up the single card only when its text names memory or a runner that died while loading
+# ($script:BenchMemoryErrorPattern) - Ollama's answer to a model that does not fit, which the runners
+# read from the error body (Get-BenchCallError; Windows PowerShell 5.1 leaves the body out of the
+# exception's own message). A failure that is no HTTP answer at all (the daemon does not answer) falls
+# back as before: the model may have taken the daemon down with it. Otherwise the row is the cell's
+# ERROR row, drawn again by the next run.
+$script:BenchMemoryErrorPattern = '(?i)out of memory|\bOOM\b|cudaMalloc|CUDA error|requires more .*memory|insufficient .*memory|not enough memory|(failed|unable) to allocate|runner process has terminated'
+# The text of a failed call for the row and for the decision above: the exception's message and, when
+# the server answered with an error body (Windows PowerShell 5.1 keeps it in ErrorDetails, not in the
+# message), that body after it - white space collapsed, at most 400 characters (external audit 2.5.r).
+function Get-BenchCallError($Err) {
+  $m = ""; try { $m = [string]$Err.Exception.Message } catch {}
+  $b = ""; try { if ($Err.ErrorDetails -and $Err.ErrorDetails.Message) { $b = (([string]$Err.ErrorDetails.Message) -replace '\s+', ' ').Trim() } } catch {}
+  if ($b) { if ($b.Length -gt 400) { $b = $b.Substring(0, 400) + "..." }; return ($m + " " + $b) }
+  return $m
+}
 function Get-BenchFallbackReason {
   param([int]$GpuPct = -1, $CallErr = $null, [bool]$TimedOut = $false, $EvalCount = $null,
-        $DoneReason = $null, [string]$RunnerState = "", $RepeatTail = $null)
+        $DoneReason = $null, [string]$RunnerState = "", $RepeatTail = $null, [bool]$WasLoaded = $true)
   if ($GpuPct -ge 0 -and $GpuPct -lt 100) { return "only $GpuPct% of the model is on GPU" }
   if (-not $RunnerState) { $RunnerState = $(if ($GpuPct -ge 0) { "loaded" } else { "unknown" }) }
   if ($null -ne $CallErr) {
     if ($TimedOut -or ($RunnerState -eq "loaded")) { return "" }
+    if ((-not $WasLoaded) -and ([string]$CallErr -match '\([45]\d\d\)') -and ([string]$CallErr -notmatch $script:BenchMemoryErrorPattern)) { return "" }
     $what = $(if ($RunnerState -eq "gone") { "the model is no longer loaded" } else { "the daemon does not answer" })
     return ("the call failed and " + $what + " (" + [string]$CallErr + ")")
   }
@@ -727,16 +817,21 @@ function New-BenchOllamaPlacement {
   if (-not $BenchDir) { $BenchDir = Join-Path $HOME "bench" }
   return @{ engine = "ollama"; model = $Model; requested = $Requested; kv = $KvType; bench = $BenchDir; exe = $OllamaExe; log = $Log; env = $Env
             idle = $null; vramIdle = ""; bytes = [double]0; cur = ""; why = ""; override = ""; forceBoth = $false; fallbackWhy = ""
-            gpuLoaded = $null; placementSaid = $false; disc = (Join-Path $BenchDir "discarded_attempts.jsonl") }
+            gpuLoaded = $null; placementSaid = $false; up = $false; disc = (Join-Path $BenchDir "discarded_attempts.jsonl") }
 }
 # The daemon is (re)started through here so the device list it was started with is always known
-# ($P.cur) - that is what meta.devices records. Returns nothing on purpose.
+# ($P.cur) - that is what meta.devices records. Returns nothing on purpose (the callers that return a
+# value would return this one too); whether the daemon answered within 60 s is $P.up (external audit
+# 2.5.t, 2026-12-11: until then only retrunc_coding.ps1 checked, and the other runners reported a dead
+# daemon as PULL_FAILED).
 function Start-BenchOllamaServe($P, [string]$Dev) {
   $env:CUDA_DEVICE_ORDER = "PCI_BUS_ID"; $env:CUDA_VISIBLE_DEVICES = $Dev; $env:OLLAMA_HOST = "127.0.0.1:11434"
   $env:OLLAMA_MAX_LOADED_MODELS = "1"; $env:OLLAMA_FLASH_ATTENTION = "1"; $env:OLLAMA_KV_CACHE_TYPE = $P.kv; $env:OLLAMA_KEEP_ALIVE = "15m"
   foreach ($k in @($P.env.Keys)) { Set-Item -Path ("env:" + $k) -Value ([string]$P.env[$k]) }
   Start-Process -FilePath $P.exe -ArgumentList "serve" -WindowStyle Hidden -RedirectStandardOutput (Join-Path $P.bench "serve_out.log") -RedirectStandardError (Join-Path $P.bench "serve_err.log")
-  for ($i = 0; $i -lt 60; $i++) { if (Test-BenchOllamaUp) { break }; Start-Sleep 1 }
+  $up = $false
+  for ($i = 0; $i -lt 60; $i++) { if (Test-BenchOllamaUp) { $up = $true; break }; Start-Sleep 1 }
+  $P.up = $up
   $P.cur = $Dev
   $P.gpuLoaded = $null   # a new daemon places the model anew: readings of the old one say nothing about it
 }
@@ -774,6 +869,7 @@ function Update-BenchOllamaPlacement($P, [int]$NumCtx) {
 function Add-BenchPlacementMeta($P, $Meta) {
   if ($P.override) { $Meta["devices_override"] = $P.override }
   if ($P.fallbackWhy) { $Meta["auto_fallback"] = $P.fallbackWhy }
+  if (Test-BenchIdleNotDrained $P.idle) { $Meta["idle_not_drained"] = $true }
 }
 # After one /api/generate call: measure where the model is and what became of the runner (see
 # Get-OllamaAfterCall), put that into the row's meta, and decide whether -Devices auto must give up the
@@ -788,13 +884,14 @@ function Complete-BenchOllamaCall {
   # how many prompt tokens the engine counted: the only way to see afterwards that a long prompt was
   # cut to fit the context window
   try { if ($null -ne $Reply.prompt_eval_count) { $Meta["prompt_tokens"] = $Reply.prompt_eval_count } } catch {}
+  $wasLoaded = ($null -ne $P.gpuLoaded)   # read before this call's own reading can set it
   $after = Get-OllamaAfterCall -Model $P.model -Devices $P.cur -GpuIdle $P.idle -CallErr $CallErr -Reply $Reply -Text $Raw -GpuLoaded $P.gpuLoaded
   foreach ($k in @($after.meta.Keys)) { $Meta[$k] = $after.meta[$k] }
   # a call that ended normally shows the model in place: the reading a later "has it left VRAM?" is compared with
   if (($null -eq $CallErr) -and (-not $after.incomplete) -and $after.gpu.ok) { $P.gpuLoaded = $after.gpu }
   $giveUp = ""
   if ($P.requested -eq "auto" -and $P.cur -eq $script:BenchBigCard -and (-not $P.forceBoth)) {
-    $giveUp = Get-BenchFallbackReason -GpuPct $after.ps.pct -CallErr $CallErr -TimedOut $TimedOut -EvalCount $Reply.eval_count -DoneReason $Reply.done_reason -RunnerState $after.state -RepeatTail $after.repeat
+    $giveUp = Get-BenchFallbackReason -GpuPct $after.ps.pct -CallErr $CallErr -TimedOut $TimedOut -EvalCount $Reply.eval_count -DoneReason $Reply.done_reason -RunnerState $after.state -RepeatTail $after.repeat -WasLoaded $wasLoaded
   }
   return @{ after = $after; giveUp = $giveUp }
 }
@@ -855,9 +952,12 @@ function Format-BenchVramFreed($Lines) {
   return ($(if ($stuck.Count) { "VRAM NOT FREED !! " } else { "VRAM freed: " }) + ($v -join "  "))
 }
 # GPU lock: a runner records itself as the owner of the lock it runs under (LOCKING.md). One request
-# can be silent for 15 to 120 minutes, and a model pull has no time limit at all; bench_lock.ps1 never
-# reclaims a lock whose owner process is alive. Nothing is taken or released here - the orchestrator
-# does that. Returns the lock script's answer for the runner's log.
+# can be silent for 15 to 120 minutes, and a model pull for up to $script:BenchPullTimeoutSec (12 h);
+# bench_lock.ps1 does not reclaim a lock whose owner process is alive before the lock is 168 hours
+# old (-MaxAgeHours, its last resort - then it does, owner alive or not). Until 2026-12-11 this comment,
+# and the same one in four runners, said "never" and "a pull has no time limit at all" (external audit
+# 2.5.t1-t3). Nothing is taken or released here - the orchestrator does that. Returns the lock
+# script's answer for the runner's log.
 function Register-BenchLockOwner([string]$BenchDir, [string]$Owner) {
   try { return ("lock: " + ((& (Join-Path $BenchDir "bench_lock.ps1") -Action adopt -OwnerPid $PID -Owner $Owner) -join " ")) }
   catch { return "lock: adopt not available (bench_lock.ps1 missing or older than 2026-12-05)" }
@@ -877,10 +977,19 @@ function New-BenchLcppPlacement {
             disc = (Join-Path $BenchDir "discarded_attempts.jsonl") }
 }
 function Test-BenchLcppUp { try { return ((Invoke-RestMethod "http://127.0.0.1:8080/health" -TimeoutSec 3).status -eq "ok") } catch { return $false } }
+# One argument of Start-Process -ArgumentList (external audit 2.5.e, 2026-12-11). Windows PowerShell 5.1
+# joins the list with blanks and quotes nothing, so a GGUF path with a blank in it reached llama-server
+# as two arguments. An argument that holds a blank is put between double quotes, a backslash run at its
+# end doubled (see ConvertTo-BenchNativeArg); any other argument is passed as it is.
+function ConvertTo-BenchProcessArg([string]$Value) {
+  if ($Value -notmatch '\s') { return $Value }
+  return ('"' + (ConvertTo-BenchNativeArg $Value) + '"')
+}
 # Starts llama-server on $Dev and waits for /health. The outcome is $P.up.
 function Start-BenchLcppServer($P, [string]$Dev) {
   $env:CUDA_DEVICE_ORDER = "PCI_BUS_ID"; $env:CUDA_VISIBLE_DEVICES = $Dev
-  $proc = Start-Process -FilePath $P.srv -ArgumentList $P.args -WindowStyle Hidden -PassThru `
+  $argv = @($P.args | ForEach-Object { ConvertTo-BenchProcessArg ([string]$_) })
+  $proc = Start-Process -FilePath $P.srv -ArgumentList $argv -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $P.bench "lcpp_out.log") -RedirectStandardError (Join-Path $P.bench "lcpp_err.log")
   $P.cur = $Dev
   Write-BenchPlacementLog $P ("server starting {0} ctx={1} devices={2} model={3}" -f $P.what, $P.ctx, $Dev, $P.model)
@@ -964,6 +1073,39 @@ function New-BenchLcppMeta {
 # keys in the row): runner_state says whether the server still answers, reply_cut what the reply looks
 # like. llama.cpp has no token-repeat guard of its own, so a repetition run at the end is recorded
 # (repeat_unit / repeat_count) but the cause stays "unknown" unless the server is gone.
+# The text an llama.cpp runner stores for a chat reply: -> @{ text; field }. field is "content",
+# "reasoning_content" (content blank) or "reasoning_content+content". External audit 2.5.c, 2026-12-11:
+# the runners asked PowerShell whether content was "true", and a content of "\n" is - so a reply whose
+# whole text was in reasoning_content was stored as the reasoning glued to a line break, with nothing
+# to tell where the reasoning ended. Now a content that is only white space is no content, and when
+# both are there the reasoning is stored between <think> tags in front of the content, which is how
+# the graders cut it (response_norm.strip_think, grader.answer_text).
+function Get-BenchLcppText($Msg) {
+  $c = [string]$Msg.content; $rc = [string]$Msg.reasoning_content
+  $hasC = (-not [string]::IsNullOrWhiteSpace($c)); $hasR = (-not [string]::IsNullOrWhiteSpace($rc))
+  if ($hasC -and $hasR) { return @{ text = ("<think>" + $rc + "</think>" + $c); field = "reasoning_content+content" } }
+  if ($hasR) { return @{ text = $rc; field = "reasoning_content" } }
+  return @{ text = $c; field = "content" }
+}
+# HTTP 200 that is no reply (external audit 2.5.f, 2026-12-11): "" when the reply is one, else what is
+# wrong with it - the runner then treats the call as failed (an ERROR row, drawn again by the next
+# run) instead of storing an empty answer with ok_http true. -Engine ollama: a reply object without
+# an "error" field; llama.cpp: the same, with at least one entry in "choices".
+function Get-BenchReplyProblem($Reply, [string]$Engine = "ollama") {
+  if ($null -eq $Reply) { return "HTTP 200 without a reply" }
+  if ($Reply -is [string]) { return "HTTP 200 with a reply that is not JSON" }
+  $err = $null; try { $err = $Reply.error } catch {}
+  if ($null -ne $err -and ([string]$err) -ne "") {
+    $t = $(if ($err -is [string]) { $err } else { try { ($err | ConvertTo-Json -Compress -Depth 4) } catch { [string]$err } })
+    if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + "..." }
+    return ("HTTP 200 with an error: " + $t)
+  }
+  if ($Engine -ne "ollama") {
+    $n = 0; try { $n = @($Reply.choices | Where-Object { $null -ne $_ }).Count } catch { $n = 0 }
+    if ($n -eq 0) { return "HTTP 200 without choices" }
+  }
+  return ""
+}
 function Get-BenchLcppAfterCall {
   param($Reply, [string]$Text = "")
   $m = [ordered]@{}
@@ -972,14 +1114,15 @@ function Get-BenchLcppAfterCall {
   try { $dr = $Reply.choices[0].finish_reason } catch {}
   $m["done_reason"] = [string]$dr
   try { if ($null -ne $Reply.usage.prompt_tokens) { $m["prompt_tokens"] = $Reply.usage.prompt_tokens } } catch {}
-  # Where the stored text came from, when it is not simply message.content. The four llama.cpp runners
-  # store reasoning_content when content is empty, and reasoning_content followed by content when the
-  # server sent both (a build that ignores --reasoning-format none). The row says so, as the Ollama
-  # rows do for .thinking: a grader must be able to tell a delivered answer from reasoning. Same test
-  # as the runners' own (PowerShell truth of the two strings), so the key cannot disagree with the text.
+  # Where the stored text came from, when it is not simply message.content. The llama.cpp runners
+  # store reasoning_content when content is blank, and both when the server sent both (a build that
+  # ignores --reasoning-format none) - see Get-BenchLcppText, whose test this is, so the key cannot
+  # disagree with the text. The row says so, as the Ollama rows do for .thinking: a grader must be able
+  # to tell a delivered answer from reasoning.
   try {
     $msg = $Reply.choices[0].message
-    if ($msg.reasoning_content) { $m["answer_field"] = $(if ($msg.content) { "reasoning_content+content" } else { "reasoning_content" }) }
+    $f = (Get-BenchLcppText $msg).field
+    if ($f -ne "content") { $m["answer_field"] = $f }
   } catch {}
   if (Test-BenchIncomplete $ec $dr) {
     $state = $(if (Test-BenchLcppUp) { "loaded" } else { "gone" })
@@ -996,17 +1139,29 @@ function Get-BenchLcppAfterCall {
 # client's own timeout, and /health no longer answering), never by an answer. Returns $null when
 # nothing is to be done, else @{ repeat; note }: repeat = the server is back on both cards and the
 # cell must be run again (note = meta.discarded_attempt); repeat = $false = the restart failed too.
+# -Meta (external audit 2.5.q, 2026-12-11): the row's meta after Get-BenchLcppAfterCall. A reply that
+# came back as HTTP 200 without a token count and without a finish reason while the server is gone
+# (reply_cut = runner_gone, and no repetition run at its end) is the server dying in mid-generation
+# just as a failed call is - the Ollama runners have treated it so since 2026-12-05 (rule 3 of
+# Get-BenchFallbackReason); the llama.cpp runners kept it as the cell's row.
+# A restart that fails (external audit 2.5.p, 2026-12-11) leaves no reading of the dead server behind:
+# the later rows (ERROR rows) say vram_after_load "?", no server_defaults, no placement warning. They
+# carry no auto_fallback: no row ran on both cards, and that key says a row did (the log line
+# SERVER_FAILED names the failed restart).
 function Invoke-BenchLcppFallback {
-  param($P, $Rec, $CallErr, [bool]$TimedOut, [string]$TestId)
-  if (($null -eq $CallErr) -or $TimedOut -or ($P.requested -ne "auto") -or ($P.cur -ne $script:BenchBigCard) -or $P.fellBack -or (Test-BenchLcppUp)) { return $null }
+  param($P, $Rec, $CallErr, [bool]$TimedOut, [string]$TestId, $Meta = $null)
+  $cut = $false
+  try { $cut = (($null -eq $CallErr) -and $Meta -and ([string]$Meta["reply_cut"] -eq "runner_gone") -and (-not $Meta.Contains("repeat_count"))) } catch { $cut = $false }
+  if (((($null -eq $CallErr) -and (-not $cut))) -or $TimedOut -or ($P.requested -ne "auto") -or ($P.cur -ne $script:BenchBigCard) -or $P.fellBack -or (Test-BenchLcppUp)) { return $null }
   $P.fellBack = $true
   Save-BenchLcppOneCardLog $P
-  $why = ("the server died on devices={0} ({1})" -f $P.cur, $CallErr)
+  $why = $(if ($cut) { "the server died on devices={0} in mid-generation (HTTP 200 without a token count, server gone)" -f $P.cur } else { "the server died on devices={0} ({1})" -f $P.cur, $CallErr })
   Write-BenchPlacementLog $P ("AUTO-FALLBACK {0}: {1}; restarting on {2} and repeating this cell (stderr of the dead server: lcpp_err_onecard.log)" -f $TestId, $why, $script:BenchBothCards)
   Stop-BenchServers
   Start-BenchLcppServer $P $script:BenchBothCards
   if (-not $P.up) {
     Write-BenchPlacementLog $P "SERVER_FAILED to restart on both cards (see lcpp_err.log) - the remaining cells will be ERROR rows"
+    $P.vramLoaded = "?"; $P.smi = ""; $P.srvDefaults = "?"; $P.props = $null; $P.placementNote = ""
     return @{ repeat = $false; note = $null }
   }
   # only now is the failed attempt really thrown away: keep it, and let the rows say so
@@ -1279,13 +1434,118 @@ function Get-BenchResultsFileProblem([string]$ResultsFile, [bool]$Custom, [bool]
 function Test-BenchRetryRow($Row) {
   try { return (([string]$Row.tier).EndsWith("_big") -or [bool]($Row.meta -and $Row.meta.retrunc)) } catch { return $false }
 }
+# A row holds an ANSWER: the call succeeded (ok_http true) and the text is not a runner's own "ERROR: ..."
+# marker - in exactly that case, as scoring.py reads it (str.startswith). Every runner of the set asks
+# this function (until 2026-12-11 each had its own copy with the case-blind -notlike).
+function Test-BenchRowAnswer($Row) {
+  try { return (($Row.ok_http -eq $true) -and (-not ([string]$Row.response).StartsWith("ERROR:", [StringComparison]::Ordinal))) } catch { return $false }
+}
+# --- what a runner stores of a reply (external audit 2.1.a-d, 2026-12-11) ------------------------------
+# The graders read the stored text again at grade time (response_norm.delivered_text for text and
+# reasoning, grader.answer_text for coding), so a runner gains nothing by cutting the text before it
+# stores it and can only lose: a runner-side cut that differs from the reader's turns the reader's
+# input into something the reader would not have made of the raw reply. The rules of the set:
+#   * coding rows (and WTF rows, graded by the coding grader) store the reply as it came;
+#   * the text and reasoning runners that still cut use the functions below, which do exactly what
+#     response_norm does: Get-BenchFinalChannel = final_channel (the same END set, the named "final"
+#     channel, the generic <|message|> fallback), Remove-BenchThinkBlocks = _drop_think_blocks.
+# Remove-BenchThinkBlocks: the text without its <think>...</think> blocks - what
+# [regex]::Replace($t, '<think>.*?</think>', '', 'Singleline, IgnoreCase') returns, in one pass over the
+# tags. That regex scans to the end of the text from every opening tag that is never closed: 8,000 such
+# tags in a looping reply took minutes on the stand's CPU (O(N^2)); this takes milliseconds.
+function Remove-BenchThinkBlocks([string]$Text) {
+  if ([string]::IsNullOrEmpty($Text)) { return $Text }
+  $sb = New-Object System.Text.StringBuilder
+  $pos = 0; $opened = -1; $cut = $false
+  foreach ($m in [regex]::Matches($Text, '<(/?)think>', 'IgnoreCase')) {
+    if (-not $m.Groups[1].Value) { if ($opened -lt 0) { $opened = $m.Index } }
+    elseif ($opened -ge 0) {
+      $null = $sb.Append($Text, $pos, $opened - $pos)
+      $pos = $m.Index + $m.Length; $opened = -1; $cut = $true
+    }
+  }
+  if (-not $cut) { return $Text }
+  $null = $sb.Append($Text, $pos, $Text.Length - $pos)
+  return $sb.ToString()
+}
+# response_norm.final_channel: the last to=user channel; else the last named "final" channel (the
+# llm-jp dialect, whose blocks end in <|end|>); else the last <|message|> block; else the text as it is.
+function Get-BenchFinalChannel([string]$Text) {
+  if ([string]::IsNullOrEmpty($Text)) { return $Text }
+  $end = '(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>|$)'
+  foreach ($pat in @(('to=user<\|message\|>(.*?)' + $end), ('<\|channel\|>\s*final\s*<\|message\|>(.*?)' + $end), ('<\|message\|>(.*?)' + $end))) {
+    $ms = [regex]::Matches($Text, $pat, 'Singleline')
+    if ($ms.Count -gt 0) { return $ms[$ms.Count - 1].Groups[1].Value.Trim() }
+  }
+  return $Text
+}
+# Token budget a stored row was generated under, for the retry runners' "was it cut at its cap?" - the
+# same lookup as scoring.budget(): meta.num_predict, else n_predict, else max_tokens; a row that records
+# none of them gets -Default. A recorded value that is not a positive whole number is NO budget: the
+# answer is 0 and the caller leaves the row alone (scoring.budget_problem calls such a row damaged).
+# Until 2026-12-11 the retry runners read such a value as "no budget" and used 20,000 in its place
+# (external audit 2.5.y).
+function Get-BenchRowBudget($Row, [int]$Default) {
+  $meta = $null; try { $meta = $Row.meta } catch {}
+  if ($meta) {
+    foreach ($k in @("num_predict", "n_predict", "max_tokens")) {
+      $v = $null; try { $v = $meta.$k } catch {}
+      if ($null -eq $v) { continue }
+      if (($v -is [bool]) -or (($v -is [string]) -and ($v -notmatch '^\s*\d+\s*$'))) { return 0 }   # as_budget: digits as text count, other text does not
+      $d = ConvertTo-BenchNumber $v
+      if (($null -eq $d) -or ([double]$d -le 0) -or ([double]$d -ne [math]::Floor([double]$d)) -or ([double]$d -ge 1e12)) { return 0 }
+      return [long][double]$d
+    }
+  }
+  return $Default
+}
+# 1.3.a (external audit, 2026-12-11): an Ollama reply that has an answer in .response AND reasoning in
+# .thinking was stored as the answer alone - the reasoning, where a model loops, was dropped, and the
+# loop detector of the pilot check could not see it. The row now keeps the last
+# $script:BenchThinkingTailChars characters of .thinking in meta.thinking_tail (with
+# meta.thinking_chars, the length of the whole field). The answer and what is graded do not change.
+function Add-BenchThinkingTail($Meta, $Reply) {
+  try {
+    $t = [string]$Reply.thinking; $r = [string]$Reply.response
+    if ([string]::IsNullOrWhiteSpace($t) -or [string]::IsNullOrWhiteSpace($r)) { return }
+    $n = [int]$script:BenchThinkingTailChars
+    $Meta["thinking_chars"] = $t.Length
+    $Meta["thinking_tail"] = $(if ($t.Length -gt $n) { $t.Substring($t.Length - $n) } else { $t })
+  } catch {}
+}
+# How many of the cells of THIS run the results file holds an answer for, counted the way the resume
+# counts (Get-BenchResume .done: exact model name, the run's arm and tier, base rows only, one per cell or
+# per sample index 1..$Samples) and only over the run's own test ids. The completion test of the runners
+# (external audit 2.5.a / 2.5.b, 2026-12-11): until then four of them counted ROWS with eval_count > 0,
+# so a reply the engine cut (an answer, stored as the cell's row) made a complete run "PARTIAL", and two
+# rows of one cell could hide a missing one.
+function Measure-BenchDoneCells {
+  param([string]$ResFile, [string]$Model, $TestIds, [string]$Sampling = "protocol", [bool]$Sampled = $false, [int]$Samples = 0, [string]$Tier = "")
+  $r = Get-BenchResume -ResFile $ResFile -Sampling $Sampling -Sampled $Sampled -Tier $Tier -Model $Model
+  $n = 0
+  foreach ($id in @($TestIds)) {
+    if ($Sampled) { for ($s = 1; $s -le $Samples; $s++) { if ($r.done.ContainsKey(("{0}|{1}|{2}" -f $Model, $id, $s))) { $n++ } } }
+    elseif ($r.done.ContainsKey(("{0}|{1}" -f $Model, $id))) { $n++ }
+  }
+  return $n
+}
 # The model name as the daemon-facing code compares it: lower case, a trailing ":latest" removed.
 function Get-BenchModelKey([string]$Model) {
   return (([string]$Model).Trim().ToLowerInvariant() -replace ':latest$', '')
 }
+# EXACT COMPARISON (file version 10, external audit 2.2.a / 2.2.b / 2.2.c / 2.5.g / 2.5.h, 2026-12-11).
+# Every Python reader compares model names, cell keys and the "ERROR:" marker exactly, letter case
+# included; this pass did not (PowerShell -ne, -notlike and @{} ignore case). So: a row counts for
+# -Model only under exactly that name, a name that differs from it only in letter case or by ":latest"
+# is .alias (the run is refused: MODEL_SPELLING), the maps compare their keys exactly, and a response is
+# a failed call only when it starts with "ERROR:" in exactly that case. A retry row (Test-BenchRetryRow)
+# never marks a cell done: the readers score a cell on its base attempt. The layout test of a sampled
+# run looks for the key "sample" with a number; the bare word, which a response can end in (the JSON
+# line then holds \"sample"), no longer hides a row without a sample index.
+function New-BenchExactMap { return (New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)) }
 function Get-BenchResume {
   param([string]$ResFile, [string]$Sampling = "protocol", [bool]$Sampled = $false, [string]$Tier = "", [string]$Model = "", $TestIds = $null)
-  $out = @{ done = @{}; failed = @{}; mix = ""; alias = ""; labels = [ordered]@{}; cards = [ordered]@{} }
+  $out = @{ done = (New-BenchExactMap); failed = (New-BenchExactMap); mix = ""; alias = ""; labels = [ordered]@{}; cards = [ordered]@{} }
   if (-not (Test-Path -LiteralPath $ResFile -PathType Leaf)) { return $out }
   $arm = Get-BenchArm $Sampling
   $bare = Get-BenchModelKey $Model
@@ -1296,7 +1556,11 @@ function Get-BenchResume {
     $n++
     if (-not $ln.Trim()) { continue }
     # may this line be a row of the other layout? (the text test: see "Cost" above)
-    $look = ((-not $out.mix) -and (($ln.IndexOf('"sample"', [StringComparison]::Ordinal) -ge 0) -ne $Sampled))
+    $look = $false
+    if (-not $out.mix) {
+      if ($Sampled) { $look = ($ln -cnotmatch '"sample"\s*:\s*\d') }
+      else { $look = ($ln.IndexOf('"sample"', [StringComparison]::Ordinal) -ge 0) }
+    }
     $mine = ((-not $needle) -or ($ln.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0))
     if (-not ($look -or $mine)) { continue }
     try {
@@ -1306,8 +1570,8 @@ function Get-BenchResume {
         $has = ($null -ne $o.sample)
         if ($has -ne $Sampled) { $out.mix = ("line {0}: model {1}, test {2}, {3}" -f $n, [string]$o.model, [string]$o.test_id, $(if ($has) { "sample " + [string]$o.sample } else { "no sample index" })) }
       }
-      if ($Model -and ($o.model -ne $Model)) {
-        if ((-not $out.alias) -and ((Get-BenchModelKey ([string]$o.model)) -eq $bare)) { $out.alias = ("line {0}: model {1}" -f $n, [string]$o.model) }
+      if ($Model -and ([string]$o.model -cne $Model)) {
+        if ((-not $out.alias) -and ((Get-BenchModelKey ([string]$o.model)) -ceq $bare)) { $out.alias = ("line {0}: model {1}" -f $n, [string]$o.model) }
         continue
       }
       if ((Get-BenchRowArm $o) -ne $arm) { continue }
@@ -1320,17 +1584,18 @@ function Get-BenchResume {
           if (-not $out.cards.Contains($sc.key)) { $out.cards[$sc.key] = @{ line = $n; url = $sc.url; date = $sc.date } }
         }
       }
-      $usable = ($o.ok_http -eq $true -and ($o.response -notlike 'ERROR:*'))
+      $usable = Test-BenchRowAnswer $o
       $key = ""
       if ($Sampled) {
         if ($null -eq $o.sample) { continue }
-        if ($Tier -and ($o.tier -ne $Tier)) { continue }
+        if ($Tier -and ([string]$o.tier -cne $Tier)) { continue }
         $key = "$($o.model)|$($o.test_id)|$([int]$o.sample)"
       } else {
         $key = "$($o.model)|$($o.test_id)"
       }
+      if (Test-BenchRetryRow $o) { continue }      # informational: never done, never a failed base row
       if ($usable) { $out.done[$key] = $true }
-      elseif (-not (Test-BenchRetryRow $o)) { $out.failed[$key] = 1 + [int]$out.failed[$key] }
+      else { $out.failed[$key] = 1 + [int]$out.failed[$key] }
     } catch {}
   }
   return $out
@@ -1368,7 +1633,7 @@ function Get-BenchResumeRefusal([string]$ResFile, $Resume, [bool]$Sampled, [stri
   if ($Resume.mix) { return (Format-BenchSampleMix $ResFile $Resume.mix $Sampled) }
   if ($Resume.alias) {
     $stored = ($Resume.alias -replace '^line \d+: model ', '')
-    return ("MODEL_SPELLING {0} already holds rows of '{1}' ({2}); that name and -Model '{3}' differ only by a trailing ':latest', which Ollama reads as the same model, while the rows and the tables keep the two names apart - this run would start a second 'model' for the same weights. Run it with -Model {1}, or move those rows out first" -f (Split-Path $ResFile -Leaf), $stored, $Resume.alias, $Model)
+    return ("MODEL_SPELLING {0} already holds rows of '{1}' ({2}); that name and -Model '{3}' differ only in letter case or by a trailing ':latest', which Ollama reads as the same model, while the rows and the tables keep the two names apart - this run would start a second 'model' for the same weights. Run it with -Model {1}, or move those rows out first" -f (Split-Path $ResFile -Leaf), $stored, $Resume.alias, $Model)
   }
   return ""
 }
@@ -1541,7 +1806,9 @@ function Get-BenchVendorCard([string]$Model, [string]$BenchDir = "") {
         if ($script:BenchSamplerDeclKeys -notcontains $k) { return [ordered]@{ error = $true; why = "${where}: '$($pr.Name)' is not a sampler value this benchmark sends (known: $($script:BenchSamplerDeclKeys -join ', '))" } }
         $bad = Test-BenchCardValue $k $pr.Value
         if ($bad) { return [ordered]@{ error = $true; why = "${where}: $k '$($pr.Value)' $bad" } }
-        $given[$k] = $pr.Value
+        # top_k is a whole number (Test-BenchCardValue): handed over as one, so that "top_k": 20.0 goes
+        # out as 20 - in the request, in meta and on llama-server's command line (external audit 2.5.l)
+        $given[$k] = $(if ($k -eq "top_k") { [long][double]$pr.Value } else { $pr.Value })
       }
     }
     if ($given.Count -eq 0) { return [ordered]@{ error = $true; why = "${where}: 'sampler' gives no value" } }
@@ -1864,7 +2131,8 @@ function New-BenchSamplerInfo {
       $declares = ($declOk -and $Declared.params.ContainsKey($n))
       if ($Doc -and $Doc.ok -and $Doc.forced.ContainsKey($n)) {
         $val = $Doc.forced[$n]; $src = "engine-documented"
-        if ($declares) { $notes += ("the package declares {0} {1}; this Ollama's OpenAI-compatible endpoint puts {2} in its place when the request leaves it out" -f $n, $Declared.params[$n], $val) }
+        # numbers in a note through Format-BenchNumber: "-f" writes 0,95 under a decimal-comma locale (2.5.aa)
+        if ($declares) { $notes += ("the package declares {0} {1}; this Ollama's OpenAI-compatible endpoint puts {2} in its place when the request leaves it out" -f $n, $Declared.params[$n], (Format-BenchNumber $val)) }
       }
       elseif (($Doc -and (-not $Doc.ok)) -and ($Doc.endpoint -eq "openai") -and (@("temperature", "top_p") -contains $n)) { $src = "unknown" }
       elseif ($declares) { $val = ConvertTo-BenchNumber $Declared.params[$n]; if ($null -eq $val) { $val = [string]$Declared.params[$n] }; $src = "package" }
@@ -1876,7 +2144,7 @@ function New-BenchSamplerInfo {
           $ggufSeen++
           $d = ConvertTo-BenchNumber $Declared.params[$n]; $pv = ConvertTo-BenchNumber $val
           if (($null -ne $d) -and ($null -ne $pv) -and ([math]::Abs([double]$d - [double]$pv) -le (1e-4 * [math]::Max(1.0, [math]::Abs([double]$d))))) { $src = "package" }
-          else { $notes += ("the GGUF declares {0} {1}, the server reports {2}: the declared value is not in force" -f $n, $Declared.params[$n], $val) }
+          else { $notes += ("the GGUF declares {0} {1}, the server reports {2}: the declared value is not in force" -f $n, (Format-BenchNumber $Declared.params[$n]), (Format-BenchNumber $val)) }
         }
       }
     }
@@ -1894,7 +2162,7 @@ function New-BenchSamplerInfo {
   $other = @()
   if ($declOk) {
     if ($Engine -eq "ollama") { foreach ($n in $script:BenchSamplerOtherKeys) { if ($Declared.params.ContainsKey($n)) { $other += ("{0} {1}" -f $n, $Declared.params[$n]) } } }
-    elseif ($Declared.other) { foreach ($n in @($Declared.other.Keys)) { $other += ("{0} {1}" -f $n, $Declared.other[$n]) } }
+    elseif ($Declared.other) { foreach ($n in @($Declared.other.Keys)) { $other += ("{0} {1}" -f $n, (Format-BenchNumber $Declared.other[$n])) } }
   }
   if ($other.Count) {
     if (($Engine -ne "ollama") -and ($ggufSeen -gt 0) -and (-not $anyPackage)) {
@@ -1959,9 +2227,10 @@ function Get-BenchSamplerProblem($Meta) {
 #   params  name -> value as text, lower-case names, the first line of a name (stop may repeat)
 #   text    what meta.model_params records: the lines joined with "; ", "(none)" when the package
 #           declares nothing, "?" when the daemon could not be asked (ok = $false)
-# Asked once per model and run; the answer, a failure included, is kept.
+# Asked once per model and run; an answer is kept, a failure is not (external audit 2.5.k, 2026-12-11:
+# until then one failed /api/show made every later row of the run say "?"), so the next row asks again.
 function Get-BenchOllamaDeclared([string]$Model) {
-  if ($script:_reproParams.ContainsKey($Model)) { return $script:_reproParams[$Model] }
+  if ($script:_reproParams.ContainsKey($Model) -and $script:_reproParams[$Model].ok) { return $script:_reproParams[$Model] }
   $out = @{ ok = $false; params = @{}; text = "?" }
   try {
     $b = @{ model = $Model; name = $Model } | ConvertTo-Json
@@ -1988,9 +2257,11 @@ function Get-BenchOllamaDeclared([string]$Model) {
 }
 # meta.model_params: see Get-BenchOllamaDeclared.
 function Get-ReproOllamaParams([string]$Model) { return (Get-BenchOllamaDeclared $Model).text }
+# The daemon's version, asked once per run; a failed answer ("?") is asked again by the next row (2.5.k).
 function Get-ReproOllamaVersion {
-  if (-not $script:_reproOllamaVer) {
-    try { $script:_reproOllamaVer = (Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 5).version } catch { $script:_reproOllamaVer = "?" }
+  if ((-not $script:_reproOllamaVer) -or ($script:_reproOllamaVer -eq "?")) {
+    try { $script:_reproOllamaVer = [string](Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 5).version } catch { $script:_reproOllamaVer = "" }
+    if (-not $script:_reproOllamaVer) { $script:_reproOllamaVer = "?" }
   }
   return $script:_reproOllamaVer
 }
@@ -2155,7 +2426,8 @@ function Repro-Meta {
     $ver = "(dry run)"; $dg = "(dry run)"; $mp = "(dry run)"   # a dry run must not call the server
   } else {
     $null = Get-ReproOllamaVersion
-    if (-not $script:_reproDigest.ContainsKey($Model)) {
+    # a digest is kept for the run, "?" (the daemon did not answer, the model was not listed) is not (2.5.k)
+    if ((-not $script:_reproDigest.ContainsKey($Model)) -or ($script:_reproDigest[$Model] -eq "?")) {
       $dg = "?"
       try {
         $b = $Model -replace ':latest$',''

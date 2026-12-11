@@ -56,9 +56,15 @@
 # adopt    a runner started under a lock taken by somebody else records itself as the owner:
 #          bench_lock.ps1 -Action adopt -OwnerPid $PID -Owner "<what is running>". Does nothing if
 #          the lock is not held (prints "UNLOCKED ...") or if its recorded owner is still alive (a
-#          live owner is never displaced). Always exit 0; the answer is in the text.
+#          live owner is never displaced; the owner itself adopting again renews the file's stamp).
+#          Since 2026-12-11 (external audit 2.3.1a / 2.3.2 / x3-B) it writes only under the guard
+#          (waits -GuardWaitSec, 60 s; without it: "LOCKED: not adopted - ... nothing was written") and
+#          only into the existing file, so a release in between cannot leave a lock behind. Always
+#          exit 0; the answer is in the text.
 # release  removes the lock unconditionally: exit 0 + "LOCK RELEASED". Should the file refuse to go
 #          away, the answer is "LOCK NOT RELEASED (...)" and exit 1 instead of a false RELEASED.
+#          Takes the guard first (since 2026-12-11); after -GuardWaitSec without it, releases anyway
+#          and says so in a "NOTE:" line before the answer.
 # status   "LOCKED: ..." with owner, age and log activity, or "UNLOCKED". Always exit 0.
 param(
   [ValidateSet('acquire','release','status','adopt')][string]$Action = 'status',
@@ -66,7 +72,10 @@ param(
   [int]$OwnerPid = 0,
   [string]$Owner = '',
   [int]$MaxAgeHours = 168,
-  [string[]]$IgnoreLogs = @('serve_site*.log', 'cf_watchdog*.log')
+  [string[]]$IgnoreLogs = @('serve_site*.log', 'cf_watchdog*.log'),
+  # how long adopt and release wait for the guard of another call (acquire: 15 s); a parameter so that
+  # the selftest can hold the guard and see what happens when it cannot be had
+  [int]$GuardWaitSec = 60
 )
 # No [CmdletBinding()] on purpose: with it a mistyped parameter name ends the script before it can give
 # any answer line. Without it the unknown words land here, and acquire refuses to act on them (below) -
@@ -151,17 +160,31 @@ function Get-OwnerState($Info) {
   $script:ownerNote = "not verified: its start time {0}, only the pid{1}" -f $why, $(if ($Info.pname) { ' and name match' } else { ' matches' })
   return 'alive'
 }
-# Minutes since the freshest benchmark log changed, and which file that was.
+# Minutes since the freshest benchmark log changed, and which file that was. In UTC, as the lock's own
+# age is: until 2026-12-11 this was local time, and in the hour after the clocks go back a log written
+# a minute ago read as 61 minutes quiet (external audit 2.3.3).
 function Get-LogQuiet {
   $fresh = $null
   foreach ($f in @(Get-ChildItem -Path (Join-Path $bench '*.log') -ErrorAction SilentlyContinue)) {
     $skip = $false
     foreach ($pat in $IgnoreLogs) { if ($pat -and ($f.Name -like $pat)) { $skip = $true } }
     if ($skip) { continue }
-    if (($null -eq $fresh) -or ($f.LastWriteTime -gt $fresh.LastWriteTime)) { $fresh = $f }
+    if (($null -eq $fresh) -or ($f.LastWriteTimeUtc -gt $fresh.LastWriteTimeUtc)) { $fresh = $f }
   }
   if ($null -eq $fresh) { return @{ min = 99999; name = 'no log file' } }
-  return @{ min = ((Get-Date) - $fresh.LastWriteTime).TotalMinutes; name = $fresh.Name }
+  return @{ min = ([DateTime]::UtcNow - $fresh.LastWriteTimeUtc).TotalMinutes; name = $fresh.Name }
+}
+# Rewrites the lock file IN PLACE, or returns $false when there is no lock file to rewrite. adopt never
+# creates a lock (LOCKING.md); until 2026-12-11 it wrote with WriteAllText, which creates the file when a
+# release has removed it a moment before - a lock nobody holds (external audit 2.3.1a). FileMode.Open
+# fails on a missing file instead.
+function Set-LockText([string]$Text) {
+  $fs = $null
+  try { $fs = [System.IO.File]::Open($lock, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None) }
+  catch [System.IO.FileNotFoundException] { return $false }
+  catch [System.IO.DirectoryNotFoundException] { return $false }
+  try { $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Text); $fs.SetLength(0); $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Close() }
+  return $true
 }
 # When the lock was taken or adopted (its last write, UTC); $null if the file is no longer there -
 # the holder may release it between our Test-Path and this call, and that must not raise an error.
@@ -219,7 +242,10 @@ $guard = $null
 # acquire with words it does not know: the caller wanted some rule this call would not apply
 $refused = (($Action -eq 'acquire') -and ($unknownArgs.Count -gt 0))
 try {
-  if ((-not $refused) -and ($Action -eq 'acquire' -or $Action -eq 'adopt')) { $guard = Enter-LockGuard }
+  # release takes the guard too since 2026-12-11 (external audit 2.3.1a): without it a release could
+  # remove the lock between an adopt's look and its write. adopt and release wait longer than acquire.
+  if ((-not $refused) -and ($Action -eq 'acquire')) { $guard = Enter-LockGuard }
+  elseif ($Action -eq 'adopt' -or $Action -eq 'release') { $guard = Enter-LockGuard $GuardWaitSec }
   switch ($Action) {
     'acquire' {
       if ($refused) { Add-LockAnswer ("LOCK BUSY (not attempted - unknown argument: {0}; nothing was read or changed)" -f ($unknownArgs -join ' ')); break }
@@ -268,8 +294,11 @@ try {
       }
     }
     'adopt' {
-      # without the guard (it could not be had in time) adoption still goes ahead: it only ever adds
-      # an owner to a lock that has no live one
+      # Without the guard nothing is written (external audit 2.3.2, 2026-12-11). Until then adoption went
+      # ahead "because it only adds an owner to a lock that has no live one" - but between its look and
+      # its write an acquire may reclaim that lock for another session, and the adopt then wrote itself
+      # over the new holder. The runner carries on (an adopt is advisory); the answer says what happened.
+      if (-not $guard) { Add-LockAnswer ($(if (Test-Path -LiteralPath $lock) { "LOCKED: not adopted" } else { "UNLOCKED (nothing adopted)" }) + (" - another bench_lock.ps1 call held the guard for {0} s; nothing was written" -f $GuardWaitSec)); break }
       if (-not (Test-Path -LiteralPath $lock)) { Add-LockAnswer "UNLOCKED (nothing to adopt - the GPU lock is not held)"; break }
       $info  = Read-LockFile
       $state = Get-OwnerState $info
@@ -277,17 +306,31 @@ try {
       $own   = Resolve-LockOwner
       if (-not $own) { Add-LockAnswer "LOCKED: not adopted - no live process to record (pass -OwnerPid <pid of the runner>)"; break }
       if ($state -eq 'alive') {
-        if ($info.opid -eq $own.opid) { Add-LockAnswer ("LOCK ADOPTED (pid {0} already is the owner: {1})" -f $info.opid, $info.owner) }
+        if ($info.opid -eq $own.opid) {
+          # the owner adopts again (a runner inside driver_drain.ps1 registers the same process): the
+          # file is rewritten as it is, which renews its stamp - the 168 h last resort counts from the last
+          # adopt of a live owner. Until 2026-12-11 nothing was written, and a live drain that kept
+          # adopting lost its lock 168 h after the first one (refuter, finding x3-B).
+          $same = $false; try { $same = (Set-LockText ([System.IO.File]::ReadAllText($lock))) } catch { $same = $false }
+          Add-LockAnswer ("LOCK ADOPTED (pid {0} already is the owner: {1}){2}" -f $info.opid, $info.owner, $(if ($same) { "" } else { " - the stamp could not be renewed" }))
+        }
         else { Add-LockAnswer ("LOCKED: {0} - still alive, not displaced by pid {1}" -f $who, $own.opid) }
         break
       }
-      $held = $info.held; if (-not $held) { $held = [System.IO.File]::GetLastWriteTime($lock).ToString('s') }
+      # held: when the lock was taken (local time, as acquire writes it). A lock file without that line
+      # gets the time of its last write, read through Get-LockStamp - and, if the file is gone by now,
+      # the time of this call: GetLastWriteTime of a missing file is 1601-01-01 (external audit 2.3.1b).
+      $held = $info.held
+      if (-not $held) { $st = Get-LockStamp; $held = $(if ($null -ne $st) { $st.ToLocalTime().ToString('s') } else { Get-Date -Format s }) }
       try {
-        [System.IO.File]::WriteAllText($lock, (Format-LockText $held $own (Get-Date -Format s)), (New-Object System.Text.UTF8Encoding($false)))
-        Add-LockAnswer ("LOCK ADOPTED (owner pid {0}: {1})" -f $own.opid, $own.owner)
+        if (Set-LockText (Format-LockText $held $own (Get-Date -Format s))) { Add-LockAnswer ("LOCK ADOPTED (owner pid {0}: {1})" -f $own.opid, $own.owner) }
+        else { Add-LockAnswer "UNLOCKED (nothing adopted - the lock was released while adopting)" }
       } catch { Add-LockAnswer ("LOCKED: not adopted - " + $_.Exception.Message) }
     }
     'release' {
+      # without the guard the lock is still released: the call that holds the guard cannot be told
+      # apart from one that hangs, and a release that waits for ever blocks the next session. Said.
+      if (-not $guard) { Add-LockAnswer ("NOTE: another bench_lock.ps1 call held the guard for {0} s; releasing without it" -f $GuardWaitSec) }
       if (Test-Path -LiteralPath $lock) { Remove-Item -LiteralPath $lock -Force }
       # say RELEASED only if it is: a failed delete used to print an error and then "LOCK RELEASED"
       if (Test-Path -LiteralPath $lock) { Add-LockAnswer "LOCK NOT RELEASED (the lock file could not be removed)"; $code = 1 }

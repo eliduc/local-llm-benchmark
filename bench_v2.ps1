@@ -229,7 +229,7 @@ function Say([string]$m) { if ($DryRun) { Write-Output ("DRYRUN " + $m) } else {
 # The shared library: arms and labels (Get-BenchRowArm), the resume pass, and for the agentic suite the
 # placement logic. An old copy is refused here, before any file is looked at.
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Say "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Say "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 # The two questions that are asked of the rows a results file already holds, before anything is
 # started - answered in ONE pass over the file, each row parsed once (until the repair of 2026-12-07
 # each question read the whole file). Read-only. A line that is not JSON is not a row.
@@ -638,7 +638,7 @@ function Get-ErrorCells {
     if (-not $ln.Trim()) { continue }
     try {
       $r = $ln | ConvertFrom-Json
-      if ($r.model -ne $Model) { continue }
+      if ([string]$r.model -cne $Model) { continue }
       if ((Get-BenchRowArm $r) -ne $Sampling) { continue }
       $k = ([string]$r.test_id + "|" + [string][int]$r.sample)
       $c[$k] = 1 + [int]$c[$k]
@@ -695,8 +695,15 @@ if (-not $acc.ok) {
   Log ("HARNESS_REFUSED the agentic harness does not accept this run (asked with --samples 0, exit code {0}): {1}{2} Nothing was started, no model was loaded" -f $acc.code, $(if ($acc.said) { $acc.said } else { "it said nothing" }), $hint)
   return
 }
-# ... and, for a model with a vendor card, the same run with the card's values sent and labelled.
-if ($card) {
+# ... and, for a model with a vendor card, the same run with the card's values sent and labelled - when
+# the card has a value this endpoint can carry at all. A card that gives only fields Ollama's
+# OpenAI-compatible endpoint is not known to apply (top_k alone, say) sends nothing, so its rows are
+# never labelled vendor_card and the question is not asked: until 2026-12-11 it was, and an older
+# harness then refused the run with a VENDOR_CARD_UNSUPPORTED that did not apply (external audit 2.5.d).
+# Whether a card that CAN be sent will be used is decided only after the model is on the stand (the
+# package's own declarations come first); asking for every such card before anything is touched keeps
+# a run from loading a model it would then have to refuse.
+if ($card -and ((Split-BenchVendorCard $card $engine $cardEndpoint).send.Count -gt 0)) {
   $accCard = Test-HarnessAccepts (Question-Pairs $pairs $script:BenchLabelCard $card) $card
   if (-not $accCard.ok) {
     Log ("VENDOR_CARD_UNSUPPORTED bench\vendor_cards.json has an entry for {0} ({1}), and the agentic harness does not accept a run that sends its values under the label {2} (asked with --samples 0, exit code {3}): {4} Running the model without the card would put it on the engine's defaults for an omission of whoever packed it, so nothing was started; the harness has to learn the label first (DEPLOY.md, section 7)" -f $Model, $card["url"], $script:BenchLabelCard, $accCard.code, $(if ($accCard.said) { $accCard.said } else { "it said nothing" }))
@@ -714,6 +721,7 @@ if ($engine -eq "ollama") {
   # --- place and start Ollama with the context the suite needs, load the model, measure where it sits ---
   $P = New-BenchOllamaPlacement -Model $Model -Requested $Devices -KvType $KvType -BenchDir $bench -OllamaExe $ollama -Log ${function:Log} -Env @{ OLLAMA_CONTEXT_LENGTH = "$ctx" }
   $sel0 = Enter-BenchOllamaPlacement $P $ctx
+  if (-not $P.up) { Log "SERVE_FAILED: ollama serve did not answer within 60 s - aborting (no rows written)"; $null = Reset-BenchOllama $P; return }   # 2.5.t: not reported as PULL_FAILED any more
   Log ("serve up; AGENTIC model=$Model  OLLAMA_CONTEXT_LENGTH=$ctx")
   Log ("devices: requested={0} using={1} [{2}] - {3}; idle vram(MiB): {4}" -f $Devices, $P.cur, (Get-BenchGpuLabel $P.cur), $sel0.why, $P.vramIdle)
   function Has-Model($have, $m){ $b = $m -replace ':latest$',''; foreach ($h in $have) { if (($h -eq $m) -or (($h -replace ':latest$','') -eq $b)) { return $true } }; return $false }
@@ -721,17 +729,17 @@ if ($engine -eq "ollama") {
   if (-not (Has-Model $have $Model)) {
     Flush ([ordered]@{ phase="pull"; model=$Model; updated=(Get-Date -Format HH:mm:ss) }); Log "pulling $Model"
     $body = (@{ name = $Model; stream = $false } | ConvertTo-Json)
-    try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 7200000 | Out-Null } catch { Log ("pull ERROR: " + $_.Exception.Message) }
+    try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $script:BenchPullTimeoutSec | Out-Null } catch { Log ("pull ERROR: " + $_.Exception.Message) }
     $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
   }
-  if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model - not in tags after pull; aborting (no rows written)"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); return }
+  if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model - not in tags after pull; aborting (no rows written)"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); $null = Reset-BenchOllama $P; return }   # Reset: 2.5.s (OLLAMA_CONTEXT_LENGTH is removed)
   Sync-BenchOllamaModelSize $P
   Update-BenchOllamaPlacement $P $ctx
   # An empty prompt loads the model and generates nothing. Without num_ctx in the request the daemon
   # uses OLLAMA_CONTEXT_LENGTH - the same context the harness's requests will get, so nothing reloads.
   function Load-Model {
     $m = [ordered]@{}; $r = $null; $err = $null
-    try { $r = Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body ((@{ model = $Model; stream = $false; keep_alive = "15m" }) | ConvertTo-Json) -ContentType "application/json" -TimeoutSec 1800 } catch { $err = [string]$_.Exception.Message }
+    try { $r = Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body ((@{ model = $Model; stream = $false; keep_alive = "15m" }) | ConvertTo-Json) -ContentType "application/json" -TimeoutSec 1800 } catch { $err = Get-BenchCallError $_ }
     $fin = Complete-BenchOllamaCall -P $P -Meta $m -Reply ([pscustomobject]@{ done_reason = "load"; eval_count = 1 }) -CallErr $err -TimedOut $false -Raw ""
     return @{ err = $err; meta = $m; giveUp = $fin.giveUp; after = $fin.after }
   }
@@ -777,10 +785,14 @@ if ($engine -eq "ollama") {
   # harness talks to has no field to set it back. Nothing here can change that, so it is said - in the
   # log and in every row - and the context the loaded model reports is recorded when this Ollama
   # reports one (/api/ps "context_length"; older versions do not, then there is no meta.ctx_loaded).
+  # num_ctx from the parsed PARAMETER lines (Get-BenchOllamaDeclared), not from meta.model_params: that
+  # text is cut at 400 characters, and a num_ctx line after the cut went unseen (external audit 2.5.i)
   $ctxNote = @()
-  if ([string]$rm["model_params"] -match '(?:^|;\s*)num_ctx\s+(\d+)') {
-    $pairs["model_num_ctx"] = $Matches[1]
-    if ([int]$Matches[1] -ne $ctx) { $ctxNote += ("the model package declares num_ctx {0}, which overrides OLLAMA_CONTEXT_LENGTH={1} on the endpoint the harness uses" -f $Matches[1], $ctx) }
+  $declNow = Get-BenchOllamaDeclared $Model
+  $mnc = $null; if ($declNow.ok -and $declNow.params.ContainsKey("num_ctx")) { $mnc = ConvertTo-BenchNumber $declNow.params["num_ctx"] }
+  if ($null -ne $mnc) {
+    $pairs["model_num_ctx"] = [string]$mnc
+    if ([double]$mnc -ne [double]$ctx) { $ctxNote += ("the model package declares num_ctx {0}, which overrides OLLAMA_CONTEXT_LENGTH={1} on the endpoint the harness uses" -f $mnc, $ctx) }
   }
   $ctxLoaded = 0
   try {
@@ -910,18 +922,12 @@ Flush ([ordered]@{ phase="done"; model=$Model; suite=$runTag; elapsed_min=[math]
 $vfin = if ($engine -eq "ollama") { Reset-BenchOllama $P } else { Reset-BenchLcpp $P }   # release GPU memory before signalling ALL DONE
 Log (Format-BenchVramFreed $vfin)
 
-# A run is only real if it left rows behind: count this model's rows of this arm in the results file.
-$ok = 0; $expected = @($doc.tests).Count * $Samples
-if (Test-Path -LiteralPath $resF) {
-  foreach ($ln in (Get-Content -LiteralPath $resF -Encoding UTF8)) {
-    if (-not $ln.Trim()) { continue }
-    try { $o = $ln | ConvertFrom-Json } catch { continue }
-    if ($o.model -ne $Model) { continue }
-    if ((Get-BenchRowArm $o) -ne $Sampling) { continue }
-    if (($null -eq $o.sample) -or ([int]$o.sample -gt $Samples)) { continue }
-    if ($o.ok_http -eq $true) { $ok++ }
-  }
-}
+# A run is only real if it left rows behind: count the runs (test, sample 1..k) of this set that hold
+# an answer for this model on this arm, as the resume counts them (Measure-BenchDoneCells). Until
+# 2026-12-11 every ok_http row was counted, so two rows of one run could stand for a missing one
+# (external audit 2.5.b).
+$expected = @($doc.tests).Count * $Samples
+$ok = Measure-BenchDoneCells -ResFile $resF -Model $Model -TestIds @($doc.tests | ForEach-Object { [string]$_.id }) -Sampling $Sampling -Sampled $true -Samples $Samples
 # How many of the runs this invocation added replace a run that had failed (header, "redraws"): the
 # cells that have a row now and had none when the run started, and of those the ones with a line in the
 # errors file. The harness writes its rows itself, so the fact is in the log and in that file.
@@ -936,6 +942,8 @@ if ($ok -eq 0) { Log ("NO USABLE ROWS !! {0} {1} - run produced nothing; NOT sig
 if ($ok -lt $expected) { Log ("PARTIAL ROWS !! {0} {1} - {2}/{3} runs have a row" -f $runTag, $Model, $ok, $expected) }
 # The isolation failed and cells are missing: the harness stopped its batch there. Not a finished run.
 if ($script:isolationBroke -and ($ok -lt $expected)) { Log ("NOT signalling ALL DONE: the isolation failed with {0}/{1} runs done - repair it and run the same command again" -f $ok, $expected); return }
-# A harness that broke off is a stand failure, not a finished run: no ALL DONE, whatever rows exist.
+# A harness that broke off is a stand failure, not a finished run: no ALL DONE while a run of the set
+# has no row. (Until 2026-12-11 this comment said "whatever rows exist"; the code has always let a
+# break-off after the last missing run through, as it should: every run then has its row - 2.5.b.)
 if ($script:harnessBroke -and ($ok -lt $expected)) { Log ("NOT signalling ALL DONE: the harness broke off with {0}/{1} runs done" -f $ok, $expected); return }
 Log ("ALL DONE {0} {1}" -f $runTag, $Model)

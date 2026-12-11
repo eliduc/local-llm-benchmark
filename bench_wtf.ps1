@@ -61,8 +61,10 @@ foreach ($tf in @("tests_wtf.json")) {
 # the text is not this runner's own "ERROR: ..." marker. Same rule as bench_lcpp_wtf.ps1 and the base
 # runners. Until 2026-12-05 ANY row marked the cell done, so a 40-minute timeout was never tried again:
 # 19 WTF cells of 8 models in the corpus are such a single timeout row.
-function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and ($o.response -notlike 'ERROR:*')) }
-$done = @{}
+# (the marker in exactly that case, as scoring.py reads it - str.startswith; the case-blind -notlike
+# took a model's own "error: ..." answer for a failed call until 2026-12-11, external audit 2.2.c)
+function Test-RowUsable($o){ return (($o.ok_http -eq $true) -and (-not ([string]$o.response).StartsWith("ERROR:", [StringComparison]::Ordinal))) }
+$done = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)   # keys compared exactly (2.2.a)
 if (Test-Path $resF) { foreach ($ln in (Get-Content $resF -Encoding UTF8)) { if ($ln.Trim()) { try { $o=$ln|ConvertFrom-Json; if (Test-RowUsable $o) { $done["$($o.model)|$($o.test_id)"]=$true } } catch {} } } }
 $T0 = Get-Date
 function Log($m){ Add-Content $logF ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss),$m) -Encoding utf8 }
@@ -72,7 +74,7 @@ function Log($m){ Add-Content $logF ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss),
 # base runners do. (Between 2026-12-05 and -06 this runner carried on with a minimal meta instead; with
 # placement living in that file there is nothing sensible left to carry on with.)
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
-if (-not ($script:ReproMetaVersion -ge 9)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
+if (-not ($script:ReproMetaVersion -ge 10)) { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)"; return }
 if ($Devices -ne "auto" -and $Devices -notmatch '^\d+(,\d+)*$') { Log "BAD_DEVICES '$Devices' - must be auto or a list like 0,1; aborting (no rows written)"; return }
 # No task to run. The list above is empty when tests_wtf.json is not in bench\ on this machine, when it
 # cannot be read as JSON (a copy that broke off half-way; two names of one object that differ only in
@@ -132,7 +134,7 @@ function Assert-Rows([string]$resFile, [string]$model, $ids, [string]$suiteName)
     foreach ($ln in (Get-Content $resFile -Encoding UTF8)) {
       if (-not $ln.Trim()) { continue }
       try { $o = $ln | ConvertFrom-Json } catch { continue }
-      if ($o.model -ne $model) { continue }
+      if ([string]$o.model -cne $model) { continue }
       if (-not $ids.ContainsKey([string]$o.test_id)) { continue }
       if (-not (Test-RowUsable $o)) { continue }
       $seen[[string]$o.test_id] = $true
@@ -156,13 +158,15 @@ function Flush($s){ ($s|ConvertTo-Json -Compress)|Set-Content $statusF -Encoding
 function Has-Model($have, $m){ $b = $m -replace ':latest$',''; foreach ($h in $have) { if (($h -eq $m) -or (($h -replace ':latest$','') -eq $b)) { return $true } }; return $false }
 
 # GPU lock (audit #16): record this process as the owner of the lock it runs under. One request below
-# may take 40 minutes without a single log line; bench_lock.ps1 never reclaims a lock whose owner is
-# alive. Nothing is taken or released here - the orchestrator does that (LOCKING.md).
+# may take 40 minutes without a single log line; bench_lock.ps1 does not reclaim a lock whose owner is
+# alive before it is 168 h old (its last resort). Nothing is taken or released here - the orchestrator
+# does that (LOCKING.md).
 Log (Register-BenchLockOwner $bench ("bench_wtf.ps1 " + $Model))
 
 # Where the model sits: one state for the whole run. Free the cards, read them idle, decide, start.
 $P = New-BenchOllamaPlacement -Model $Model -Requested $Devices -KvType $KvType -BenchDir $bench -OllamaExe $ollama -Log ${function:Log}
 $sel0 = Enter-BenchOllamaPlacement $P $WtfCtx
+if (-not $P.up) { Log "SERVE_FAILED: ollama serve did not answer within 60 s - aborting (no rows written)"; $null = Reset-BenchOllama $P; return }   # 2.5.t: not reported as PULL_FAILED any more
 Log "serve up; WTF model=$Model  envelope: num_ctx=$WtfCtx num_predict=$WtfMaxTok timeout=${WtfTimeoutSec}s"
 Log ("devices: requested={0} using={1} [{2}] - {3}; idle vram(MiB): {4}" -f $Devices, $P.cur, (Get-BenchGpuLabel $P.cur), $sel0.why, $P.vramIdle)
 
@@ -171,10 +175,10 @@ if (-not (Has-Model $have $Model)) {
   Flush ([ordered]@{ phase="pull"; model=$Model; updated=(Get-Date -Format HH:mm:ss) })
   Log "pulling $Model"
   $body=(@{name=$Model;stream=$false}|ConvertTo-Json)
-  try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 7200000 | Out-Null } catch { Log ("pull ERROR: "+$_.Exception.Message) }
+  try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $script:BenchPullTimeoutSec | Out-Null } catch { Log ("pull ERROR: "+$_.Exception.Message) }
   $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
 }
-if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); return }
+if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); $null = Reset-BenchOllama $P; return }   # Reset: 2.5.s
 
 # a model that was not on disk before the pull has a size only now: decide again
 Sync-BenchOllamaModelSize $P
@@ -186,7 +190,7 @@ foreach ($id in $order) {
   if ($done["$Model|$id"]) { continue }
   $t=$tmap[$id]
   Flush ([ordered]@{ phase="test"; model=$Model; test_id=$id; idx=$n; total=$tot; updated=(Get-Date -Format HH:mm:ss) })
-  $b=@{model=$Model;prompt=$t.prompt;stream=$false;options=@{temperature=0.2;num_ctx=$WtfCtx;num_predict=$WtfMaxTok}}|ConvertTo-Json -Depth 6
+  $b=ConvertTo-BenchAsciiJson (@{model=$Model;prompt=$t.prompt;stream=$false;options=@{temperature=0.2;num_ctx=$WtfCtx;num_predict=$WtfMaxTok}}|ConvertTo-Json -Depth 6)   # ASCII on the wire (2.4.a)
   $discarded = $null
   for ($attempt=1; $attempt -le 2; $attempt++) {
     # the envelope and where the server was started are on record in every row: the budget decides
@@ -200,8 +204,10 @@ foreach ($id in $order) {
     $r = $null; $callErr = $null; $raw = $null; $timedOut = $false
     try {
       $r=Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body $b -ContentType "application/json" -TimeoutSec $WtfTimeoutSec
+      # HTTP 200 that is no reply (an "error" field) is a failed call: an ERROR row (external audit 2.5.f)
+      $why = Get-BenchReplyProblem $r "ollama"; if ($why) { throw $why }
       $raw=$(if ([string]::IsNullOrWhiteSpace($r.response)) { $r.thinking } else { $r.response })
-    } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
+    } catch { $callErr = Get-BenchCallError $_; $timedOut = Test-BenchTimeout $_ }
     if ($null -ne $callErr) { $rec.response="ERROR: "+$callErr }
     else {
       # The answer goes into the record first; the derived numbers come after it, each on its own, so an
@@ -211,6 +217,8 @@ foreach ($id in $order) {
       try { $rec.total_s=[math]::Round($r.total_duration/1e9,1) } catch {}
       # the engine left .response empty and the text stored is what it put into .thinking: say so
       if ([string]::IsNullOrWhiteSpace($r.response) -and (-not [string]::IsNullOrWhiteSpace($r.thinking))) { $meta["answer_field"] = "thinking" }
+      # an answer AND reasoning: the end of the reasoning stays on record (meta.thinking_tail, external audit 1.3.a)
+      Add-BenchThinkingTail $meta $r
     }
     # done_reason ("stop" / "length" as the engine reported it, empty when it gave none), where the model
     # sits and what became of the runner; then whether auto must give up the single card - decided by

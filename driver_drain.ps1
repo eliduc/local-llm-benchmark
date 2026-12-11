@@ -13,11 +13,21 @@ $flag = Join-Path $bench ("driver_done_" + $slug + ".flag")
 $dlog = Join-Path $bench ("driver_" + $slug + ".log")
 Remove-Item $flag -ErrorAction SilentlyContinue
 function D($m){ Add-Content $dlog ("[{0}] {1}" -f (Get-Date -Format s), $m) -Encoding utf8 }
-$set = @{}; foreach ($s in ($Suites -split ',')) { $set[$s.Trim()] = $true }
+$set = @{}; foreach ($s in ($Suites -split ',')) { if ($s.Trim()) { $set[$s.Trim().ToLowerInvariant()] = $true } }
 D ("START model=" + $Model + " suites=" + $Suites)
+# A suite name this driver does not know ran nothing and was checked by nothing, so a typo ("reasoning"
+# for "reason") ended in ALL DONE (external audit 2.5.z, 2026-12-11). Refused before anything runs.
+$unknown = @($set.Keys | Where-Object { @("coding", "text", "reason") -notcontains $_ })
+if ($unknown.Count -or ($set.Count -eq 0)) {
+  $why = $(if ($set.Count -eq 0) { "no suite named" } else { "unknown suite(s): " + ($unknown -join ", ") + " - known: coding, text, reason" })
+  Set-Content $flag ("error " + $why) -Encoding utf8
+  D ("DRIVER ERROR: " + $why + " (nothing was run)")
+  return
+}
 # GPU lock at the launch point. The driver does NOT take the lock itself (the orchestrator holds it
 # around detached launches, see LOCKING.md), but it does record itself as the lock's OWNER ("adopt"):
-# bench_lock.ps1 never reclaims a lock whose owner process is alive, so a drain that runs for a day, or
+# bench_lock.ps1 does not reclaim a lock whose owner process is alive before the lock is 168 h old (its
+# last resort; until 2026-12-11 this comment said "never" - external audit 2.5.t3), so a drain that runs for a day, or
 # a request that is silent for an hour, can no longer be mistaken for a dead holder (audit #16).
 # The answer is logged, so an unguarded manual launch is visible in the driver log instead of silently
 # colliding: "LOCK ADOPTED ..." or "LOCKED: ..." when the lock is held, "UNLOCKED ..." when it is not.
@@ -47,18 +57,24 @@ try {
   # informational and never part of the score). The count below is over all tiers; the retry
   # runners pick only cells whose base row is an answer, so a retry row does not stand in for a
   # missing base cell.
+  # A tests file that is missing, cannot be read or names no test is an error, not a suite of 0 tests
+  # that is complete with 0 rows (external audit 2.5.z, 2026-12-11); it is read as UTF-8, as the runners
+  # read it. Ids, model and the ERROR marker are compared exactly, as every reader compares them.
   function Suite-TestIds($files) {
-    $ids = @{}
+    $ids = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)
     foreach ($tf in $files) { $p = Join-Path $bench $tf
-      if (Test-Path $p) { foreach ($t in (Get-Content $p -Raw | ConvertFrom-Json).tests) { $ids[[string]$t.id] = $true } } }
+      if (-not (Test-Path $p)) { throw ("tests file " + $tf + " is missing") }
+      foreach ($t in (Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json).tests) { if ($null -ne $t) { $ids[[string]$t.id] = $true } } }
+    if ($ids.Count -eq 0) { throw ("tests file(s) " + ($files -join ", ") + " name no test") }
     return $ids
   }
   function Count-Ok($resFile, $model, $ids) {
-    $seen = @{}
+    $seen = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)
     if (Test-Path $resFile) {
       foreach ($ln in (Get-Content $resFile -Encoding UTF8)) { if ($ln.Trim()) { try {
         $o = $ln | ConvertFrom-Json
-        if (($o.model -eq $model) -and ($o.ok_http -eq $true) -and ($o.response -notlike 'ERROR:*') -and $ids.ContainsKey([string]$o.test_id)) { $seen[[string]$o.test_id] = $true }
+        $answer = (($o.ok_http -eq $true) -and (-not ([string]$o.response).StartsWith("ERROR:", [StringComparison]::Ordinal)))
+        if (([string]$o.model -ceq $model) -and $answer -and $ids.ContainsKey([string]$o.test_id)) { $seen[[string]$o.test_id] = $true }
       } catch {} } }
     }
     return $seen.Count

@@ -97,7 +97,7 @@ or are not there yet - is named by the `RECEIPT gpu-host:` line (section 0).
 
 | # | file | what it is |
 |---|---|---|
-| 1 | `repro_meta.ps1` | the library every runner loads, file version 9: row meta, the placement logic, the row writer, sampling arms and labels, the record of the sampler values in force, where the rows of a run go, the one-layout-per-file and one-spelling-per-model checks, the stamp of the runner set (section 6), the vendor cards and one sampler setting per model in a results file (`MIXED_LABELS`, section 7), annulled tests, the failed-call rows of a cell, the machine's own name as `meta.host` (sections 15 and 16) |
+| 1 | `repro_meta.ps1` | the library every runner loads, file version 10 (since 2026-12-11, section 21): row meta, the placement logic, the row writer, sampling arms and labels, the record of the sampler values in force, where the rows of a run go, the one-layout-per-file and one-spelling-per-model checks, the stamp of the runner set (section 6), the vendor cards and one sampler setting per model in a results file (`MIXED_LABELS`, section 7), annulled tests, the failed-call rows of a cell, the machine's own name as `meta.host` (sections 15 and 16) |
 | 2 | `bench_lock.ps1` | the benchmark lock: owner record, `adopt`, quiet period 45 min, age limit 168 h, ignored logs (see `..\LOCKING.md`) |
 | 3 | `device_overrides.json` | per-model device override (holds two Qwen4 names -> both cards) |
 | 4 | `bench_new_model.ps1` | coding base runner; also the loop Benchmark v2.0 runs through |
@@ -360,7 +360,7 @@ alone. `results_v2_*.jsonl`, `results_speed.jsonl`, `discarded_attempts.jsonl` a
   | key | value |
   |---|---|
   | `meta.runner_set` | `v2` - the name of the runner set that generated the row |
-  | `meta.runner_lib` | `9` - the file version of `repro_meta.ps1`, to tell revisions of the set apart (file version 6, the library of the set of 2026-12-06, wrote neither of these two keys; 7 and 8 were the library for some hours each on 2026-12-07 and generated no row) |
+  | `meta.runner_lib` | `10` since 2026-12-11 (`9` before; section 21) - the file version of `repro_meta.ps1`, to tell revisions of the set apart (file version 6, the library of the set of 2026-12-06, wrote neither of these two keys; 7 and 8 were the library for some hours each on 2026-12-07 and generated no row) |
   | `meta.protocol_version` | the same word as `meta.runner_set`, under the key the stamp has had since 2026-12-05. Kept because `master_table.py` tells the rows of the 2026-12-05 study by it (`v2-study`) and the agentic harness writes it; it never held, and does not hold, the version of the scoring rules |
   | `meta.suite`, `meta.benchmark`, `meta.tests_set`, `meta.tests_seed`, `meta.tests_file` | rows of another instance set only (Benchmark v2.0): which suite, which generation of task sets (`v2.0`), which instance set (`live` / `public`) and seed, as the suite's `tests.json` says it. These are the keys of a row of the four single-turn suites; an agentic row is written by the harness and says its set in other keys (section 7, "Instance sets") |
 
@@ -458,10 +458,12 @@ alone. `results_v2_*.jsonl`, `results_speed.jsonl`, `discarded_attempts.jsonl` a
   files hold one on every row.
 - **One spelling per model.** Rows are keyed by the model name as written, here and in the
   aggregation, while Ollama reads `qwen4` and `qwen4:latest` as one model. A run whose
-  `-Model` differs from a name already in the results file only by a trailing `:latest` does
-  not start (`MODEL_SPELLING ...`, naming the stored name and the `-Model` to use): it would
-  begin a second "model" for the same weights. The same name in another letter case is the
-  same name, as it always was for the resume.
+  `-Model` differs from a name already in the results file only in letter case or by a
+  trailing `:latest` does not start (`MODEL_SPELLING ...`, naming the stored name and the
+  `-Model` to use): it would begin a second "model" for the same weights. Until 2026-12-11
+  another letter case counted as the same name for the resume, while every Python reader
+  keeps the two apart (external audit 2.2.a / 2.2.b; section 21). The retry runners refuse
+  the same way since then.
 - **Results files** are written without a byte-order mark, and a row is no longer lost when
   another program holds the file at that moment (the append is retried for up to 60 s; a row
   that still cannot be written goes to `<file>.unwritten` and the log says `ROW NOT WRITTEN !!`).
@@ -493,7 +495,7 @@ alone. `results_v2_*.jsonl`, `results_speed.jsonl`, `discarded_attempts.jsonl` a
   `SPEED ABORTED`, `SPEED INCOMPLETE !!`, `ALREADY MEASURED` are its other outcomes (section 7b).
   Lines `WARNING: speed spread - <test>: ...` and `WARNING: speed prefill - ...` may stand
   right before the `SPEED` line; they change nothing about the outcome (section 7b).
-- **Every runner of this set refuses a `repro_meta.ps1` older than file version 9**
+- **Every runner of this set refuses a `repro_meta.ps1` older than file version 10** (9 until 2026-12-11)
   (`REPRO_META_STALE`).
 - **An annulled WTF task is not sent** (third external review, question 17; the coordinator's
   decision of 2026-12-07). `tests_wtf.json` marks a task whose statement is defective with
@@ -2174,3 +2176,62 @@ the 21 changed, `vendor_cards.json`, and of it the head comment alone; no script
 Also changed with them: `SHA256SUMS.txt` (one hash) and the `stale` mark in
 `DEPLOYED_gpu_host.json` (the marker only). The GPU machine holds the `vendor_cards.json` of the fourth
 copy: the same five entries under the comment of section 19. The next copy brings this one.
+
+## 21. What the external audit of the public repository changed in the runners and the lock (2026-12-11)
+
+An external auditor read the public repository at commit 931675d (report sections 2.1 to 2.5,
+claims of the runner and lock areas). What the audit and its verification found real is
+changed here; nothing is copied to the GPU machine while Benchmark v2.0 runs there (the
+coordinator deploys the set after the run, and `SHA256SUMS.txt` is regenerated then). No stored
+row is changed, and no published table moves: the runners write rows, and the rows already
+written stay as they are.
+
+1. **`repro_meta.ps1` is file version 10; every runner refuses an older copy.** New rows say
+   `meta.runner_lib = 10`.
+2. **Exact names and markers (2.2.a-c).** The resume, the completion test and the retry runners
+   compare the model name, the cell keys and the `ERROR:` marker exactly, as the Python readers
+   do. A name that differs only in letter case is `MODEL_SPELLING` (section 6, "One spelling per
+   model").
+3. **Completion test (2.5.a, 2.5.b).** A run is complete when every cell of its own test set
+   (every sample index 1..k) holds an answer, counted as the resume counts it
+   (`Measure-BenchDoneCells`); `eval_count > 0` is no longer asked, and a cell is counted once.
+4. **What is stored (2.1.a-d, 2.5.c, 2.5.f).** llama.cpp coding and WTF rows are stored as they
+   came; text and reasoning rows are cut exactly as `response_norm` cuts them
+   (`Get-BenchFinalChannel`, `Remove-BenchThinkBlocks`, which is linear in the length of the
+   reply). Blank `content` is no content; reasoning and content together are stored as
+   `<think>reasoning</think>content`. An HTTP 200 with an `error` field or without `choices`
+   is a failed call (an `ERROR:` row), drawn again by the next run.
+5. **What is sent (2.4.a, 2.4.b).** Every request body is ASCII on the wire (JSON escapes), the
+   corpus suites included; `tests_all.json` / `tests_longctx.json` are read as UTF-8. The corpus
+   rows already stored for text `t02` were generated with `?` for the euro sign.
+6. **Stand handling (2.5.e, 2.5.k, 2.5.o-t).** A GGUF path with a blank reaches llama-server as
+   one argument; failed `/api/show` / `/api/version` / `/api/tags` answers are asked again; the
+   idle reading waits for drained, stable cards (`meta.idle_not_drained` when it gave up); the
+   llama.cpp fallback also follows a reply cut with the server gone, and a failed restart leaves
+   no reading of the dead server in the rows (and, as before, no `auto_fallback`); an HTTP error
+   before the model was ever in place (a 400, a template 500) no longer moves the model to both
+   cards - only one whose text names memory or a runner that died while loading does (2.5.r);
+   for that the Ollama runners read the server's error body, which Windows PowerShell 5.1 leaves
+   out of the exception's message, and an Ollama `ERROR:` row now carries it after the message
+   (`Get-BenchCallError`); `PULL_FAILED` resets the daemon; a daemon that does not come up is
+   `SERVE_FAILED`.
+7. **Retry runners and the driver (2.5.u-z).** `ALL DONE` lines count what was retried; rows of
+   another spelling are refused; `runbench_retrunc.ps1` skips llama.cpp rows, needs `-Only` or
+   `-All`, and adopts the lock only with cells to retry; a recorded budget that is not one is
+   skipped and named (`BAD_BUDGET`); `driver_drain.ps1` refuses an unknown suite and a missing
+   or empty tests file.
+8. **Sampler record, speed, the agentic wrapper (2.5.d, 2.5.i, 2.5.l, 2.5.m, 2.5.n, 2.5.aa).** A
+   vendor card that has no value the endpoint can carry no longer asks the harness for the
+   `vendor_card` label; the package's `num_ctx` is read from the parsed PARAMETER lines; a
+   whole-number `top_k` of a card is an integer; numbers in `meta.sampler_note` are written the
+   same on every machine; `bench_speed.ps1` sends one unmeasured warm-up generation first
+   (`meta.warmup`), marks a llama.cpp row with a placement warning not valid and labels an
+   Ollama row with part of the model on the CPU (`meta.speed_condition`).
+9. **Reasoning next to an answer (1.3.a, runner part).** An Ollama reply with an answer and
+   reasoning keeps the last 12,000 characters of the reasoning in `meta.thinking_tail` (with
+   `meta.thinking_chars`); the answer, and what is graded, do not change.
+10. **The lock (2.3.1a, 2.3.1b, 2.3.2, 2.3.3, 2.5.t1-t3, x3-B).** `LOCKING.md` says what changed:
+    `release` takes the guard, `adopt` writes only under it and only into an existing file, the
+    owner adopting again renews the stamp, log ages are UTC, a model pull has a 12 h limit
+    (`$script:BenchPullTimeoutSec`) instead of the 24.86 days `-TimeoutSec 7200000` gave, and the
+    comments that said a live owner is "never" reclaimed name the 168 h last resort.

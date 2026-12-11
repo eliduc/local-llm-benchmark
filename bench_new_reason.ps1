@@ -61,7 +61,7 @@
 #
 # Integration pass of 2026-12-06:
 # * The runner registers itself as the owner of the GPU lock it runs under (bench_lock.ps1 -Action
-#   adopt), like the WTF and retry runners: its model pull has no time limit and one generation may be
+#   adopt), like the WTF and retry runners: its model pull may take up to 12 hours (repro_meta.ps1 $script:BenchPullTimeoutSec) and one generation may be
 #   silent for 17 minutes or more, so "the logs are quiet" must not be read as "nobody is using the GPUs".
 # * Stopping, starting and placing the daemon is done by the functions every runner shares
 #   (repro_meta.ps1, "one placement logic"). A model listed in bench\device_overrides.json gets the
@@ -92,7 +92,7 @@ function Final-Answer([string]$r){
     $t = $r.Substring($i + 8).Trim()
     if (-not [string]::IsNullOrWhiteSpace($t)) { return $t }
   }
-  $s = [regex]::Replace($r, '<think>.*?</think>', '', 'Singleline, IgnoreCase').Trim()
+  $s = (Remove-BenchThinkBlocks $r).Trim()
   if ([string]::IsNullOrWhiteSpace($s)) { return $r }
   return $s
 }
@@ -107,7 +107,7 @@ function Log($m){ if ($DryRun) { return }; Add-Content $logF ("[{0}] {1}" -f (Ge
 . (Join-Path $bench "repro_meta.ps1")   # A7: provenance metadata for each result row + the helpers the runners of this set share
 # The runners and repro_meta.ps1 are deployed as separate files; an old copy would make every cell fail
 # on a missing function AFTER the stand has been taken over. Refuse before touching anything.
-if (-not ($script:ReproMetaVersion -ge 9)) {
+if (-not ($script:ReproMetaVersion -ge 10)) {
   if ($DryRun) { Write-Output "DRYRUN REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs" } else { Log "REPRO_META_STALE: bench\repro_meta.ps1 is missing or older than this runner needs - aborting (no rows written)" }
   return
 }
@@ -203,7 +203,7 @@ if ($DryRun) {
   # Start-BenchOllamaServe is what sets these two in a real run; here nothing is started, so say what it would set
   $cell.meta["kv_cache"] = $KvType; $cell.meta["flash_attn"] = "1"
   Write-Output ("DRYRUN request for test {0}: POST http://127.0.0.1:11434/api/generate (timeout 1200 s)" -f $order[0])
-  Write-Output ($cell.body | ConvertTo-Json -Depth 6)
+  Write-Output (ConvertTo-BenchAsciiJson ($cell.body | ConvertTo-Json -Depth 6))
   Write-Output "DRYRUN row skeleton (response and metrics are filled after the call; meta.vram_after_load, meta.gpu_pct and meta.done_reason are measured then):"
   Write-Output ($cell.rec | ConvertTo-Json -Compress -Depth 6)
   return
@@ -219,17 +219,11 @@ $done = $resume.done
 # index up to k - otherwise the other arm of a study file, or the model's old un-indexed rows, would
 # let a run that produced nothing signal ALL DONE.
 function Assert-Rows([string]$resFile, [string]$model, [int]$expected, [string]$suiteName, [string]$arm = "protocol", [int]$k = 0){
-  $ok = 0
-  if (Test-Path $resFile) {
-    foreach ($ln in (Get-Content $resFile -Encoding UTF8)) {
-      if (-not $ln.Trim()) { continue }
-      try { $o = $ln | ConvertFrom-Json } catch { continue }
-      if ($o.model -ne $model) { continue }
-      if ((Get-BenchRowArm $o) -ne $arm) { continue }
-      if ($k -gt 0 -and (($null -eq $o.sample) -or ([int]$o.sample -gt $k))) { continue }
-      if ($o.ok_http -eq $true -and ($o.response -notlike 'ERROR:*') -and ([int]$o.eval_count -gt 0)) { $ok++ }
-    }
-  }
+  # the cells of THIS run's own test set that hold an answer, counted as the resume counts them
+  # (Measure-BenchDoneCells): until 2026-12-11 rows with eval_count > 0 were counted, so a reply the
+  # engine cut made a complete run PARTIAL and two rows of one cell hid a missing one (external
+  # audit 2.5.a / 2.5.b); the model name is compared exactly, as every reader does
+  $ok = Measure-BenchDoneCells -ResFile $resFile -Model $model -TestIds $order -Sampling $arm -Sampled ($k -gt 0) -Samples $k -Tier "reason3"
   if ($ok -eq 0) { Log ("NO USABLE ROWS !! {0} {1} - run produced nothing; NOT signalling ALL DONE" -f $suiteName, $model); return $false }
   if ($ok -lt $expected) { Log ("PARTIAL ROWS !! {0} {1} - {2}/{3} usable" -f $suiteName, $model, $ok, $expected) }
   return $true
@@ -243,6 +237,7 @@ function Has-Model($have, $m){ $b = $m -replace ':latest$',''; foreach ($h in $h
 Log (Register-BenchLockOwner $bench ("bench_new_reason.ps1 " + $Model))
 
 $sel0 = Enter-BenchOllamaPlacement $P (Ctx-For $order[0])
+if (-not $P.up) { Log "SERVE_FAILED: ollama serve did not answer within 60 s - aborting (no rows written)"; $null = Reset-BenchOllama $P; return }   # 2.5.t: not reported as PULL_FAILED any more
 Log "serve up; REASONING model=$Model"
 Log ("run mode: runner_set={0} sampling={1} samples={2} results={3}" -f $script:BenchRunnerSet, $Sampling, $(if ($sampled) { $Samples } else { "1 (no sample field)" }), (Split-Path $resF -Leaf))
 Log ("devices: requested={0} using={1} [{2}] - {3}; idle vram(MiB): {4}" -f $Devices, $P.cur, (Get-BenchGpuLabel $P.cur), $sel0.why, $P.vramIdle)
@@ -251,10 +246,10 @@ $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
 if (-not (Has-Model $have $Model)) {
   Flush ([ordered]@{ phase="pull"; model=$Model; updated=(Get-Date -Format HH:mm:ss) }); Log "pulling $Model"
   $body=(@{name=$Model;stream=$false}|ConvertTo-Json)
-  try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 7200000 | Out-Null } catch { Log ("pull ERROR: "+$_.Exception.Message) }
+  try { Invoke-RestMethod "http://127.0.0.1:11434/api/pull" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $script:BenchPullTimeoutSec | Out-Null } catch { Log ("pull ERROR: "+$_.Exception.Message) }
   $have = @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name)
 }
-if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); return }
+if (-not (Has-Model $have $Model)) { Log "PULL_FAILED $Model"; Flush ([ordered]@{ phase="pull_failed"; model=$Model }); $null = Reset-BenchOllama $P; return }   # Reset: 2.5.s
 # a model that was not on disk before the pull has a size only now
 Sync-BenchOllamaModelSize $P
 
@@ -309,12 +304,16 @@ for ($s=1; $s -le $Samples; $s++) {
       $rec = $cell.rec; $meta = $cell.meta
       # this row replaces an attempt the auto fallback threw away: the row itself says so
       if ($null -ne $discarded) { $meta["discarded_attempt"] = $discarded }
-      $b = $cell.body | ConvertTo-Json -Depth 6
+      # every character outside ASCII as a JSON escape: Windows PowerShell 5.1 posts a text body as
+      # ISO-8859-1, and the euro sign of text t02 arrived as "?" until 2026-12-11 (external audit 2.4.a)
+      $b = ConvertTo-BenchAsciiJson ($cell.body | ConvertTo-Json -Depth 6)
       $r = $null; $callErr = $null; $raw = $null; $timedOut = $false
       try {
         $r=Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body $b -ContentType "application/json" -TimeoutSec 1200
+        # HTTP 200 that is no reply (an "error" field) is a failed call: an ERROR row (external audit 2.5.f)
+        $why = Get-BenchReplyProblem $r "ollama"; if ($why) { throw $why }
         $raw=$(if ([string]::IsNullOrWhiteSpace($r.response)) { $r.thinking } else { $r.response })
-      } catch { $callErr = [string]$_.Exception.Message; $timedOut = Test-BenchTimeout $_ }
+      } catch { $callErr = Get-BenchCallError $_; $timedOut = Test-BenchTimeout $_ }
       if ($null -ne $callErr) { $rec.response="ERROR: "+$callErr }
       else {
         # The answer goes into the record first; extraction and the derived numbers come after it, each
@@ -326,6 +325,8 @@ for ($s=1; $s -le $Samples; $s++) {
         # the engine left .response empty and the text stored is what it put into .thinking: say so,
         # because a grader must be able to tell a delivered answer from reasoning that never ended
         if ([string]::IsNullOrWhiteSpace($r.response) -and (-not [string]::IsNullOrWhiteSpace($r.thinking))) { $meta["answer_field"] = "thinking" }
+        # an answer AND reasoning: the end of the reasoning stays on record (meta.thinking_tail, external audit 1.3.a)
+        Add-BenchThinkingTail $meta $r
       }
       # done_reason, where it ran and what became of the runner, measured while the model is still loaded
       # (keep-alive 15m): vram_after_load, gpu_pct and - after a failed or incomplete call - runner_state /
