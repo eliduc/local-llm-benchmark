@@ -113,6 +113,7 @@ import concurrent.futures
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import shutil
@@ -356,13 +357,23 @@ TEMP_FIELDS = (("meta", "temp"), ("meta", "sampler_temperature"), ("meta", "temp
 
 def recorded_temps(row):
     """[(field name, value)] for every place of TEMP_FIELDS where the row records a temperature
-    (null and absent fields record nothing)."""
+    (null and absent fields record nothing), and the field "temperature" of a nested record under
+    one of SENT_CONTAINERS, in meta or at the top level (meta.sent.temperature,
+    meta.options.temperature, options.temperature) - read for top-p and top-k by sent_records,
+    and for the temperature too since 2026-12-11 (external audit, 1.7). No corpus row holds such a
+    record (counted again on 2026-12-11: 0 of the 13 332 rows of the 19 files bench/results*.jsonl
+    - RESFILES and every results_*.jsonl), so no verdict of the published tables moves."""
     meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
     out = []
     for where, key in TEMP_FIELDS:
         v = (meta if where else row).get(key)
         if v is not None:
             out.append((("meta." + key) if where else key, v))
+    for where, base in (("meta.", meta), ("", row)):
+        for box in SENT_CONTAINERS:
+            nested = base.get(box)
+            if isinstance(nested, dict) and nested.get("temperature") is not None:
+                out.append(("%s%s.temperature" % (where, box), nested.get("temperature")))
     return out
 
 
@@ -1198,6 +1209,31 @@ def _mid(xs):
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
 
 
+def _measured(xs):
+    """The values that are a measurement: numbers, not booleans, finite and above zero. (Until
+    2026-12-11 _cell took any truthy number: True as 1.0, a negative count, NaN and -Infinity,
+    which then reached the median and master_cells.json - external audit, 1.7. No stored row
+    holds such a value: on 2026-12-11 the 13 332 rows of the 19 files bench/results*.jsonl -
+    RESFILES and every results_*.jsonl - held 85 speeds and 56 token counts of 0, which were left
+    out before too, and none of the others.)"""
+    return [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0]
+
+
+def _speeds(xs):
+    """The speeds _cell takes the median of: the measurements (_measured) below SPEED_CAP when
+    there is one, else the measurements as they are. A speed at or above SPEED_CAP is the
+    sentinel of a failed measurement; next to a real speed it would pull the median of a
+    multi-sample cell up, [100, 150000] to 75 050, under the cap and into the averages (external
+    audit of 2026-12-11, 1.7). A cell that holds ONLY sentinels keeps one: the matrices print the
+    speed of every cell, and summarize and build_combined leave it out of every average. On
+    2026-12-11 the 13 stored cells with a sentinel held nothing else (no cell of the 19 files
+    bench/results*.jsonl mixes the two, in one file or across files), so no published number
+    moves."""
+    good = _measured(xs)
+    below = [x for x in good if x < SPEED_CAP]
+    return below or good
+
+
 def over_budget(rows, table_budget):
     """Did a scored generation use more tokens than the table allows a task? -> True / False.
 
@@ -1236,8 +1272,8 @@ def _cell(s, lost_rows=(), table_budget=None):
     n    rows stored for the cell               why  the grader's reason for the reported attempt
     """
     rows = s.get("rows") or [s["row"] or {}]
-    tok = _mid([r.get("tok_s") for r in rows if isinstance(r.get("tok_s"), (int, float)) and r.get("tok_s")])
-    ev = _mid([r.get("eval_count") for r in rows if isinstance(r.get("eval_count"), (int, float)) and r.get("eval_count")])
+    tok = _mid(_speeds([r.get("tok_s") for r in rows]))
+    ev = _mid(_measured([r.get("eval_count") for r in rows]))
     devs = {devices_of(r) for r in rows} - {None}
     return {"f": s["frac"], "k": s["k"], "tr": bool(s["truncated"]), "sk": lost_stop_kinds(lost_rows),
             "rt": s["retry"],
@@ -1530,6 +1566,16 @@ def load_cells(path=None, bench=BENCH, code_dir=None, allow_stale=False, warn=No
     and reasoning without a hint; the old CSV hand-off had exactly that trap ("stale report =
     master_table.py crashed"). The file therefore carries a stamp of its inputs and of the grader
     source, and a mismatch is an error unless allow_stale is set.
+
+    A KNOWN LIMIT (external audit of 2026-12-11, 1.7; the published tables are frozen, so it is
+    written down here and not changed): the stamp holds neither master_table.py itself nor
+    models_meta.json. An edit of the cell code of this file (_cell, the guards of load_rows) is
+    not noticed - CELLS_SCHEMA names the layout of a cell, not the code that fills it; and a model
+    taken out of run_conditions in models_meta.json after master_cells.json was written is not
+    held against its rows again until master_table.py runs (the unranked marks are not affected:
+    build_combined.py reads them from models_meta.json at every build). Run master_table.py after
+    either change. Adding them to the stamp would mark the frozen master_cells.json stale once
+    and ask for a run that the freeze rules out.
     """
     warn = warn or (lambda s: sys.stderr.write(s + "\n"))
     path = path or os.path.join(bench, CELLS_NAME)
