@@ -43,7 +43,9 @@ rows, tables and study):
     its dialect, or when it is the first marker of its dialect (the close-only form of a template
     that prefills the opening marker); any other terminator ends a block that is not reasoning and
     becomes a line break, and the header of such a Gemma block ("<|channel>final") is dropped with
-    it (_fold_paired). The coding grader keeps its own rule 1 (every <channel|> closes reasoning,
+    it (_fold_paired). Only the "final" channel is read that way: a Gemma block of any other named
+    channel is closed as before the audit (review of the fix, 2026-12-12; no stored row names a
+    Gemma channel other than "thought"). The coding grader keeps its own rule 1 (every <channel|> closes reasoning,
     bench/grader.py answer_text) - see METHODOLOGY.md, known issues of the frozen graders.
   * A harmony analysis block (or a to=self block) that runs, unterminated, to the end of the text
     is reasoning the model never left: final_channel hands it over as an open <think> block, so
@@ -135,14 +137,20 @@ def _fold_paired(r):
 
     Their terminator ends every block of the dialect. It becomes </think> when it closes an open
     reasoning block of its dialect, or when it is the first marker of its dialect in the text (the
-    close-only form: a template that prefills the opening marker, TheDrummer_Orion). Any other
-    terminator ends a block that is not reasoning and becomes a line break; the header of that block
-    ("<|channel>final") is dropped when this terminator closes it. A header that nothing closes, and
-    a header inside an open reasoning block, stay as they are - an unknown channel is not guessed at.
+    close-only form: a template that prefills the opening marker, TheDrummer_Orion). A Gemma block
+    of the "final" channel is the answer: its terminator becomes a line break and its header
+    ("<|channel>final") is dropped. A Gemma block of any OTHER channel is not guessed at: its header
+    stays and its terminator becomes </think>, as every terminator did before the audit - so what
+    stands up to it counts as reasoning, never as the answer (review of the fix, 2026-12-12: the
+    first version read every named channel like "final", and the drafts of an "analysis" block
+    became answer text). An Inkling terminator, or a Gemma terminator that closes no header, behind
+    a block already closed ends a block that is not reasoning and becomes a line break. A header
+    that nothing closes, and a header inside an open reasoning block, stay as they are.
     (Audit of 2026-12-11, 3.1.1: every terminator used to become </think>.)"""
     out, pos = [], 0
     ink_open = ink_seen = gem_open = gem_seen = False
     header = -1                                 # index in `out` of a Gemma header still waiting for its terminator
+    header_final = False                        # ... and whether it names the "final" channel
     for m in _PAIRED.finditer(r):
         out.append(r[pos:m.start()])
         pos = m.end()
@@ -160,13 +168,16 @@ def _fold_paired(r):
             out.append(m.group(4))
             if not gem_open:
                 header = len(out) - 1
+                header_final = m.group(4)[len("<|channel>"):].strip().lower() == "final"
             gem_seen = True
         else:
             if gem_open:
                 out.append("</think>")
-            elif header >= 0:
+            elif header >= 0 and header_final:
                 out[header] = ""
                 out.append("\n")
+            elif header >= 0:
+                out.append("</think>")          # another channel: closed as before the audit
             else:
                 out.append("</think>" if not gem_seen else "\n")
             gem_open, gem_seen, header = False, True, -1
@@ -229,9 +240,9 @@ def strip_think(r):
     # of thought (a correct three-bullet answer failed "17 bullets != 3" on the drafts above it).
     # Some templates prefill the opening marker, so TheDrummer_Orion rows carry "<channel|>" only;
     # folding onto <think> hands that close-only form to the PREFILLED-OPEN rule below for free.
-    # Only the "thought" channel is reasoning: a block of any other channel is not guessed at - its
-    # header is dropped only when a terminator closes it, and its text stays (audit of 2026-12-11,
-    # see _fold_paired).
+    # The "thought" channel is reasoning and the "final" channel is the answer - its header is dropped
+    # when a terminator closes it, and its text stays (audit of 2026-12-11). A block of any other
+    # channel is not guessed at: it is closed as before the audit (review of 2026-12-12; _fold_paired).
     # IFM (K2-Horizon, <ifm|think>), SEED-OSS (<seed:think>) and <thinking>: plain renamings of the pair.
     r = _fold(r)
     s = _drop_think_blocks(r).strip()

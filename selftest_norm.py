@@ -138,7 +138,7 @@ AUDIT1211 = [
     ("audit1211", "Gemma: a loop that closes a 'final' block on every lap (3.1.1.b)",
      "<|channel>thought\n" + COT + "<channel|>" + ("<|channel>final\n" + F96 + "<channel|>\n") * 3,
      F96 + "\n\n\n" + F96 + "\n\n\n" + F96),
-    ("audit1211", "Gemma: an unknown channel closed by its terminator loses its header, keeps its text",
+    ("audit1211", "Gemma: a 'final' channel closed by its terminator loses its header, keeps its text",
      "<|channel>final\nnegative<channel|>", "negative"),
     ("audit1211", "Inkling: the answer, a second terminator, a closing line (the auditor's string)",
      "<|content_thinking|>" + COT + "<|end_message|>" + F96 + "<|end_message|>\nHope this helps!", F96 + "\n\nHope this helps!"),
@@ -158,6 +158,14 @@ AUDIT1211 = [
     ("a12kept", "Inkling real shape", "<|content_thinking|>" + COT + "<|end_message|>" + F96, F96),
     ("a12kept", "Inkling close-only", COT + "<|end_message|>" + F96, F96),
     ("a12kept", "an unknown Gemma channel that nothing closes is left alone", "<|channel>final\nnegative", "<|channel>final\nnegative"),
+    # review of the fix (2026-12-12): only the "final" channel is answer text; any other named channel
+    # is not guessed at and is closed as before the audit, so its drafts never become the answer
+    ("a12kept", "Gemma: another named channel closed by its terminator is reasoning, as before the audit",
+     "<|channel>analysis\nmaybe X<channel|>I could not find it.", "I could not find it."),
+    ("a12kept", "Gemma: a thought block, another named channel, then the answer",
+     "<|channel>thought\na<channel|><|channel>analysis\nmaybe X<channel|>" + F96, F96),
+    ("audit1211", "Gemma: another named channel in front of a 'final' block",
+     "<|channel>analysis\nmaybe 87<channel|><|channel>final\n" + F96 + "<channel|>", F96),
     ("a12kept", "harmony: a terminated analysis block, then the final channel",
      "<|channel|>analysis<|message|>cot 87<|end|><|start|>assistant<|channel|>final<|message|>" + F96 + "<|return|>", F96),
     ("a12kept", "harmony: a terminated analysis block with nothing after it is handed over as before",
