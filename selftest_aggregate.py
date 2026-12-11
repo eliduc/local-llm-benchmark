@@ -5580,6 +5580,25 @@ def test_redesign(root, html):
     check(".mx tbody :is([tabindex=\"0\"],button,a[href]){scroll-margin-top:calc(var(--thh,52px) + 8px)}" in html
           and "function uiThh()" in html and "setProperty('--thh'" in html,
           "a focused element of a matrix body keeps the height of its table's sticky head (measured by the script) clear above it")
+    # ... nor under its sticky place and name columns when the table scrolls sideways (sixth review: at 1050-1100px Tab
+    # left 137 of 180 marks hidden under the name column; a scroll-margin on the marks did nothing, because the browser
+    # does not scroll an element that lies inside the box, and only the box's scroll-padding counts for that)
+    check(".mx .tw{scroll-padding-left:calc(var(--stw,224px) + 32px);scroll-padding-right:32px}" in html
+          and ".mx .tw{scroll-padding-left:calc(var(--stw,180px) + 32px)}" in html
+          and "scroll-margin-left" not in html and "setProperty('--stw'" in html,
+          "a focused element of a table that scrolls sideways (a mark, a column head's link) shows in full, right of the sticky place "
+          "and name columns and left of the box's edge: the box's scroll-padding is their width (measured by the script) plus 32px, "
+          "and 32px on the right")
+    # the name column sticks where the place column really ends (sixth review: the empty first cell of a tie group's fold
+    # line widened the place column to 78px, the name column stuck at 64px and cut the places: "9–22" read "9–2")
+    check(".mx tr.tiemore td:first-child{padding:0}" in html and "left:var(--posw,64px)" in html and "left:var(--posw,56px)" in html
+          and "setProperty('--posw'" in html and "left:64px" not in html,
+          "the name column sticks at the measured width of the place column, and the fold line of a tie group does not widen "
+          "the place column: no place is cut when a table is scrolled sideways")
+    # a keyboard focus in a box leaves the box's top (where its head sticks) below the header and the toolbar (sixth review)
+    check("addEventListener('focusin'," in html and "t.matches(':focus-visible')" in html and "scrollBy(0,y-lim)" in html,
+          "after a keyboard focus in a table's box the page keeps the box's top, and the head that sticks to it, below the header "
+          "and the toolbar")
     plain = sum(len(json.dumps(k, ensure_ascii=False)) + len(json.dumps(v, ensure_ascii=False)) for k, v in got.items() if v)
     packed = len(json.dumps(tips, ensure_ascii=False)) + len(json.dumps(tipx, ensure_ascii=False))
     check(packed < plain, "... and packed they take less room than the plain pairs (%d against %d characters)" % (packed, plain))

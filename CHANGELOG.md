@@ -45,6 +45,12 @@ One entry per version of this repository, the newest first.
   table lands below the table's sticky head. The tip of `↑N` agrees with its number. No
   place, score or tie changes. `selftest_aggregate.py` runs the page script on the family
   case in all four states.
+- After a sixth review: in a table that scrolls sideways (the coding matrix below about
+  1 350 px) a focused mark or column head no longer lies hidden under the sticky place and
+  name columns, and the page keeps the table's head below the header and the toolbar after
+  a keyboard focus. The places are no longer cut by the name column ("9–22" read "9–2"):
+  the empty first cell of a tie group's fold line widened the place column, and the name
+  column now sticks where the place column really ends. No place, score or tie changes.
 
 ## 2026-12-10 - SECURITY.md released; the final guard; the documents brought up to date
 

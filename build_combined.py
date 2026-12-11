@@ -1620,11 +1620,15 @@ html{-webkit-text-size-adjust:100%}
    jumped to lands below them (the elements themselves keep a small margin) */
 @media (min-width:900px){html{scroll-padding-top:calc(var(--hh,56px) + var(--tbh,0px))}
   /* ... and inside a table its head sticks too: what is focused in a table's body lands below the head (--thh, its height,
-     set on each table by the page script), with Tab and with Shift+Tab (WCAG 2.4.11) */
+     set on each table's box by the page script), with Tab and with Shift+Tab (WCAG 2.4.11) */
   .mx tbody :is([tabindex="0"],button,a[href]){scroll-margin-top:calc(var(--thh,52px) + 8px)}}
-/* a table that scrolls sideways keeps its place and name columns in view: a mark after a score that is focused while the
-   table is scrolled lands to the right of them, not under them */
-.mx td.sc [tabindex="0"]{scroll-margin-left:232px}
+/* a table that scrolls sideways keeps its place and name columns in view: what is focused in it (a column head's link,
+   a mark after a score) lands to the right of them, not under them, and not past the box's right edge. The box's own
+   padding, not a margin on the marks: the browser leaves a focused element where it is as long as any part of it, even
+   its edge, touches the part of the box inside the padding, and only the padding counts for that. Hence the 32px on
+   both sides, more than the widest of these elements: what the browser leaves where it is shows in full. --stw is the
+   width of the two sticky columns, measured by the page script (uiThh) */
+.mx .tw{scroll-padding-left:calc(var(--stw,224px) + 32px);scroll-padding-right:32px}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-underline-offset:2px}
 button{font:inherit;color:inherit;touch-action:manipulation}
@@ -1803,7 +1807,9 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .mx thead th,.mx tr.rh>th{height:34px;font-size:12px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost);vertical-align:bottom;padding-bottom:5px}
 .mx tr.rh>th{border-top:1px solid var(--frost)}
 .mx td.pos,.mx th.pos{position:sticky;left:0;z-index:1;width:64px;min-width:64px;max-width:64px;text-align:right;color:var(--slate);font-size:13px;padding:0 8px 0 4px}
-.mx th.ml{position:sticky;left:64px;z-index:1;min-width:160px;max-width:160px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
+/* the name column sticks right after the place column: --posw is the place column's real width, measured by the page
+   script (uiThh), so that a wide place ("184–186") is never cut by the name column when the table is scrolled sideways */
+.mx th.ml{position:sticky;left:var(--posw,64px);z-index:1;min-width:160px;max-width:160px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
 .mx thead th.pos,.mx thead th.ml{z-index:3}
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
 .mx td.sc{text-align:left;min-width:88px;padding:0 8px}
@@ -1838,6 +1844,9 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .fb.fw{text-decoration:underline dotted;text-underline-offset:2px}
 .nrb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--slate);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--slate);cursor:help;white-space:nowrap}
 .mx tr.tiemore td{text-align:left;height:40px;padding-left:72px;white-space:normal}
+/* ... but not the empty cell under the places: with its padding (78px) it widened the place column past the 64px where
+   the name column sticks, and the name column then cut the last digits of the places ("9–22" read "9–2") */
+.mx tr.tiemore td:first-child{padding:0}
 .mx tr.tiemore .lnk{position:sticky;left:8px;max-width:min(560px,calc(100vw - 112px));text-align:left}
 .foot,.keyline,.icount{font-size:13px;color:var(--slate)}
 .foot{margin-top:8px;margin-bottom:0}
@@ -2015,8 +2024,8 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .keycols{grid-template-columns:1fr}
   .mx table{font-size:13px}
   .mx td.pos,.mx th.pos{width:56px;min-width:56px;max-width:56px;font-size:12px;padding:0 4px 0 2px}
-  .mx th.ml{left:56px;min-width:124px;max-width:124px;font-size:13px}
-  .mx td.sc [tabindex="0"]{scroll-margin-left:188px}
+  .mx th.ml{left:var(--posw,56px);min-width:124px;max-width:124px;font-size:13px}
+  .mx .tw{scroll-padding-left:calc(var(--stw,180px) + 32px)}
   .wgrid{grid-template-columns:1fr}
   .test .brief,.test details{margin-left:0}
 }
@@ -2617,10 +2626,23 @@ function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w
 const uiBar=document.getElementById('mxbar'),uiHead=document.querySelector('header.top'),uiWide=matchMedia('(min-width:900px)');
 if(uiWide.addEventListener) uiWide.addEventListener('change',()=>render());
 function uiBars(){ root.style.setProperty('--hh',(uiHead?uiHead.offsetHeight:56)+'px'); root.style.setProperty('--tbh',(uiBar?uiBar.offsetHeight:0)+'px'); uiThh(); }
-// the height of each open table's head, for the CSS: a focused element of the table lands below the head (a closed table
-// keeps its last value)
-function uiThh(){ document.querySelectorAll('.mx table').forEach(t=>{ const h=t.tHead?t.tHead.offsetHeight:0;
-  if(h&&t.style&&t.style.setProperty) t.style.setProperty('--thh',h+'px'); }); }
+// the height of each open table's head, for the CSS: a focused element of the table lands below the head; and the widths
+// of its sticky columns: the name column sticks right after the place column (--posw), and what is focused in a table
+// that scrolls sideways lands to the right of both (--stw). Set on the table's box; a closed table keeps its last values
+function uiThh(){ document.querySelectorAll('.mx table').forEach(t=>{ const h=t.tHead?t.tHead.offsetHeight:0,tw=t.parentNode;
+  if(!h||!tw||!tw.style||!tw.style.setProperty) return;
+  tw.style.setProperty('--thh',h+'px');
+  const p=t.tHead.querySelector('th.pos'),m=t.tHead.querySelector('th.ml'); if(!p||!m) return;
+  const pw=p.getBoundingClientRect().width,mw=m.getBoundingClientRect().width;
+  tw.style.setProperty('--posw',pw+'px'); tw.style.setProperty('--stw',(pw+mw)+'px'); }); }
+// a table that scrolls sideways is a box on a wide screen, and its head sticks to the top of the box, not of the page: the
+// Tab key can leave the box's top (and the head) under the header and the toolbar (the browser only makes sure that the
+// focused element itself shows). After a keyboard focus in such a box the page moves the box's top below them
+addEventListener('focusin',e=>{ const t=e.target,tw=t&&t.closest?t.closest('.mx .tw'):null;
+  if(!tw||!uiWide.matches||tw.parentNode.classList.contains('fit')) return;
+  try{ if(!t.matches(':focus-visible')) return; }catch(x){ return; }
+  setTimeout(()=>{ const lim=(uiHead?uiHead.offsetHeight:56)+(uiBar?uiBar.offsetHeight:0),y=tw.getBoundingClientRect().top;
+    if(y<lim&&document.activeElement===t) scrollBy(0,y-lim); },0); });
 if(typeof ResizeObserver!=='undefined'){ const ro=new ResizeObserver(()=>uiBars()); if(uiBar) ro.observe(uiBar); if(uiHead) ro.observe(uiHead); }
 else addEventListener('resize',uiBars);
 function uiFoldSync(e){
