@@ -11,8 +11,9 @@ the cell rule against bench/scoring.py; a clear leader, a statistical tie, model
 outside the stage-two margin, an incomplete model, cells with different k inside a suite, k that
 differs between suites, a suite missing, k below stage one, rows under another budget, an
 annulled task; the interval contains I and narrows as k grows; the league is what the
-construction says - a model leaves the leader's league only when the paired 95% interval
-excludes 0 AND the sign-flip p-value is below 0.05 -; the stage-two list follows the threshold;
+construction says - a model leaves the leaders' league only when the paired 95% interval
+excludes 0 AND the sign-flip p-value adjusted by Holm is below 0.05, and no model with a lower I
+stays in it -; the stage-two list follows the threshold and league 1;
 the resampling is reproducible; the sign-flip test against plain enumeration; sampling arms -
 three labels are one arm between models, and a file in which one model has two sampler settings
 is refused -; rows of another instance set.
@@ -93,13 +94,32 @@ its rule on tool calls in two forms (the 95th percentile from 20 passing runs on
 largest value and the median, every value printed), each with cases at, below and above its
 thresholds; and the sentences of README.md and RUN_PLAN.md about both rules and about what was
 decided that day and is not built.
+The pass after the external audit of the statistics (2026-12-11), each again a case that fails
+on the files as they were (part_audit_1211_*, and the cases of part 1 changed with it): the
+league rule - the leaders are every model with the highest I, a model is separated from them
+only when the interval excludes 0 against each and the sign-flip p-value adjusted by Holm over
+the round is below 0.05, and the league reaches down by I (the auditor's inversion, a model of
+league 2 above one of league 1, and a league that depended on the names of two models with the
+same I; pools of ten models that do not differ split into two leagues or more in 44 of 60
+simulated pools before, 14 now); stage two takes league 1 whole; the interval of I scales the
+deviations by sqrt(n/(n-1)) and is never narrower than the binomial spread of a suite's pass rate
+(a model that passed every sample had [1, 1]); k and other limits of a suite with weight 0
+decide nothing; a context below the suite's, a wrapper's warning about the context and a run the
+engine's context cut; one reading of the sampling label; a transport failure of another
+instance set; the cache's fingerprint of a suite read from two tests files and of the modules
+above bench/v2; the loop detectors of pilot_check.py on a thinking tail and on reads that record
+no path; 1 of 2 long answers is undecided; `--suites ,` is an error; and three repairs of
+master_table.py and study_table.py that move no stored figure.
 
 Part 2 - the sampling study of 2026-12-05. A frozen copy of its coding verdicts (passes out of
 3 per task, as graded on 2026-12-07; identical to the coordinator's verdict file of 2026-12-06)
 must give the coordinator's figures: Inkling without sampler fields minus temperature 0.2 =
 +2.67 of 32, 95% interval +0.67 to +5.00, sign-flip p = 0.031; Qwen4 -0.33, interval -2.33 to
-+1.33. Then the real rows are graded again by the published-table graders as they are NOW,
-through aggregate.py, and compared with the frozen copy: a difference is PRINTED, cell by cell,
++1.33 - since 2026-12-11 with the bounds moved away from the difference by sqrt(32/31), the
+scaling of the deviations that the bootstrap has had since that day (external audit, 1.2):
++0.63 to +5.04 and -2.37 to +1.36. Then the real rows are graded again by the published-table
+graders as they are NOW, through aggregate.py, and compared with the frozen copy: a difference
+is PRINTED, cell by cell,
 and is not a failure of this selftest - the graders are allowed to change, and a verdict that
 rests on a time limit measured on a loaded machine is not a fact.
 
@@ -366,32 +386,48 @@ def part_table():
         if r["ranked"]:
             check(r["interval"][0] <= r["I"] <= r["interval"][1], "%s: I %.4f outside its interval %s" % (r["model"], r["I"], r["interval"]))
             check(r["interval"][0] < r["I"] < r["interval"][1], "%s: the interval is degenerate %s" % (r["model"], r["interval"]))
-    # The league is what the construction says, by the rule of 2026-12-08 (fourth external review, 3.3): a
-    # model leaves the leader's league only when the paired 95% interval excludes 0 AND the sign-flip p-value
-    # is below 0.05. The reviewer's example is in the table three times over: four tasks that differ in one
-    # direction (interval off 0, p = 0.125) and five (p = 0.0625) stay in league 1; six (p = 0.03125) leave it.
+    # The league is what the construction says, by the rule of 2026-12-11 (external audit, 1.1; THE LEAGUE in the
+    # head of aggregate.py): a model leaves the league of the leader(s) only when the paired 95% interval excludes 0
+    # AND the sign-flip p-value, ADJUSTED BY HOLM over the ten comparisons with the leader, is below 0.05. Ten
+    # comparisons: only "far" leaves (p < 0.001). Six tasks in one direction (p = 0.03125, 8 x 0.03125 = 0.25
+    # adjusted) and seven (p = 2/128, 9 x 2/128 = 0.140625) stay - under the rule of 2026-12-08 they were league 2.
+    # (The reviewer's example of 2026-12-08 - four and five tasks stay, six leave - is asked of two-model tables
+    # below, where the family is one comparison and Holm changes nothing.)
     exp_league = {"leader": 1, "tie": 1, "near-in": 1, "four-tasks": 1, "near-out": 1, "edge": 1, "k5": 1, "k-differs": 1,
-                  "six-tasks": 2, "seven": 2, "far": 3}
+                  "six-tasks": 1, "seven": 1, "far": 2}
     got_league = dict((r["model"], r["league"]) for r in table["models"] if r["ranked"])
     check(got_league == exp_league, "leagues: %s" % got_league)
-    check(leader["vs_leader"]["is_leader"] and m["six-tasks"]["vs_leader"]["is_leader"] and m["far"]["vs_leader"]["is_leader"],
-          "league leaders: leader, six-tasks, far")
-    # the rule, checked on every ranked model against the interval and the p-value the table itself carries
+    check(leader["vs_leader"]["is_leader"] and m["far"]["vs_leader"]["is_leader"] and not m["six-tasks"]["vs_leader"]["is_leader"]
+          and leader["vs_leader"]["co_leaders"] == [] and m["far"]["vs_leader"]["co_leaders"] == [],
+          "league leaders: leader and far, each alone")
+    # the rule, checked on every ranked model against the interval and the p-values the table itself carries
     for r in table["models"]:
         if r["ranked"] and not r["vs_leader"]["is_leader"]:
             d = r["vs_leader"]
             off = d["lo"] > 1e-12 or d["hi"] < -1e-12
             check(not d["separated"] and d["interval_excludes_0"] == off and d["p_below"] == (d["p"] < 0.05)
-                  and not (off and d["p"] < 0.05),
-                  "%s is in league %s although the interval to that league's leader excludes 0 and p is below 0.05: %s"
+                  and d["holm_family"] == 10 and d["p_holm"] >= d["p"] and not (off and d["p_holm"] < 0.05 and not d["separated_alone"]),
+                  "%s is in league %s although the interval to that league's leader excludes 0 and its Holm p is below 0.05: %s"
                   % (r["model"], r["league"], d))
-            check(d["because"] == ("the interval of the paired difference excludes 0, but the sign-flip p-value (%.4g) is not "
-                                   "below 0.05" % d["p"] if off else "the interval of the paired difference includes 0"),
-                  "%s: the table gives another reason for its league than its numbers do: %r" % (r["model"], d["because"]))
+            if not off:
+                want = "the interval of the paired difference includes 0"
+            elif d["p"] >= 0.05:
+                want = "the interval of the paired difference excludes 0, but the sign-flip p-value (%.4g) is not below 0.05" % d["p"]
+            else:
+                want = ("the interval of the paired difference excludes 0 and the sign-flip p-value is %.4g, but adjusted for the 10 "
+                        "comparisons with the leader (Holm) it is %.4g, not below 0.05" % (d["p"], d["p_holm"]))
+            check(d["because"] == want, "%s: the table gives another reason for its league than its numbers do: %r" % (r["model"], d["because"]))
         if r["ranked"] and r["league"] != 1:
             t = r["vs_top"]
             check(t["separated"] and t["interval_excludes_0"] and t["p_below"] and t["lo"] > 1e-12 and t["p"] < 0.05,
                   "%s is outside league 1 although its interval to the leader includes 0 or p is not below 0.05: %s" % (r["model"], t))
+    six, seven = m["six-tasks"]["vs_leader"], m["seven"]["vs_leader"]
+    check(abs(six["p"] - 0.03125) < 1e-12 and abs(six["p_holm"] - 0.25) < 1e-12 and six["separated_unadjusted"]
+          and abs(seven["p"] - 2 / 128.0) < 1e-12 and abs(seven["p_holm"] - 9 * 2 / 128.0) < 1e-12 and seven["separated_unadjusted"]
+          and m["far"]["vs_top"]["p"] < 0.001,
+          "Holm over the ten comparisons: seven 2/128 -> 0.140625 (the second smallest p of ten: x 9), six-tasks 0.03125 -> 0.25 "
+          "(the third: x 8): %s / %s"
+          % (six.get("p_holm"), seven.get("p_holm")))
     vs = m["tie"]["vs_leader"]
     check(vs["lo"] <= 0 <= vs["hi"] and "includes 0" in vs["because"], "tie: the interval of the paired difference must include 0: %s" % vs)
     vs = m["near-in"]["vs_leader"]
@@ -410,35 +446,46 @@ def part_table():
           and vs["leader"] == "leader" and "vs_top" not in m["near-out"],
           "near-out (5 tasks, one direction): the interval excludes 0 and p = 0.0625, so it stays in league 1: league %s, %s"
           % (m["near-out"]["league"], vs))
-    # SIX: interval off 0 and p = 0.03125 - separated
-    vs = m["six-tasks"]["vs_top"]
+    # SIX: interval off 0 and p = 0.03125 - separated when it is the only comparison (a table of the leader and
+    # six-tasks alone), not separated among ten (above); and the reviewer's four and five stay in either table
+    alone = {}
+    for name in ("four-tasks", "near-out", "six-tasks"):
+        pair = dict((s, [r for r in rs if r["model"] in ("leader", name)]) for s, rs in rows.items())
+        alone[name] = model_of(A.build_table(suites, pair), name)
+    vs = alone["six-tasks"]["vs_top"]
     check(vs["lo"] > 0 and abs(vs["p"] - 0.03125) < 1e-12 and vs["interval_excludes_0"] and vs["p_below"] and vs["separated"]
-          and m["six-tasks"]["league"] == 2, "six-tasks (6 tasks, one direction, p = 0.03125): separated from the leader: %s" % vs)
+          and alone["six-tasks"]["league"] == 2 and alone["four-tasks"]["league"] == 1 and alone["near-out"]["league"] == 1
+          and abs(alone["near-out"]["vs_leader"]["p_holm"] - 0.0625) < 1e-12 and alone["near-out"]["vs_leader"]["holm_family"] == 1,
+          "two-model tables: six-tasks (6 tasks, one direction, p = 0.03125) is separated from the leader, four and five tasks "
+          "(p = 0.125, 0.0625) are not: %s" % dict((k, v["league"]) for k, v in alone.items()))
     vs = m["far"]["vs_top"]
     check(vs["separated"] and vs["p"] < 0.001, "far: separated from the leader: %s" % vs)
-    vs = m["seven"]["vs_leader"]
-    check(vs["leader"] == "six-tasks" and not vs["is_leader"] and vs["differ"] == 1 and vs["lo"] <= 1e-12 and "includes 0" in vs["because"],
-          "seven is in league 2 because its interval to the leader of league 2 includes 0: %s" % vs)
-    check(m["seven"]["vs_top"]["separated"] and abs(m["seven"]["vs_top"]["p"] - 2 / 128.0) < 1e-12, "seven is separated from the top leader")
+    check(m["seven"]["league"] == 1 and m["seven"]["vs_leader"]["leader"] == "leader" and "vs_top" not in m["seven"],
+          "seven is in league 1, compared with the leader: %s" % m["seven"]["vs_leader"])
     rule = table["resampling"]
     check(rule.get("p_below") == 0.05 == A.P_BELOW and "only when BOTH hold" in rule["league_rule"] and "excludes 0" in rule["league_rule"]
-          and "below 0.05" in rule["league_rule"] and "decides nothing" not in rule["league_rule"],
-          "the table does not state the league rule with its two conditions: %s" % rule)
+          and "below 0.05" in rule["league_rule"] and "decides nothing" not in rule["league_rule"] and "adjusted by Holm" in rule["league_rule"]
+          and "not below the lowest of those" in rule["league_rule"],
+          "the table does not state the league rule with its two conditions, Holm and the reach down: %s" % rule)
     for r in table["models"]:
         if r["ranked"] and not r["vs_leader"]["is_leader"]:
             d = r["vs_leader"]
             check(abs(d["diff"] - (m[d["leader"]]["I"] - r["I"])) < 1e-9, "%s: paired difference %.6f is not I_leader - I" % (r["model"], d["diff"]))
             check(d["lo"] <= d["diff"] <= d["hi"], "%s: the paired interval does not contain the difference" % r["model"])
-    # stage two follows the threshold - all of them, by rule
+    # stage two follows the threshold AND league 1 (since 2026-12-11, external audit 1.1) - all of them, by rule
     st = table["stage_two"]
     check(abs(st["threshold"] - (exp_leader - 0.05)) < 1e-12 and st["leader"] == "leader", "stage two threshold %r" % st["threshold"])
-    by_rule = sorted(r["model"] for r in table["models"] if r["ranked"] and r["I"] >= exp_leader - 0.05 - 1e-12 and r["k_min"] < 5)
+    by_rule = sorted(r["model"] for r in table["models"] if r["ranked"] and (r["I"] >= exp_leader - 0.05 - 1e-12 or r["league"] == 1)
+                     and r["k_min"] < 5)
     check(sorted(st["needs_k"]) == by_rule, "needs k = 5: %s, by the rule: %s" % (sorted(st["needs_k"]), by_rule))
-    check(sorted(st["needs_k"]) == sorted(["leader", "tie", "near-in", "four-tasks", "edge", "k-differs"]), "needs k = 5: %s" % sorted(st["needs_k"]))
+    check(sorted(st["needs_k"]) == sorted(["leader", "tie", "near-in", "four-tasks", "edge", "k-differs", "near-out", "six-tasks", "seven"]),
+          "needs k = 5: %s" % sorted(st["needs_k"]))
     check(abs((leader["I"] - m["edge"]["I"]) - 0.05) < 1e-12 and "edge" in st["needs_k"], "a model exactly at the margin is inside it")
     check(st["done"] == ["k5"] and m["k5"]["stage_two"] == "has k = 5", "k5 is inside the margin and done: %s" % st["done"])
-    check(sorted(st["below"]) == ["far", "near-out", "seven", "six-tasks"], "below the margin: %s" % sorted(st["below"]))
-    check(m["near-out"]["stage_two"] == "not needed" and m["leader"]["stage_two"] == "needs k = 5", "stage two text per model")
+    check(sorted(st["below"]) == ["far"], "below the margin and outside league 1: %s" % sorted(st["below"]))
+    check(m["near-out"]["I"] < st["threshold"] and m["near-out"]["stage_two"] == "needs k = 5" and m["far"]["stage_two"] == "not needed"
+          and m["leader"]["stage_two"] == "needs k = 5",
+          "stage two text per model: near-out is below the margin but in league 1, so it needs k = 5; far does not")
     # reproducible, and a model's numbers do not depend on the others
     again = A.build_table(suites, rows)
     check(A.to_json(table) == A.to_json(again), "two runs on the same rows give different JSON")
@@ -454,10 +501,21 @@ def part_table():
     check(A.to_json(A.build_table(suites, shuffled)) == A.to_json(table), "the order of the models in the files changes the table")
     fewer = dict((s, [r for r in rs if r["model"] not in ("far", "tie")]) for s, rs in rows.items())
     t2 = dict((r["model"], r) for r in A.build_table(suites, fewer)["models"])
-    check(t2["leader"]["interval"] == leader["interval"] and t2["near-out"]["vs_leader"] == m["near-out"]["vs_leader"],
-          "removing other models changed a model's interval or its comparison with the leader")
-    golden = (0.7499999999999999, 0.9722222222222221)
-    check(tuple(leader["interval"]) == golden, "the leader's interval is %r; with seed %d it was %r - the resampling stream changed"
+    pair = ("leader", "diff", "lo", "hi", "p", "interval_excludes_0", "separated_unadjusted")
+    check(t2["leader"]["interval"] == leader["interval"]
+          and [t2["near-out"]["vs_leader"][key] for key in pair] == [m["near-out"]["vs_leader"][key] for key in pair],
+          "removing other models changed a model's interval or its paired comparison with the leader")
+    # ... but Holm's adjustment is over the comparisons of the round, so the adjusted p-value depends on how many
+    # models are compared with the leader (since 2026-12-11, external audit 1.1) - by design, and said in the table
+    check(t2["near-out"]["vs_leader"]["holm_family"] == m["near-out"]["vs_leader"]["holm_family"] - 2
+          and t2["near-out"]["vs_leader"]["p_holm"] <= m["near-out"]["vs_leader"]["p_holm"],
+          "with two models fewer the family of Holm is two smaller and the adjusted p not larger: %s / %s"
+          % (t2["near-out"]["vs_leader"]["holm_family"], m["near-out"]["vs_leader"]["holm_family"]))
+    # the bootstrap of 2026-12-11 (deviations scaled by sqrt(n/(n-1)), the binomial floor; external audit 1.2) draws
+    # the same resamples as before; its interval holds the one of 2026-12-07, (0.7499999999999999, 0.9722222222222221)
+    golden = (0.7389620146863216, 0.9783375957115759)
+    check(tuple(leader["interval"]) == golden and golden[0] < 0.7499999999999999 and 0.9722222222222221 < golden[1],
+          "the leader's interval is %r; with seed %d it was %r - the resampling stream changed"
           % (tuple(leader["interval"]), A.RESAMPLING_SEED, golden))
     check(table["resampling"]["seed"] == A.RESAMPLING_SEED == 20261207 and table["resampling"]["bootstrap_replicates"] == 10000,
           "the seed and the number of replicates are not the ones stated")
@@ -498,13 +556,18 @@ def part_table():
           "the rows of the printed table do not all have the same number of columns")
     # the printed table says of a model whose interval is off 0 and whose p is not below 0.05 that it was not separated
     line = next(ln for ln in text.splitlines() if ln.startswith("| 1 | four-tasks |"))
-    check("p = 0.125 - not separated: p is not below 0.05" in line, "the printed row of four-tasks does not say why it was not separated: %s" % line)
+    check(re.search(r"p = 0\.125, Holm p = [01]\.\d{3} - not separated: p is not below 0\.05 \|", line) is not None,
+          "the printed row of four-tasks does not say why it was not separated: %s" % line)
+    line = next(ln for ln in text.splitlines() if ln.startswith("| 1 | six-tasks |"))
+    check("p = 0.031, Holm p = 0.250 - not separated: p adjusted by Holm is not below 0.05 |" in line,
+          "the printed row of six-tasks (p 0.03125, 0.25 adjusted) does not say why it was not separated: %s" % line)
     line = next(ln for ln in text.splitlines() if ln.startswith("| 1 | near-in |"))
     check("p = 0.250" in line and "not separated" not in line, "the printed row of near-in (its interval includes 0): %s" % line)
-    check("only when BOTH hold" in text and "below 0.05" in text and "decides nothing: places, intervals, leagues and stage two use I" in text,
-          "the head of the printed table does not state the league rule, or what the index at equal weights is for")
+    check("only when BOTH hold" in text and "below 0.05" in text and "decides nothing: places, intervals, leagues and stage two use I" in text
+          and "adjusted by Holm" in text and "never below the binomial variance" in text,
+          "the head of the printed table does not state the league rule, the interval, or what the index at equal weights is for")
     printed = re.search(r"^Needs k = 5: (.*)\.$", text, re.M)
-    check(printed is not None and printed.group(1).split(", ") == st["needs_k"] and len(st["needs_k"]) == 6,
+    check(printed is not None and printed.group(1).split(", ") == st["needs_k"] and len(st["needs_k"]) == 9,
           "the printed stage-two list is %r, the table's is %s" % (printed.group(1) if printed else None, st["needs_k"]))
     printed = re.search(r"^Below the margin, k = 3 is enough: (.*)\.$", text, re.M)
     check(printed is not None and printed.group(1).split(", ") == st["below"], "the printed list of models below the margin")
@@ -570,8 +633,11 @@ def part_weights():
     # EVERYTHING THAT DECIDES USES I. At equal weights "small" would lead (0.77 against 0.76); the table is
     # led by "big", its order is that of I, and stage two takes its leader and its threshold from I.
     order = [r["model"] for r in table["models"]]
+    # (small is below the margin of I; it needs k = 5 all the same because the data do not tell it from the leader -
+    # league 1, since 2026-12-11 - not because of the index at equal weights, at which it would lead)
     check(order[0] == "big" and order.index("small") > order.index("big-minus-agentic") and table["stage_two"]["leader"] == "big"
-          and abs(table["stage_two"]["threshold"] - 0.75) < 1e-12 and "small" in table["stage_two"]["below"]
+          and abs(table["stage_two"]["threshold"] - 0.75) < 1e-12 and m["small"]["I"] < table["stage_two"]["threshold"]
+          and m["small"]["league"] == 1 and "small" in table["stage_two"]["needs_k"]
           and m["small"]["I_equal"] > m["big"]["I_equal"],
           "the order of the table and stage two follow I, not the index at equal weights: order %s, stage two %s" % (order, table["stage_two"]))
     # (These two checks say that the POINT estimates agree. They cannot fail for an interval resampled at other
@@ -594,17 +660,28 @@ def part_weights():
         return dict((name, dict((tid, 0.0 if i in worse.get(name, ()) else 1.0) for i, tid in enumerate(by[name].ids))) for name in A.SUITE_ORDER)
     # 1. Perfect but for three of the six agentic tasks, which always fail: I = 1 - 0.15 / 2 = 0.925. A resample of
     # that suite passes X of 6 with X binomial(6, 1/2): P(X = 0) = 1/64 = 1.6% is below the 2.5% of a tail and
-    # P(X <= 1) = 7/64 = 10.9% is above it, so the percentiles are X = 1 and X = 5 - the interval is
-    # 0.85 + 0.15 * 1/6 = 0.875 to 0.85 + 0.15 * 5/6 = 0.975. (At one fifth per suite: 0.8333 to 0.9667.)
+    # P(X <= 1) = 7/64 = 10.9% is above it, so the percentiles are X = 1 and X = 5. Since 2026-12-11 the deviations
+    # of a suite are scaled by f = sqrt(6/5) (external audit, 1.2) - the agentic mean of a resample is 1/2 + (X/6 - 1/2) f -
+    # so the interval is 0.85 + 0.15 (1/2 - f/3) = 0.870229 to 0.85 + 0.15 (1/2 + f/3) = 0.979771. (Without f: 0.875
+    # to 0.975, the figures of 2026-12-08; at one fifth per suite: 0.8333 to 0.9667.) This is the bootstrap WITHOUT
+    # the variance floor (floor=False); with it, the four suites that pass everything widen the interval (below).
     half = perfect(agentic=(0, 1, 2))
-    i, lo, hi = A.score_interval(half, want, "half-agentic")
-    check(abs(i - 0.925) < 1e-12 and abs(lo - 0.875) < 1e-12 and abs(hi - 0.975) < 1e-12,
-          "the interval of I is resampled under the weights of I: I %.6f, interval %.6f to %.6f (by hand: 0.925, 0.875 to 0.975)" % (i, lo, hi))
-    # 2. Its paired difference to a perfect model: 0.075, from 0.15 * 1/6 = 0.025 to 0.15 * 5/6 = 0.125
+    f = math.sqrt(6 / 5.0)
+    by_lo, by_hi = 0.85 + 0.15 * (0.5 - f / 3.0), 0.85 + 0.15 * (0.5 + f / 3.0)
+    i, lo, hi = A.score_interval(half, want, "half-agentic", floor=False)
+    check(abs(i - 0.925) < 1e-12 and abs(lo - by_lo) < 1e-12 and abs(hi - by_hi) < 1e-12,
+          "the interval of I is resampled under the weights of I: I %.6f, interval %.6f to %.6f (by hand: 0.925, %.6f to %.6f)"
+          % (i, lo, hi, by_lo, by_hi))
+    i_f, lo_f, hi_f = A.score_interval(half, want, "half-agentic", k_by_suite=dict((s, 3) for s in A.SUITE_ORDER))
+    check(i_f == i and lo_f < lo and hi_f > hi and hi_f <= 1.0,
+          "... and with the floor (k = 3) the suites that pass every sample add their binomial variance: %.6f to %.6f" % (lo_f, hi_f))
+    # 2. Its paired difference to a perfect model: 0.075, from 0.15 (1/2 - f/3) = 0.020229 to 0.15 (1/2 + f/3) = 0.129771
+    # (0.025 to 0.125 without f; the paired interval has no floor: where every task is equal the difference is 0)
     d = A.paired_difference(perfect(), half, want, "perfect", "half-agentic")
-    check(abs(d["diff"] - 0.075) < 1e-12 and abs(d["lo"] - 0.025) < 1e-12 and abs(d["hi"] - 0.125) < 1e-12 and d["p"] == 0.25,
+    pd_lo, pd_hi = 0.15 * (0.5 - f / 3.0), 0.15 * (0.5 + f / 3.0)
+    check(abs(d["diff"] - 0.075) < 1e-12 and abs(d["lo"] - pd_lo) < 1e-12 and abs(d["hi"] - pd_hi) < 1e-12 and d["p"] == 0.25,
           "the interval of a paired difference is resampled under the weights of I: %+.6f [%+.6f, %+.6f], p %r (by hand: +0.075 "
-          "[+0.025, +0.125], p 0.25)" % (d["diff"], d["lo"], d["hi"], d["p"]))
+          "[%+.6f, %+.6f], p 0.25)" % (d["diff"], d["lo"], d["hi"], d["p"], pd_lo, pd_hi))
     # 3. The sign-flip test. One model fails three coding tasks (each 1/120 of I), the other two agentic tasks (each
     # 1/40): in units of 1/120 the differences are -1, -1, -1, +3, +3, their sum +3. Of the 32 sign patterns 20
     # give a sum of 3 or more in absolute value: p = 0.625. (With a task of every suite counted alike - 5 : 1
@@ -622,13 +699,13 @@ def part_weights():
             rows2[name] += make_rows(model, by[name], dict((tid, 0 if i in worse.get(name, ()) else 3) for i, tid in enumerate(by[name].ids)))
     t2 = A.build_table(suites, rows2, compare=[("three-coding", "two-agentic")])
     h = model_of(t2, "half-agentic")
-    check(abs(h["I"] - 0.925) < 1e-12 and abs(h["interval"][0] - 0.875) < 1e-12 and abs(h["interval"][1] - 0.975) < 1e-12
-          and abs(h["I_equal"] - 0.9) < 1e-12,
-          "in a table: the interval of half-agentic is 0.875 to 0.975 around 0.925 (I at equal weights 0.9): %r %r %r" % (h["I"], h["interval"], h["I_equal"]))
+    check(abs(h["I"] - 0.925) < 1e-12 and [h["interval"][0], h["interval"][1]] == [lo_f, hi_f] and abs(h["I_equal"] - 0.9) < 1e-12,
+          "in a table: the interval of half-agentic is the one score_interval gives with the k of its cells (3), %.6f to %.6f, "
+          "around 0.925 (I at equal weights 0.9): %r %r %r" % (lo_f, hi_f, h["I"], h["interval"], h["I_equal"]))
     v = h["vs_leader"]
-    check(v["leader"] == "perfect" and abs(v["diff"] - 0.075) < 1e-12 and abs(v["lo"] - 0.025) < 1e-12 and abs(v["hi"] - 0.125) < 1e-12
+    check(v["leader"] == "perfect" and abs(v["diff"] - 0.075) < 1e-12 and abs(v["lo"] - pd_lo) < 1e-12 and abs(v["hi"] - pd_hi) < 1e-12
           and v["p"] == 0.25 and h["league"] == 1 and v["interval_excludes_0"] and not v["separated"],
-          "in a table: perfect minus half-agentic is +0.075 [+0.025, +0.125], p = 0.25 - three tasks, not separated: %s" % v)
+          "in a table: perfect minus half-agentic is +0.075 [%+.6f, %+.6f], p = 0.25 - three tasks, not separated: %s" % (pd_lo, pd_hi, v))
     c = t2["comparisons"][0]["I"]
     check(abs(c["p"] - 0.625) < 1e-12 and c["p_how"] == "exact" and abs(c["diff"] - 0.025) < 1e-12,
           "in a table: three-coding minus two-agentic is +0.025 with p = 0.625: %r, %r" % (c["diff"], c["p"]))
@@ -705,9 +782,21 @@ def part_interval_narrows():
         widths.append(hi - lo)
     check(widths[0] > widths[1] > widths[2] > widths[3], "widths for k = 1, 3, 9, 27: %s" % ["%.3f" % w for w in widths])
     check(widths[0] > 1.5 * widths[1] and widths[1] > 1.5 * widths[2], "the interval should shrink by about sqrt(3) per step: %s" % widths)
+    # Tasks that all have the same p: until 2026-12-11 they left no interval at all (width 0 - a model that passed
+    # every sample had [1, 1]); now the suite's variance is never below the binomial variance of its pass rate
+    # (external audit, 1.2): 60 passes of 90 samples, pbar = 60.5/91, a normal spread of pbar (1 - pbar) / 90
     flat = dict(("t%02d" % i, 2 / 3.0) for i in range(30))
-    i, lo, hi = A.score_interval({"s": flat}, {"s": 1.0}, "flat")
-    check(abs(lo - i) < 1e-12 and abs(hi - i) < 1e-12, "tasks that all have the same p leave no interval: %r %r %r" % (lo, i, hi))
+    i, lo, hi = A.score_interval({"s": flat}, {"s": 1.0}, "flat", k_by_suite={"s": 3})
+    pbar = 60.5 / 91.0
+    half_width = 1.959964 * math.sqrt(pbar * (1 - pbar) / 90.0)
+    check(lo < i < hi and abs((hi - lo) / 2.0 - half_width) < 0.1 * half_width,
+          "tasks that all have the same p get the binomial interval of their pass rate: %r %r %r (half width by hand %.4f)" % (lo, i, hi, half_width))
+    check(A.score_interval({"s": flat}, {"s": 1.0}, "flat") == (i, lo, hi) and A.infer_k(list(flat.values())) == 3,
+          "the k of a suite is read from its pass fractions when the caller does not give it (2/3 -> 3)")
+    full = dict(("t%02d" % i, 1.0) for i in range(30))
+    i, lo, hi = A.score_interval({"s": full}, {"s": 1.0}, "full", k_by_suite={"s": 3})
+    check(i == 1.0 == hi and lo < 0.99 and A.score_interval({"s": full}, {"s": 1.0}, "full", floor=False) == (1.0, 1.0, 1.0),
+          "a model that passed every sample is no longer known to the last digit: [%.4f, %.4f] (without the floor [1, 1])" % (lo, hi))
     # the spread BETWEEN tasks does not go away with k: half the tasks always pass, half never
     split = dict(("t%02d" % i, float(i % 2)) for i in range(64))
     i, lo, hi = A.score_interval({"s": split}, {"s": 1.0}, "split")
@@ -907,6 +996,14 @@ STUDY_OTHER = {
 STUDY_EXPECT = {"inkling-2-mini:latest": (8 / 3.0, 2 / 3.0, 5.0, 0.03125), "qwen4:latest": (-1 / 3.0, -7 / 3.0, 4 / 3.0, 1.0)}
 
 
+def study_expect_now(diff, lo, hi):
+    """The coordinator's interval as the bootstrap of 2026-12-11 gives it: the same resamples, the deviations
+    of the 32 tasks scaled by sqrt(32/31) (external audit, 1.2) - so the bounds move away from the difference by
+    that factor, and the difference and p stay."""
+    f = math.sqrt(32 / 31.0)
+    return diff + (lo - diff) * f, diff + (hi - diff) * f
+
+
 def part_study_frozen():
     section("the study, frozen verdicts: the coordinator's figures")
     for model, (diff, lo, hi, p) in sorted(STUDY_EXPECT.items()):
@@ -914,9 +1011,11 @@ def part_study_frozen():
         pinned = dict(("t%02d" % i, int(c) / 3.0) for i, c in enumerate(STUDY_CODING[(model, "protocol")]))
         d = A.paired_difference({"coding": own}, {"coding": pinned}, {"coding": 1.0}, model + " [unpinned]", model + " [protocol]")
         got = (d["diff"] * 32, d["lo"] * 32, d["hi"] * 32, d["p"])
-        check(all(abs(g - e) < 1e-6 for g, e in zip(got, (diff, lo, hi, p))),
-              "%s, no sampler fields minus temperature 0.2: %+.2f [%+.2f, %+.2f], p = %.3f; the coordinator has %+.2f [%+.2f, %+.2f], p = %.3f"
-              % ((model,) + got + (diff, lo, hi, p)))
+        lo2, hi2 = study_expect_now(diff, lo, hi)
+        check(all(abs(g - e) < 1e-6 for g, e in zip(got, (diff, lo2, hi2, p))),
+              "%s, no sampler fields minus temperature 0.2: %+.2f [%+.2f, %+.2f], p = %.3f; the coordinator has %+.2f [%+.2f, %+.2f], "
+              "p = %.3f, which is [%+.4f, %+.4f] with the deviations scaled by sqrt(32/31) as since 2026-12-11"
+              % ((model,) + got + (diff, lo, hi, p, lo2, hi2)))
         print("      %s: %+.2f of 32, 95%% interval %+.2f to %+.2f, sign-flip p = %.3f" % ((model,) + got))
 
 
@@ -980,6 +1079,7 @@ def part_study_live(cache_dir):
         v = c["suites"]["coding"]
         got = (v["in_tasks"][0], v["in_tasks"][1], v["in_tasks"][2], v["p"])
         exp = STUDY_EXPECT[model]
+        exp = (exp[0],) + study_expect_now(*exp[:3]) + (exp[3],)
         same = all(abs(g - e) < 1e-6 for g, e in zip(got, exp))
         print("      %s, coding, no sampler fields minus temperature 0.2: %+.2f of 32, 95%% interval %+.2f to %+.2f, sign-flip p = %.3f - %s"
               % ((model,) + got + ("the coordinator's figures" if same else "DIFFERS from the coordinator's %+.2f [%+.2f, %+.2f], p = %.3f" % exp,)))
@@ -2209,15 +2309,20 @@ def part_files():
         asrc = _read(os.path.join(HERE, "aggregate.py"))
         code = asrc.split('"""', 2)[2]
         aflat = " ".join(asrc.split())
-        # the league rule of 2026-12-08: both conditions, in README.md and at the head of aggregate.py, with the
-        # numbers the code has (what the rule DOES is checked in part_table and part_signflip)
-        check("A model is separated from the leader only when BOTH hold: the interval excludes 0, and the p-value is below 0.05" in flat
+        # the league rule of 2026-12-08, as changed on 2026-12-11 (external audit, 1.1): both conditions, Holm's
+        # adjustment, the co-leaders and the reach down, in README.md and at the head of aggregate.py, with the numbers
+        # the code has (what the rule DOES is checked in part_table, part_signflip and part_audit_1211_league)
+        check("A model is separated from the leaders only when BOTH hold: the interval excludes 0 against every leader, and the "
+              "adjusted p-value is below 0.05" in flat
+              and "adjusted by Holm" in flat and "the league reaches down" in flat and "all of them when two or more have the same" in flat
               and "Never on the interval alone" in flat and "A p-value that is missing separates nobody" in flat
               and "League 1 is every model whose interval includes 0" not in flat and "deciding nothing" not in flat
-              and "A MODEL IS SEPARATED FROM THE LEADER ONLY WHEN BOTH HOLD" in aflat and "interval excludes 0 - that alone" not in aflat
+              and "League 1 is the leader and every model not separated from it" not in flat
+              and "A MODEL IS SEPARATED FROM THE LEADERS ONLY WHEN BOTH HOLD" in aflat and "ADJUSTED BY HOLM" in aflat
+              and "REACHES DOWN" in aflat and "interval excludes 0 - that alone" not in aflat
               and A.P_BELOW == 0.05 and A.LEVEL == 0.95,
               "README.md and the head of aggregate.py do not state the league rule as the code has it (the interval excludes 0 AND "
-              "p < 0.05)")
+              "the p-value adjusted by Holm < 0.05; co-leaders; the league reaches down by I)")
         check("up to 30 tasks that differ" in flat and A.SIGNFLIP_EXACT_MAX == 30 and "20 000 seeded sign patterns" in flat
               and A.SIGNFLIP_DRAWS == 20000 and "10 000 replicates" in flat and A.BOOT_REPLICATES == 10000 and "marks it \"Monte-Carlo\"" in flat,
               "README.md, rules 4 and 5: the numbers of the resampling are not those of aggregate.py")
@@ -2330,10 +2435,12 @@ def part_files():
               "GPU machine had got on 2026-12-08")
         # the league rule and the weights, as the plan puts them to the owner
         flat_plan = " ".join(plan_text.split())
-        check("a model is separated from the leader only when BOTH hold - the 95% interval of the paired difference to the leader "
-              "excludes 0, and the two-sided sign-flip p-value is below 0.05" in flat_plan
+        check("a model is separated from the leaders only when BOTH hold - the 95% interval of the paired difference excludes 0 "
+              "against every leader, and the two-sided sign-flip p-value, adjusted by Holm over the comparisons with the leaders, "
+              "is below 0.05" in flat_plan and "the league reaches down" in flat_plan and "and every model of league 1" in flat_plan
               and "League 1 is every model whose 95% interval of the paired difference to the leader includes 0" not in flat_plan,
-              "RUN_PLAN.md does not state the league rule of aggregate.py (the interval excludes 0 AND p < 0.05)")
+              "RUN_PLAN.md does not state the league rule of aggregate.py (the interval excludes 0 AND the Holm p < 0.05, the "
+              "league reaches down, stage two takes league 1)")
         said = re.search(r"The weights of `I` are coding ([\d.]+), reasoning ([\d.]+), text ([\d.]+), long-context code ([\d.]+), agentic "
                          r"([\d.]+)\. They were fixed on (\d{4}-\d\d-\d\d), before any row existed", flat_plan)
         check(said is not None and [float(x) for x in said.groups()[:5]] == [A.DEFAULT_WEIGHTS[s] for s in A.SUITE_ORDER]
@@ -4042,7 +4149,11 @@ def part_pilot():
           "below 70%%): %s / %s" % (rep19["reasons"], rep20["reasons"]))
     rows = agentic_rows(lambda r: 9)
     rows[2]["meta"] = dict(rows[2]["meta"], ctx_truncated_suspect="prompt tokens fell")
-    check(any(r.startswith("context: 1 run(s) are flagged ctx_truncated_suspect") for r in verdict(ag, rows)["reasons"]), "ctx_truncated_suspect is a reason")
+    rep = verdict(ag, rows)
+    check(any(r.startswith("context: 1 run(s) are flagged ctx_truncated_suspect") for r in rep["reasons"])
+          and any(r.startswith("incomplete: %s - " % rows[2]["model"]) for r in rep["reasons"]),
+          "ctx_truncated_suspect is a reason, and since 2026-12-11 the cell of that run is not scored, so its model is incomplete: %s"
+          % rep["reasons"])
     # A run cut at the token budget whose TOOL CALLS went round in circles is a loop, not an answer the budget
     # cut. (Until 2026-12-08 only the final message of a run was looked at, so every agentic run cut at the
     # budget counted against the budget - fourth external review, 3.6.)
@@ -4394,6 +4505,17 @@ def part_pilot_evidence(ag, agentic_rows):
     rows[4]["meta"]["ctx_pressure"] = True
     rep = verdict(ag, rows)
     check(rep["reasons"] == [] and any("1 run(s) are flagged ctx_pressure" in x for x in rep["notes"]), "ctx_pressure is a note: %s" % rep["notes"])
+    # a prompt LARGER than the context of the task: the run had another context than the suite's - a reason since
+    # 2026-12-11 (external audit, 1.4; before, its share of 112% was collected and nothing was said)
+    rows = agentic_rows(lambda r: 9)
+    rows[4]["meta"]["peak_prompt_tokens"] = 4500
+    rep = verdict(ag, rows)
+    check(len(rep["reasons"]) == 1 and rep["reasons"][0].startswith(
+              "context: the largest prompt of a turn, 4500 tokens, is above the task's num_ctx 4000 by 500 (")
+          and "the run had a larger context than the suite's" in rep["reasons"][0],
+          "a peak prompt of 4500 tokens against a context of 4000 is a reason: %s" % rep["reasons"])
+    check(verdict(ag, agentic_rows(lambda r: 9, peak_prompt_tokens=4000))["reasons"] == [],
+          "a peak prompt exactly at the context of the task is not above it")
     # ---- the sampling arm, in the words of aggregate.py
     rows = pilot_rows(s)                                         # labelled vendor_declared
     for word in (None, "unpinned", "vendor_declared", "engine_default", "vendor", "Vendor_Declared "):
@@ -4426,6 +4548,382 @@ def part_pilot_evidence(ag, agentic_rows):
           "a tests file without budget_tokens: %s" % rep["reasons"])
 
 
+# =============================================================================================
+# The external audit of 2026-12-11 (statistics): a regression test for every claim that was fixed
+# =============================================================================================
+FIVE_SIZES = (("coding", 30), ("reasoning", 28), ("text", 22), ("longctx_code", 6), ("agentic", 6))
+
+
+def five_suites():
+    """Constructed suites with the names and sizes of Benchmark v2.0 (so the headline weights apply)."""
+    return [make_suite(name, n) for name, n in FIVE_SIZES]
+
+
+def table_of(suites, models, k=3, **kw):
+    """models: {name: {suite: {test id: passes}}} -> build_table."""
+    rows = dict((s.name, []) for s in suites)
+    for name, per in models.items():
+        for s in suites:
+            rows[s.name] += make_rows(name, s, per[s.name], k=k)
+    return A.build_table(suites, rows, **kw)
+
+
+def part_audit_1211_league():
+    section("external audit 2026-12-11, 1.1: the league rule - co-leaders, Holm, a league that reaches down by I")
+    # Holm's adjustment by hand
+    check(A.holm_adjusted([0.01, 0.04, 0.03]) == [0.03, 0.06, 0.06] and A.holm_adjusted([None, 0.01]) == [None, 0.02]
+          and A.holm_adjusted([0.02, 0.02]) == [0.04, 0.04] and A.holm_adjusted([0.6, 0.7]) == [1.0, 1.0] and A.holm_adjusted([]) == [],
+          "holm_adjusted: [0.01, 0.04, 0.03] -> [0.03, 0.06, 0.06]; a missing p stays missing and counts as 1; equal p, equal "
+          "adjusted p; capped at 1: %s" % A.holm_adjusted([0.01, 0.04, 0.03]))
+    suites = five_suites()
+    by = dict((s.name, s) for s in suites)
+    base = dict((s.name, dict((tid, 3 if i < round(0.75 * len(s.ids)) else 0) for i, tid in enumerate(s.ids))) for s in suites)
+
+    def variant(**changes):                       # changes: {suite: {task index: passes}}
+        out = dict((name, dict(v)) for name, v in base.items())
+        for name, ch in changes.items():
+            for i, c in ch.items():
+                out[name][by[name].ids[i]] = c
+        return out
+    # 1.1.a, THE INVERSION. "B" loses 8 coding tasks, all one way (p = 2/256); "C" loses 16 reasoning tasks and wins 7
+    # (p about 0.09) and has the lower I. Under the rule of 2026-12-08 B (the higher I) was league 2 and C league 1,
+    # printed above it. Now B is separated on its own, C is not, and the league reaches down to C.
+    reasoning_pass = [i for i in range(28) if base["reasoning"][by["reasoning"].ids[i]] == 3]
+    reasoning_fail = [i for i in range(28) if base["reasoning"][by["reasoning"].ids[i]] == 0]
+    models = {"A": base, "B": variant(coding=dict((i, 0) for i in range(8))),
+              "C": variant(reasoning=dict([(i, 0) for i in reasoning_pass[:16]] + [(i, 3) for i in reasoning_fail[:7]]))}
+    t = table_of(suites, models)
+    m = dict((r["model"], r) for r in t["models"])
+    pa = dict((name, dict((s, m[name]["suites"][s]["p"]) for s in m[name]["suites"])) for name in "ABC")
+    old_b = A.paired_difference(pa["A"], pa["B"], t["weights"], "A", "B")
+    old_c = A.paired_difference(pa["A"], pa["C"], t["weights"], "A", "C")
+    check(m["A"]["I"] > m["B"]["I"] > m["C"]["I"] and old_b["separated"] and not old_c["separated"]
+          and abs(old_b["p"] - 2 / 256.0) < 1e-12 and old_c["p"] > 0.05,
+          "the inversion of the audit: B (higher I) is separated from the leader on its own, C (lower I) is not - under the rule "
+          "of 2026-12-08 B was league 2 below C in league 1: I %s, p %s / %s"
+          % ([round(m[x]["I"], 4) for x in "ABC"], old_b["p"], old_c["p"]))
+    check([r["model"] for r in t["models"]] == ["A", "B", "C"] and all(m[x]["league"] == 1 for x in "ABC")
+          and m["B"]["vs_leader"]["separated_alone"] and not m["B"]["vs_leader"]["separated"]
+          and abs(m["B"]["vs_leader"]["p_holm"] - 2 * 2 / 256.0) < 1e-12 and not m["C"]["vs_leader"]["separated_alone"]
+          and m["B"]["vs_leader"]["because"].startswith("separated from A on its own (p 0.007812, 0.01562 adjusted by Holm), but a model "
+                                                         "with a lower I is not"),
+          "... now the league reaches down to C: A, B, C in league 1 in the order of I, B marked separated on its own: %s"
+          % dict((x, (m[x]["league"], m[x]["vs_leader"].get("because"))) for x in "ABC"))
+    row_b = next(ln for ln in A.render_markdown(t).splitlines() if ln.startswith("| 1 | B |"))
+    check("- separated on its own, in the league because a model with a lower I is not separated" in row_b,
+          "the printed row of B says why a model that is separated on its own is in league 1: %s" % row_b)
+    # 1.1.a2: C is below the margin (I_A - I_C = 0.080) but in league 1 - it needs k = 5 as B and A do
+    check(m["A"]["I"] - m["C"]["I"] > 0.05 and t["stage_two"]["needs_k"] == ["A", "B", "C"] and t["stage_two"]["below"] == [],
+          "stage two takes league 1 whole: C, below the margin, needs k = 5: %s" % t["stage_two"])
+    # 1.1.b, THE TIE-BREAK. X and Y have the same I (they swap eight coding tasks); Mid_M is Y with six more coding tasks
+    # lost. Under the rule of 2026-12-08 the name that sorts first led, and Mid_M was league 1 under one pair of names
+    # and league 2 under the other. Now X and Y are co-leaders and Mid_M's league does not depend on the names.
+    x = base
+    y = variant(coding=dict([(i, 0) for i in range(8)] + [(i, 3) for i in range(22, 30)]))
+    mid = dict((name, dict(v)) for name, v in y.items())
+    for i in range(8, 14):
+        mid["coding"][by["coding"].ids[i]] = 0
+    seen = []
+    for xn, yn in (("Alpha_X", "Zeta_Y"), ("Zeta_X", "Alpha_Y")):
+        tt = dict((r["model"], r) for r in table_of(suites, {xn: x, yn: y, "Mid_M": mid})["models"])
+        seen.append((tt[xn]["league"], tt[yn]["league"], tt["Mid_M"]["league"], tt[xn]["vs_leader"]["is_leader"],
+                     tt[yn]["vs_leader"]["is_leader"], sorted(tt["Mid_M"]["vs_leader"]["co_leaders"]) == sorted([xn, yn]),
+                     round(tt["Mid_M"]["vs_leader"]["p"], 12)))
+    check(seen[0] == seen[1] and seen[0][:5] == (1, 1, 1, True, True) and seen[0][5],
+          "two models with the same I are co-leaders, and the league of a third does not depend on their names: %s" % seen)
+    # no model of a lower league has a higher I than a model of a higher one - on pools drawn at random
+    rnd = random.Random(20261211)
+    w = A.default_weights([s.name for s in suites])
+    inversions, pools = 0, 0
+    for _ in range(12):
+        pools += 1
+        q = dict((s.name, [rnd.random() for _ in s.ids]) for s in suites)
+        p = {}
+        for j in range(8):
+            shift = rnd.choice((0.0, 0.0, 0.1, 0.25))
+            p["m%d" % j] = dict((s.name, dict((tid, sum(1 for _ in range(3) if rnd.random() < max(0.0, qq - shift)) / 3.0)
+                                               for tid, qq in zip(s.ids, q[s.name]))) for s in suites)
+        ranked = [{"model": name, "I": A.weighted_score(v, w)} for name, v in p.items()]
+        ranked.sort(key=lambda r: (-r["I"], r["model"]))
+        memo = {}
+
+        def versus(a, b, _p=p, _memo=memo):
+            if (a, b) not in _memo:
+                _memo[(a, b)] = A.paired_difference(_p[a], _p[b], w, a, b, 300)
+            return _memo[(a, b)]
+        A.assign_leagues(ranked, versus)
+        inversions += sum(1 for r1 in ranked for r2 in ranked if r1["league"] < r2["league"] and r1["I"] < r2["I"] - 1e-12)
+    check(inversions == 0, "%d pools of eight models with real differences: %d pair(s) where a model of a lower league has a higher I"
+          % (pools, inversions))
+    # 1.1.c, THE ERROR UNDER THE NULL. Pools of ten models that do not differ (every task's chance drawn uniformly, 92
+    # tasks, k = 3, 300 replicates, 60 pools, a fixed seed): the rule of 2026-12-08 split them into two or more leagues
+    # in 44 of 60, the rule of 2026-12-11 in 14 (about 12% in 400 pools at 1000 replicates; the rest is the leader's
+    # selection, which Holm does not cover - a known limit, THE LEAGUE in aggregate.py).
+    rnd = random.Random(20261211)
+    names = [s.name for s in suites]
+    old_split = new_split = 0
+    runs = 60
+    sizes = dict(FIVE_SIZES)
+    for _ in range(runs):
+        q = dict((s, [rnd.random() for _ in range(n)]) for s, n in FIVE_SIZES)
+        p = {}
+        for j in range(10):
+            p["m%02d" % j] = dict((s, dict(("%s%02d" % (s[:2], i), sum(1 for _ in range(3) if rnd.random() < qq) / 3.0)
+                                           for i, qq in enumerate(q[s]))) for s in sizes)
+        ranked = [{"model": name, "I": A.weighted_score(v, w)} for name, v in p.items()]
+        ranked.sort(key=lambda r: (-r["I"], r["model"]))
+        memo = {}
+
+        def versus(a, b, _p=p, _memo=memo):
+            if (a, b) not in _memo:
+                _memo[(a, b)] = A.paired_difference(_p[a], _p[b], w, a, b, 300)
+            return _memo[(a, b)]
+        lead = ranked[0]["model"]
+        old_split += 1 if any(versus(lead, r["model"])["separated"] for r in ranked[1:]) else 0
+        A.assign_leagues(ranked, versus)
+        new_split += 1 if any(r["league"] != 1 for r in ranked) else 0
+    check(names == list(sizes) and old_split >= 0.5 * runs and new_split <= 0.25 * runs and 2 * new_split <= old_split,
+          "pools of ten equal models split into two or more leagues: %d of %d under the rule of 2026-12-08, %d of %d now "
+          "(at most a quarter, and at most half the old count)" % (old_split, runs, new_split, runs))
+    print("      equal models, ten per pool: split in %d of %d pools (rule of 2026-12-08: %d)" % (new_split, runs, old_split))
+
+
+def part_audit_1211_interval():
+    section("external audit 2026-12-11, 1.2: the interval of I - the scaling by sqrt(n/(n-1)) and the binomial floor")
+    vals = A._inflated([0.0, 1.0])
+    check(abs(vals[0] - (0.5 - 0.5 * math.sqrt(2))) < 1e-12 and abs(vals[1] - (0.5 + 0.5 * math.sqrt(2))) < 1e-12
+          and A._inflated([0.7]) == [0.7] and A._inflated([]) == [],
+          "_inflated scales the deviations of a suite by sqrt(n/(n-1)): %s" % vals)
+    check(abs(A.suite_floor([1.0] * 6, 3) - (18.5 / 19.0) * (0.5 / 19.0) / 18.0) < 1e-15
+          and abs(A.suite_floor([0.0] * 6, 3) - A.suite_floor([1.0] * 6, 3)) < 1e-15
+          and A.infer_k([0.0, 1.0]) == 1 and A.infer_k([0.2, 0.4]) == 5 and A.infer_k([1 / 3.0, 1.0]) == 3,
+          "suite_floor is pbar (1 - pbar) / (n k), pbar = (passes + 1/2) / (n k + 1); infer_k reads k from the fractions")
+    # a model that passed every sample of all 92 tasks: [1, 1] until 2026-12-11; now its lower bound is below 1
+    suites = five_suites()
+    perfect = dict((s.name, all_pass(s)) for s in suites)
+    t = table_of(suites, {"perfect": perfect, "other": dict((s.name, all_pass(s, fail=s.ids[:1])) for s in suites)})
+    pm = model_of(t, "perfect")
+    check(pm["I"] == 1.0 and pm["interval"][1] == 1.0 and 0.95 < pm["interval"][0] < 0.999,
+          "a model that passed every sample of every task gets an interval below 1: %s" % pm["interval"])
+    # coverage near the ceiling, a small version of the grid of 2026-12-11: 99% of the tasks always solved, the others
+    # with a chance of 0.3, k = 3, 150 runs. The bootstrap without the floor covers the score of that population in about
+    # 59% of runs (it has no width when no unsolved task is drawn); with it, in about all.
+    rnd = random.Random(1211)
+    w = A.default_weights([s for s, _ in FIVE_SIZES])
+    truth = sum(w[s] * (0.99 + 0.01 * 0.3) for s, _ in FIVE_SIZES)
+    hit_floor = hit_plain = 0
+    runs = 150
+    for j in range(runs):
+        p = {}
+        for s, n in FIVE_SIZES:
+            p[s] = dict(("%s%02d" % (s, i), (3 if rnd.random() < 0.99 else sum(1 for _ in range(3) if rnd.random() < 0.3)) / 3.0)
+                        for i in range(n))
+        _, lo, hi = A.score_interval(p, w, "run%d" % j, replicates=400, k_by_suite=dict((s, 3) for s, _ in FIVE_SIZES))
+        hit_floor += 1 if lo - 1e-12 <= truth <= hi + 1e-12 else 0
+        _, lo, hi = A.score_interval(p, w, "run%d" % j, replicates=400, floor=False)
+        hit_plain += 1 if lo - 1e-12 <= truth <= hi + 1e-12 else 0
+    check(hit_floor >= 0.9 * runs and hit_plain <= 0.75 * runs,
+          "near the ceiling the interval covers the population's score in %d of %d runs (without the floor %d)" % (hit_floor, runs, hit_plain))
+    print("      99%% of the tasks always solved: covered in %d of %d runs, %d without the floor" % (hit_floor, runs, hit_plain))
+
+
+def part_audit_1211_conditions():
+    section("external audit 2026-12-11, 1.4 to 1.7: context, weight 0, labels, transport failures, the cache")
+    # ---- 1.4: the context a row records
+    s = make_suite("s", 4, num_ctx=4000)
+    test = s.tests[0]
+    row = make_rows("m", s, all_pass(s))[0]
+    check(A.default_conditions(test, dict(row, meta=dict(row["meta"], num_ctx=2000))) == "context 2000, the suite's is 4000"
+          and A.default_conditions(test, dict(row, meta=dict(row["meta"], num_ctx=4000))) is None
+          and A.default_conditions(test, dict(row, meta=dict(row["meta"], num_ctx="4000"))) is None
+          and A.default_conditions(test, dict(row, meta=dict(row["meta"], num_ctx=8000))) is None
+          and "cannot be read" in (A.default_conditions(test, dict(row, meta=dict(row["meta"], num_ctx="64k"))) or "")
+          and A.default_conditions(test, row) is None,
+          "a recorded context below the test's is another limit; the same, a larger one or none recorded is not")
+    ag_test = {"id": "a01", "budget_tokens": BUDGET, "num_ctx": 65536, "max_tool_calls": 20}
+    ag_row = {"model": "m", "test_id": "a01", "sample": 1, "ok_http": True, "response": "Done.", "eval_count": 300,
+              "meta": {"max_tokens": BUDGET, "max_tool_calls": 20, "tool_calls": 7, "engine": "ollama", "num_ctx": 65536,
+                       "server_ctx": 65536, "ctx_loaded": 65536}}
+    said = [A.agentic_conditions(ag_test, dict(ag_row, meta=dict(ag_row["meta"], **extra))) for extra in (
+        {}, {"ctx_warning": "model package declares num_ctx 4096; the server's 65536 does not apply"}, {"model_num_ctx": 4096},
+        {"ctx_loaded": 32768}, {"ctx_loaded": "all"}, {"ctx_warning": "  "}, {"model_num_ctx": 131072})]
+    check(said[0] is None and "warned about the context" in (said[1] or "") and said[2] == "context 4096 (meta.model_num_ctx), the suite's is 65536"
+          and said[3] == "context 32768 (meta.ctx_loaded), the suite's is 65536" and "cannot be read" in (said[4] or "")
+          and said[5] is None and said[6] is None,
+          "agentic: a ctx_warning, or a model_num_ctx / ctx_loaded below the test's context, is another limit: %s" % said)
+    ag = A.Suite("agentic", [dict(ag_test, id="a%02d" % i) for i in range(1, 4)], lambda t, r: (True, "constructed"),
+                 lambda t, r: None, conditions=A.agentic_conditions)
+    rows = []
+    for i in range(1, 4):
+        for k in (1, 2, 3):
+            rows.append(dict(ag_row, test_id="a%02d" % i, sample=k, meta=dict(ag_row["meta"])))
+    rows[4]["meta"]["ctx_truncated_suspect"] = "prompt tokens fell from 9000 to 4000"
+    entry = A.score_all([ag], {"agentic": rows})[0]["agentic"]["m"]
+    t = A.build_table([ag], {"agentic": rows})
+    check("a02" in entry["errors"] and "a02" not in entry["cells"] and entry["ctx_cut"] == {"a02": 1}
+          and "cut by the engine's context" in entry["errors"]["a02"] and not model_of(t, "m")["ranked"],
+          "a scored agentic run the engine's context cut is no failed sample: its cell is not scored and the model is "
+          "incomplete: %s / %s" % (entry["errors"], model_of(t, "m")["why_unranked"]))
+    # ---- 1.5: a suite with weight 0 decides nothing
+    a, b = make_suite("a", 6), make_suite("b", 6)
+    rows = {"a": make_rows("k5", a, all_pass(a, k=5), k=5) + make_rows("budget", a, all_pass(a)),
+            "b": make_rows("k5", b, all_pass(b)) + make_rows("budget", b, all_pass(b), budget=2 * BUDGET,
+                                                             meta={"num_predict": 2 * BUDGET, "engine": "ollama"})}
+    t = dict((r["model"], r) for r in A.build_table([a, b], rows, weights={"a": 1.0, "b": 0.0})["models"])
+    check(t["k5"]["ranked"] and t["k5"]["k"] == "5" and t["k5"]["stage_two"] == "has k = 5" and t["budget"]["ranked"]
+          and any("a suite with weight 0, not part of I" in f for f in t["budget"]["flags"]),
+          "weights a = 1, b = 0: k = 3 in b does not make a k = 5 model 'need k = 5', and other limits in b unrank nobody: "
+          "%s / %s" % ((t["k5"]["k"], t["k5"]["stage_two"]), (t["budget"]["ranked"], t["budget"]["flags"])))
+    # ---- 1.6: row_label reads what stored_label reads, in its order
+    words = (None, "protocol", "vendor", "vendor_declared", "engine_default", "vendor_card", "unpinned")
+    differ = []
+    for top in words:
+        for lab in words:
+            for ms in words:
+                r = {"meta": dict((k, v) for k, v in (("sampling_label", lab), ("sampling", ms)) if v)}
+                if top:
+                    r["sampling"] = top
+                if A.arm_of(A.row_label(r) or "protocol") != A.arm_of(A.stored_label(r)):
+                    differ.append((top, lab, ms))
+    check(not differ and A.row_label({"meta": {"sampling_label": "vendor_declared"}}) == "vendor_declared"
+          and A.row_label({"sampling": "vendor", "meta": {"sampling_label": "vendor_card"}}) == "vendor",
+          "row_label and stored_label name one arm for every row (%d combinations differ: %s)" % (len(differ), differ[:3]))
+    foreign = A.agentic_foreign(lambda t: "fp-" + t["id"], seed="7")
+    lost = {"ok_http": False, "meta": {}}
+    check(foreign({"id": "a01"}, lost) is None and foreign({"id": "a01"}, dict(lost, meta={"instance": "fp-a01"})) is None
+          and (foreign({"id": "a01"}, dict(lost, meta={"instance": "fp-other"})) or "").startswith(A.ANOTHER_SET)
+          and (foreign({"id": "a01"}, dict(lost, meta={"tests_seed": "8"})) or "").startswith(A.ANOTHER_SET)
+          and foreign({"id": "a01"}, dict(lost, meta={"tests_seed": "7"})) is None,
+          "a transport failure that records another instance or another seed is a row of another set; one that records "
+          "nothing stays a failed sample")
+    # ---- 1.7: the cache's fingerprint holds every tests file of a suite, and the modules of the folder above bench/v2
+    tmp = tempfile.mkdtemp(prefix="v2agg_audit1211_")
+    try:
+        f1, f2 = os.path.join(tmp, "one.json"), os.path.join(tmp, "two.json")
+        for f in (f1, f2):
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write('{"tests": []}\n')
+        two = A.Suite("coding", [], lambda t, r: (True, ""), tests_file=(f1, f2))
+        before = A.code_fingerprint([two])
+        with open(f2, "w", encoding="utf-8") as fh:
+            fh.write('{"tests": [], "edited": 1}\n')
+        check(set(A.fingerprint_files([two])) >= {os.path.abspath(f1), os.path.abspath(f2)} and A.code_fingerprint([two]) != before,
+              "a suite read from two tests files (the study's coding set) fingerprints both, and an edit of the second is a new "
+              "fingerprint")
+        real_bench = A.BENCH
+        try:
+            A.BENCH = tmp                         # as with LLM_BENCH_DIR pointing to another folder
+            listed = [os.path.normcase(f) for f in A.fingerprint_files([two])]
+        finally:
+            A.BENCH = real_bench
+        above = [os.path.normcase(os.path.abspath(getattr(mod, "__file__", "") or "")) for mod in list(sys.modules.values())
+                 if os.path.normcase(os.path.dirname(os.path.abspath(getattr(mod, "__file__", "") or "x"))) ==
+                 os.path.normcase(os.path.dirname(HERE)) and (getattr(mod, "__file__", "") or "").endswith(".py")]
+        check(above and all(f in listed for f in above),
+              "with the benchmark folder elsewhere, the modules loaded from the folder above bench/v2 (%s) are still fingerprinted"
+              % ", ".join(os.path.basename(f) for f in above))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    src = _read(os.path.join(HERE, "aggregate.py"))
+    check("tuple(sorted(w))" not in src and "tuple(sorted((s, float(v)) for s, v in w.items()))" in src,
+          "the memo of paired differences is keyed by the weights, not by the names of the suites alone")
+
+
+def part_audit_1211_pilot():
+    section("external audit 2026-12-11, 1.3 and 1.7: the loop detectors and the edges of pilot_check.py")
+    loop = "\n".join(["Let me check the file again."] * 400)
+    short = {"response": "42", "meta": {"thinking_tail": loop}}
+    check(P.run_looks_like_loop(short) == "text" and P.run_looks_like_loop({"response": "42", "meta": {}}) is None
+          and P.run_looks_like_loop({"response": "42", "meta": {"last_generation_tail": loop}}) == "text",
+          "a loop kept in meta.thinking_tail (or meta.last_generation_tail) next to a short response is a loop")
+    honest = "\n".join("step %d: a new line of reasoning" % i for i in range(60))
+    check(P.row_text({"response": honest, "meta": {"thinking_tail": honest[-500:]}}) == honest
+          and P.row_text({"response": "the answer", "meta": {"last_generation_tail": "thinking ... the answer"}}) == "thinking ... the answer"
+          and P.run_looks_like_loop({"response": honest, "meta": {"last_generation_tail": honest}}) is None,
+          "a tail the response already holds (or that holds the response) is read once, never twice - text read twice would "
+          "look like a loop")
+    aliased = [{"n": i, "tool": "read_file", "ok": True} for i in range(1, 9)]
+    pathed = [{"n": i, "tool": "read_file", "ok": True, "path": "src/a.py"} for i in range(1, 9)]
+    check(P.call_rounds(aliased) == [1] * 8 and not P.calls_look_like_loop(aliased) and P.calls_look_like_loop(pathed)
+          and P.call_rounds([{"n": 1, "tool": "run_tests", "ok": True}, {"n": 2, "tool": "run_tests", "ok": True}]) == [1, 2],
+          "successful reads that record no path (an alias) are new calls each time, not one file read eight times: %s"
+          % P.call_rounds(aliased))
+    check(P.judge_share(1, 2) == "undecided" and P.judge_share(2, 2) == "above" and P.judge_share(1, 1) == "above"
+          and P.judge_share(0, 2) == "undecided",
+          "1 long answer of 2 is undecided (Hoeffding's bound does not hold there), 2 of 2 is too tight: %s"
+          % [P.judge_share(x, n) for x, n in ((1, 2), (2, 2), (1, 1))])
+    err, real_err = io.StringIO(), sys.stderr
+    try:
+        sys.stderr = err
+        code = P.main(["--suites", ","])
+    finally:
+        sys.stderr = real_err
+    check(code == 2 and "names no suite" in err.getvalue(), "pilot_check.py --suites , is an error, exit 2 (was 0): %s %r" % (code, err.getvalue()))
+
+
+def part_audit_1211_v1():
+    """master_table.py and study_table.py (the published tables are frozen: these fixes move no stored figure)."""
+    section("external audit 2026-12-11, 1.7: master_table._cell, recorded_temps and study_table.py")
+    if BENCH not in sys.path:
+        sys.path.insert(0, BENCH)
+    import master_table as MT
+    import study_table as ST
+
+    def cell(toks=None, evs=None):
+        rows = [{"tok_s": t} for t in toks] if toks is not None else [{"eval_count": e} for e in evs]
+        return MT._cell({"frac": 1.0, "k": len(rows), "truncated": False, "retry": None, "attempts": len(rows), "reason": "",
+                         "rows": rows, "row": rows[0]})
+    nan, inf = float("nan"), float("inf")
+    check(cell([100, 150000])["tok"] == 100 and cell([150000])["tok"] == 150000 and cell([200000, 150000])["tok"] == 175000
+          and cell([True, -5, nan, -inf, inf, 50])["tok"] == 50 and cell([True])["tok"] is None and cell([0, 0.0])["tok"] is None
+          and cell(evs=[True, -3, nan, 200])["ev"] == 200 and cell(evs=[nan])["ev"] is None,
+          "_cell: a speed sentinel next to a real speed is left out ([100, 150000] -> 100, was 75050); a cell of sentinels keeps "
+          "them (the matrices print it); True, negatives, NaN and infinities are no measurement")
+    row = {"meta": {"temp": 0.2, "options": {"temperature": 0.7}}}
+    check(("meta.options.temperature", 0.7) in MT.recorded_temps(row)
+          and MT.temp_problem(row, with_field=True) == (True, 0.7, "meta.options.temperature")
+          and ("sent.temperature", 1.0) in MT.recorded_temps({"sent": {"temperature": 1.0}})
+          and MT.temp_problem({"meta": {"temp": 0.2, "sent": {"temperature": 0.2}}}) == (False, None),
+          "recorded_temps reads a temperature one level down (meta.options, meta.sent, options, sent), as sent_records does for "
+          "top-p: %s" % MT.recorded_temps(row))
+    tests = {"t1": {"id": "t1"}, "t2": {"id": "t2"}}
+    grade = lambda t, r: (bool(r.get("_ok")), "")
+
+    def r_(tid, ok, **kw):
+        out = {"model": "m", "test_id": tid, "sample": 1, "response": "x", "eval_count": 50, "meta": {"num_predict": 100}, "_ok": ok}
+        out.update(kw)
+        return out
+    runs = {("m", "protocol"): {1: {"t1": [r_("t1", True, done_reason="length")], "t2": [r_("t2", False, eval_count=100)]}}}
+    e = ST.score_runs(runs, tests, ["t1", "t2"], grade)[("m", "protocol")]
+    check(e["unfinished"] == {"length": 1, "cap": 1} and e["unfinished_passed"] == 1 and e["unfinished_passed_by_kind"] == {"length": 1},
+          "study_table.score_runs counts the passes among unfinished rows by kind: %s" % e)
+    result = {"suites": {"coding": {"m|protocol": e}, "text": {}, "reason": {}}, "declared": {}}
+    line = [ln for ln in ST.doc_table(result) if ln.startswith("| ")][-1]
+    check("1 of 2 (1 of 2 coding, 0 of 0 text; every one a fail)" in line,
+          "doc_table prints the passes among the rows cut at the cap - none here; the passing row stopped at 'length': %s" % line)
+    short = {("m", "protocol"): {1: {"t1": [r_("t1", True)]}}}
+    try:
+        ST.score_runs(short, tests, ["t1", "t2"], grade)
+        refused = None
+    except ST.StudyError as ex:
+        refused = str(ex)
+    check(refused is not None and "1 of the 2 tests" in refused, "a study run with a test missing is refused, not averaged as a fail: %s" % refused)
+    tmp = tempfile.mkdtemp(prefix="v2agg_audit1211_study_")
+    try:
+        path = os.path.join(tmp, "rows.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"model": "m", "test_id": "t1", "meta": "a text"}) + "\n")
+        try:
+            ST.read_rows(path, lambda s: None)
+            refused = None
+        except ST.StudyError as ex:
+            refused = str(ex)
+        check(refused is not None and "line 1" in refused and "not an object" in refused,
+              "a study row whose meta is not an object is refused with its line, not a traceback: %s" % refused)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main(argv):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4441,6 +4939,11 @@ def main(argv):
     part_guards()
     part_damaged_battery()
     part_study_frozen()
+    part_audit_1211_league()
+    part_audit_1211_interval()
+    part_audit_1211_conditions()
+    part_audit_1211_pilot()
+    part_audit_1211_v1()
     part_files()
     if "--no-real" in argv:
         note("--no-real: no answer was graded by the five real checkers (only their damaged() and stop_kind() were asked, "

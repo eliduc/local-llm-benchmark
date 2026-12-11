@@ -84,7 +84,10 @@ rules of this file:
                long. Tasks and models differ, so the chances differ; a count of independent
                generations with different chances spreads less than the binomial count with
                their average chance (Hoeffding 1956), so the bounds then err to the careful
-               side. The share they speak of is the average over the pilot's generations.
+               side - for "too tight" from a count of n x 5% + 1 up, which every count the
+               bound calls "too tight" reaches but 1 of 1 (one generation: its count IS
+               binomial) and 1 of 2; that one is "undecided" (judge_share; external audit of
+               2026-12-11). The share they speak of is the average over the pilot's generations.
                EACH TEST IS MADE AT 90% BY ITSELF; THE VERDICT IS NOT. "Too tight" is asked
                several times of one suite - of every pilot model and of all pooled - and any of
                the answers decides, so the gate as a whole says "too tight" more often than one
@@ -246,6 +249,7 @@ LOOP_CALLS_REPEATS = 0.75     # ... this share of them repeating an earlier call
 LOOP_CALLS_ROUNDS = 3         # ... and one of them made for at least this many-th time is a loop
 JUDGED_STOPS = ("cap", "length")  # the kinds of unfinished generation the rules "budget" and "length" judge; the rule "stops" judges the others
 WRITING_TOOLS = ("write_file",)   # the tool of bench/v2/agentic/harness.py that changes the files a run works on
+PATH_TOOLS = ("read_file", "list_files")  # its tools that read what a path names (call_rounds)
 
 
 def percentile(values, q):
@@ -318,7 +322,16 @@ def answers_needed(x, share=TAIL_SHARE, confidence=GATE_CONFIDENCE, limit=100000
 
 
 def judge_share(x, n, share=TAIL_SHARE, confidence=GATE_CONFIDENCE):
-    """"above" | "within" | "undecided": what x of n shows about the share behind the count."""
+    """"above" | "within" | "undecided": what x of n shows about the share behind the count.
+    One count is "undecided" whatever the binomial bound says: 1 of 2. There, generations with
+    different chances (0.10 and 0.00, an average of 5%) see a count as high as 1 in 10.0% of
+    pilots - not fewer than 10%, as the bound promises; Hoeffding's theorem, which the head of
+    this file leans on, holds from a count of n x share + 1 up, and 1 is below 1.1 there. A
+    search of every n up to 200 finds no other such count, and none on the side of "within"
+    up to 400 (external audit of 2026-12-11, 1.7). "Undecided" is not OK either: the remedy
+    is more samples."""
+    if n == 2 and x == 1 and abs(share - TAIL_SHARE) < 1e-12 and abs(confidence - GATE_CONFIDENCE) < 1e-12:
+        return "undecided"
     if shown_above(x, n, share, confidence):
         return "above"
     if shown_at_most(x, n, share, confidence):
@@ -327,8 +340,27 @@ def judge_share(x, n, share=TAIL_SHARE, confidence=GATE_CONFIDENCE):
 
 
 def row_text(row):
-    """What the model wrote: the engine's reasoning field, if the row has one, then the response."""
-    parts = [row.get("thinking"), row.get("response")]
+    """What the model wrote: the engine's reasoning field, if the row has one, then the response.
+    Since 2026-12-11 (external audit, 1.3) also what a row keeps of the reasoning in meta: the
+    tail of the engine's reasoning field (meta.thinking_tail - the single-turn runner on Ollama
+    keeps the field only when the response is empty, so a loop in it next to a short response
+    at the budget was read as an honest cut), and the tail of the last generation of an agentic
+    run (meta.last_generation_tail). A tail is read only when the response does not already hold
+    it, and the response only when the tail does not hold it: text read twice would look like a
+    loop (every line twice), and a loop that is not there would take a cut answer out of the
+    budget rule. Before the response, so that the response stays the end of the text."""
+    meta = A._meta(row)
+    resp = row.get("response") if isinstance(row.get("response"), str) else ""
+
+    def unseen(t):
+        return isinstance(t, str) and bool(t.strip()) and t.strip() not in resp
+    think = row.get("thinking")
+    if not (isinstance(think, str) and think):
+        think = meta.get("thinking_tail") if unseen(meta.get("thinking_tail")) else None
+    last = meta.get("last_generation_tail") if unseen(meta.get("last_generation_tail")) else None
+    if last is not None and resp.strip() and resp.strip() in last:
+        resp = ""                                 # the tail of the last generation holds the response
+    parts = [think, last, resp]
     return "\n".join(p for p in parts if isinstance(p, str) and p)
 
 
@@ -360,7 +392,13 @@ def call_rounds(calls):
     files were the same then, so the call returned what it had returned before. Two failed calls
     with different messages are different calls: something changed between them. A successful
     write is never a repeat (its content is not in the row) and starts the memory afresh: write,
-    test, write, test is work, not a loop."""
+    test, write, test is work, not a loop.
+    A successful call of a tool that names a path (PATH_TOOLS) whose entry holds NO path is a new
+    call every time, and is not remembered: the harness takes the path from the argument "path"
+    or from its aliases (file, filename, directory) but writes entry["path"] only from "path", so
+    six reads of six files through an alias looked like one file read six times - a loop that was
+    not there, which took a cut answer out of the budget rule (external audit of 2026-12-11, 1.3).
+    A failed such call keeps its error message, which names what failed."""
     seen, out = {}, []
     for entry in calls if isinstance(calls, (list, tuple)) else ():
         if not isinstance(entry, dict) or A.whole(entry.get("n")) is None:
@@ -368,6 +406,9 @@ def call_rounds(calls):
         ok = bool(entry.get("ok"))
         if ok and entry.get("tool") in WRITING_TOOLS:
             seen = {}
+            out.append(1)
+            continue
+        if ok and entry.get("tool") in PATH_TOOLS and not isinstance(entry.get("path"), str):
             out.append(1)
             continue
         mark = (str(entry.get("tool")), str(entry.get("path")), ok, None if ok else str(entry.get("error")))
@@ -626,6 +667,7 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
                                   % (rule, what, len(bare), _first(bare)))
     pooled, pooled_cut, always, never, tight_for = [], 0, 0, 0, []
     worst_ctx, ratio_max, lengths, suspects, pressure = None, None, 0, 0, 0
+    peak_over = None                              # agentic: the largest prompt of a turn above the task's num_ctx
     passing_calls_all, limit_seen, passing_unjudged = [], None, 0
     passing_pairs_all = []                        # (calls used, limit) of every passing run: what the rule "calls" reads
     other_stops, generations_all = {}, 0          # what the rule "stops" counts, by kind (wall-clock cuts, engine aborts, runs
@@ -636,6 +678,9 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
     for model in names:
         entry = per_model[model]
         summary = A.summarize_suite(suite, entry)
+        # rows the engine's context cut: since 2026-12-11 aggregate.py does not score their cells (an error of the
+        # cell, "ctx_cut"), so they are counted here and not among the samples below
+        suspects += sum((entry.get("ctx_cut") or {}).values())
         finished, honest_cut, kinds, loops, generations = [], 0, {}, 0, 0
         loops_by_calls = 0                        # of the loops: seen in the list of tool calls, not in the text
         uncounted, failures, empty = [], 0, 0     # finished answers without a token count; stand failures; empty replies
@@ -703,6 +748,11 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
                     if peak:
                         if ctx:
                             peaks.append(peak / float(ctx))
+                            if peak > ctx:
+                                # a prompt larger than the suite's context: the run had another context than
+                                # the suite's (external audit of 2026-12-11, 1.4)
+                                over = (peak - ctx, model, tid, peak, ctx)
+                                peak_over = max(peak_over, over) if peak_over else over
                     elif s["usable"] and not s["kind"]:
                         blind.append(tid)
                     if meta.get("ctx_pressure"):
@@ -889,6 +939,10 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
     if worst_ctx:
         rep["reasons"].append("context: measured prompt %d tokens + budget %d exceed num_ctx %d by %d (%s, %s)"
                               % (worst_ctx[3], worst_ctx[4], worst_ctx[5], worst_ctx[0], worst_ctx[1], worst_ctx[2]))
+    if peak_over:
+        rep["reasons"].append("context: the largest prompt of a turn, %d tokens, is above the task's num_ctx %d by %d (%s, %s) - "
+                              "the run had a larger context than the suite's" % (peak_over[3], peak_over[4], peak_over[0],
+                                                                                  peak_over[1], peak_over[2]))
     if unmeasured:
         rep["reasons"].append("context: not measured - no row of %d task(s) carries the engine's prompt count (%s), so it "
                               "is not known whether prompt + budget fit the context" % (len(unmeasured), _first(unmeasured)))
@@ -1085,6 +1139,10 @@ def main(argv=None):
         pass
     try:
         names = [s.strip() for s in (a.suites.split(",") if a.suites else A.SUITE_ORDER) if s.strip()]
+        if not names:
+            # "--suites ," named no suite, and a gate asked about nothing said OK (exit 0) until 2026-12-11
+            # (external audit, 1.7)
+            raise A.InputError("--suites %r names no suite (the suites: %s)" % (a.suites, ", ".join(A.SUITE_ORDER)))
         for s in names:
             if s not in A.SUITE_ORDER:
                 raise A.InputError("no suite %r (the suites: %s)" % (s, ", ".join(A.SUITE_ORDER)))

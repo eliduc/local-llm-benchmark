@@ -235,26 +235,58 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    weights of its suites scaled to sum to 1.
 4. **Interval.** The 95% interval of `I` comes from a bootstrap stratified by suite that
    resamples tasks, each task carrying its own `p` in {0, 1/k, ..., 1}: 10 000 replicates,
-   2.5% and 97.5% percentiles. It narrows as `k` grows and never goes below the spread
-   between tasks.
-5. **League.** The leader is the ranked model with the highest `I`. For every other ranked
-   model the paired difference to the leader is computed over the tasks both have, with a 95%
-   bootstrap interval and the p-value of a two-sided sign-flip permutation test over the
-   tasks. A model is separated from the leader only when BOTH hold: the interval excludes 0,
-   and the p-value is below 0.05. Never on the interval alone: the percentile interval is too
-   narrow when few tasks differ - four tasks that differ in the same direction already put it
-   off 0, where the test gives p = 0.125, and five give p = 0.0625 (fourth external review,
-   3.3); such a model stays in the leader's league, and the table says "not separated" next
-   to its interval. A p-value that is missing separates nobody. League 1 is the leader and
-   every model not separated from it; league 2 is built the same way from the best model
-   outside league 1, and so on. Two separate intervals are never compared. The p-value is
-   exact - every sign pattern is counted - whenever that can be done: up to 30 tasks that
-   differ, and beyond that whenever the differences are whole multiples of one unit, as they
-   are for pass fractions and decimal weights. Only otherwise is it a Monte-Carlo estimate
-   from 20 000 seeded sign patterns, and the table then marks it "Monte-Carlo".
-6. **Two stages.** Every model takes `k = 3`. Every ranked model with `I >= I_leader - 0.05`
-   whose cells hold fewer than 5 samples is listed as "needs k = 5" - all of them, by this
-   rule, never a chosen few. Models with different `k` are compared on pass fractions only;
+   2.5% and 97.5% percentiles, kept inside [0, 1]. It narrows as `k` grows and never goes below
+   the spread between tasks. Changed on 2026-12-11 after an external audit (1.2): the
+   deviations of the tasks of a suite from the suite's mean are scaled by sqrt(n/(n-1)) before
+   they are resampled (the plain bootstrap has (n-1)/n of the variance - 5/6 in a six-task
+   suite), and the variance of a suite is never below the binomial variance of its pass rate,
+   pbar(1-pbar)/(n k) with pbar = (passes + 1/2)/(n k + 1): a suite whose tasks all carry the
+   same `p` (all 1, say) no longer gives an interval of width 0. On a grid of 17 simulated
+   task populations the interval covers the population's pass rate in 91% to 100% of runs
+   (it fell to 59% near the ceiling before); the two lowest, 91.0% and 91.8%, are populations
+   in which 95% or 90% of the tasks are always solved and the rest rarely - a six-task suite
+   often holds none of the rest. A known limit.
+5. **League.** Changed on 2026-12-11 after an external audit (1.1). The leaders of league 1
+   are the ranked models with the highest `I` - all of them when two or more have the same
+   `I`, so that no name decides. For every other ranked model the paired difference to each
+   leader is computed over the tasks both have, with a 95% bootstrap interval and the p-value
+   of a two-sided sign-flip permutation test over the tasks; the comparison least in favour of
+   a separation (the largest p) stands for the model. The p-values of the comparisons made
+   with the leaders are adjusted by Holm (the smallest of m multiplied by m, the next by m - 1,
+   and so on, made non-decreasing). A model is separated from the leaders only when BOTH hold:
+   the interval excludes 0 against every leader, and the adjusted p-value is below 0.05. Never
+   on the interval alone: the percentile interval is too narrow when few tasks differ - four
+   tasks that differ in the same direction already put it off 0, where the test gives
+   p = 0.125, and five give p = 0.0625 (fourth external review, 3.3); such a model stays in the
+   league, and the table says "not separated" next to its interval. A p-value that is missing
+   separates nobody. League 1 is the leaders, every model not separated from them, and every
+   model whose `I` is not below the lowest `I` among those: the league reaches down, so a model
+   separated on its own stays in it when a model with a lower `I` is not separated (its row
+   says so), and no model of league 2 has a higher `I` than a model of league 1. League 2 is
+   built the same way from the models outside league 1, and so on. Two separate intervals are
+   never compared. The p-value is exact - every sign pattern is counted - whenever that can be
+   done: up to 30 tasks that differ, and beyond that whenever the differences are whole
+   multiples of one unit, as they are for pass fractions and decimal weights. Only otherwise is
+   it a Monte-Carlo estimate from 20 000 seeded sign patterns, and the table then marks it
+   "Monte-Carlo".
+   Why it changed: with one leader, raw p-values and no reaching down, a model with a lower
+   `I` could stand in league 1 above a model with a higher `I` in league 2 (separation from the
+   leader is not transitive); the name of one of two models with the same `I` chose the leader,
+   and with it the league of a third model; and pools of models that do not differ at all were
+   split into two or more leagues in 27% of simulated pools of 5 models, 62% of 10, 83% of 15
+   and 93% of 20, because each comparison was made at 5% on its own and the leader is the
+   luckiest model of the pool. The rule of 2026-12-11 splits such pools in 8%, 12%, 18% and
+   18%. That rest is a known limit: the leader is chosen by the same data, which Holm's
+   adjustment does not cover; exact control asks for another procedure (a step-down max-T or a
+   model confidence set), which is not used.
+6. **Two stages.** Every model takes `k = 3`. Every ranked model with `I >= I_leader - 0.05`,
+   and every model of league 1 (since 2026-12-11, external audit 1.1: a model the data cannot
+   tell from the leader stayed at `k = 3` below the margin while a model of league 2 inside it
+   was given `k = 5`), whose cells hold fewer than 5 samples is listed as "needs k = 5" - all of
+   them, by this rule, never a chosen few. `k` is read from the suites that are part of `I`: a
+   suite with weight 0 (`--weights`) decides nothing here, and rows of such a suite generated
+   under other limits are named in the flags and unrank nobody (since 2026-12-11, external
+   audit 1.5). Models with different `k` are compared on pass fractions only;
    `k` is printed next to each model, and a model whose cells do not all hold the same `k` is
    flagged (inside one suite that is an unfinished run and the model is unranked; between
    suites it is ranked and flagged).
@@ -264,9 +296,17 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    its rows were generated under other limits than the suite's, or when it is named with
    `--unranked MODEL=REASON`. It is listed with the reason and with the suite scores it does
    have. "Other limits" means: a row names another token budget than its test's, or says its
-   limits were overridden; agentic also: another tool-call limit, more tool calls used than
-   the test allows, or a run that records neither a tool-call limit nor the calls it used.
-   These counts are read as whole numbers whether a row carries them as numbers or as text. A
+   limits were overridden, or records a context (`meta.num_ctx`) smaller than its test's;
+   agentic also: another tool-call limit, more tool calls used than the test allows, a run that
+   records neither a tool-call limit nor the calls it used, and - since 2026-12-11 (external
+   audit, 1.4) - a run of which the wrapper warned about the context (`meta.ctx_warning`, e.g. a
+   model package that declares its own `num_ctx` and overrides the server's) or which records a
+   context (`meta.model_num_ctx`, `meta.ctx_loaded`) below the test's. A scored agentic run the
+   engine's context cut (`meta.ctx_truncated_suspect`) is no measurement of the model: its cell
+   is an error under rule 1, never a failed sample, and the model is incomplete until the run
+   is made again. Every v2.0 row on the workstation on 2026-12-11 (the pilot and the main run
+   so far) records the context of its test, and none carries a warning or a cut. These counts are read as whole numbers whether a row carries
+   them as numbers or as text. A
    recorded token budget that is not a positive whole number (`-1`, `0`, `"64k"`) does not
    get as far as this rule: the row is a damaged row for every checker (above), its cell is
    an error under rule 1 and the model is incomplete in that suite. A row that names no token
@@ -281,9 +321,12 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    with the names of the model(s) and suites concerned, so a model's interval does not depend
    on which other models are in the files. The same input gives the same output files.
 9. **Cache.** `--cache FILE` keeps verdicts between runs. One is reused only for the same row,
-   the same code (the source files loaded from the benchmark folder, the tests files, the
-   interpreter's version) and the same way of grading: the verdicts an `--agentic-trust` run
-   stored are not the verdicts of a replay, and are never shown as such.
+   the same code (the source files loaded from the benchmark folder, from `bench/v2` and from
+   the folder above it, the tests files, the interpreter's version) and the same way of
+   grading: the verdicts an `--agentic-trust` run stored are not the verdicts of a replay, and
+   are never shown as such. Since 2026-12-11 (external audit, 1.7) the tests files of `--study`
+   are part of that code too, and so are `response_norm.py` and `scoring.py` when
+   `LLM_BENCH_DIR` points to another folder.
 
 `selftest_aggregate_v2.py` checks all of this on constructed results with known answers, on the
 five real checkers with the public sets, and on the only multi-sample rows that exist: the
@@ -293,7 +336,9 @@ graders, every sampling arm as a model).
 ## The gate before the pool: `pilot_check.py`
 
 Three models go through the suites first. `python pilot_check.py` reads their results and ends
-with one line per suite, `OK` or `NOT OK` with every reason:
+with one line per suite, `OK` or `NOT OK` with every reason (a `--suites` that names no suite,
+such as `--suites ,`, is an error with exit code 2 since 2026-12-11 - before it was exit code 0
+with no verdict; external audit 1.7):
 
 - **ceiling** - the best pilot model scores above 95%; **floor** - a pilot model scores 0%;
 - **budget** - the rule is that the 95th percentile of the output length of honest answers is
@@ -321,7 +366,10 @@ with one line per suite, `OK` or `NOT OK` with every reason:
   "Undecided" is the usual verdict of a pilot this small, also for a suite well inside the
   rule: with a share of 2% it says "within" in 26% to 50% of such pilots and "undecided" in
   50% to 71%. Not judged, and so a reason too: a model without an honest answer, or finished
-  answers that carry no token count;
+  answers that carry no token count. The bounds err to the careful side when the chances of
+  the answers differ (Hoeffding 1956) from a count of n x 5% + 1 up; the one count the bound
+  calls "too tight" below that, 1 long answer of 2, is "undecided" (since 2026-12-11, external
+  audit 1.7);
 - **length** - the engine stopped a generation with `length` before the budget was spent;
 - **stops** - generations that were cut by the wall clock of the agentic harness or aborted by
   the engine are more than 10% of the suite's generations, or there are 2 or more of them in
@@ -331,7 +379,9 @@ with one line per suite, `OK` or `NOT OK` with every reason:
   plain threshold, agreed with the external auditor on 2026-12-09;
 - **context** - the prompt tokens the engine counted plus the budget exceed the context of the
   test (rows carry the engine's count in `meta.prompt_tokens`), or an agentic run is flagged
-  as cut by the engine. Not measured, and so a reason too: a task for which no row of any
+  as cut by the engine, or - since 2026-12-11 (external audit, 1.4) - the largest prompt of a
+  turn of an agentic run (`meta.peak_prompt_tokens`) is above the context of the test: the
+  run had a larger context than the suite's. Not measured, and so a reason too: a task for which no row of any
   pilot model carries the engine's count; a pilot model without a count of its own for a task
   on which it has a finished answer, or for a prompt of 10 000 tokens or more (a prompt is
   not the same number of tokens for every model); an agentic run that finished and records
@@ -359,11 +409,19 @@ It also prints, per suite, which checker gave the verdicts - for the agentic sui
 are the ones the harness recorded (`--agentic-trust`) or a replay, and where the replay ran -
 and, per model, the share of unfinished generations by kind and how many of those cut at the
 budget look like a loop. A loop is looked for in the text a row holds (the same lines over
-and over) and, for an agentic run, in the list of tool calls its row carries (`meta.calls`):
+and over) - the engine's reasoning field, and since 2026-12-11 (external audit, 1.3) also the
+tail of it a row keeps in `meta.thinking_tail` and the tail of the last generation of an
+agentic run in `meta.last_generation_tail`, where the runners write them, then the response -
+and, for an agentic run, in the list of tool calls its row carries (`meta.calls`):
 at least 6 of the last 8 calls of the run repeat calls it had already made since it last
 changed a file, one of them for at least the third time (of a run with 6 or 7 calls: three
 quarters of them; a run with fewer calls is never a loop; and a run that read its files a
-second time is not yet in a circle and counts against the budget). An agentic row does not hold the
+second time is not yet in a circle and counts against the budget). A successful `read_file`
+or `list_files` whose entry records no path (the harness records the argument `path`, not its
+aliases `file`, `filename`, `directory`) is a new call every time: six reads of six files
+through an alias are not one file read six times (since 2026-12-11, external audit 1.3). A
+loop the gate does not see counts as an honest answer the budget cut - it can make a budget
+look too tight, never pass one. An agentic row does not hold the
 conversation, so a loop inside one long generation is not seen there; such a run counts as an
 honest answer the budget cut. The token budgets (32 000 / 48 000 / 16 000 / 16 000 / 32 000)
 are not calibrated until this check has run on real rows.
