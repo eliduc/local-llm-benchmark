@@ -13,7 +13,8 @@ that the generation did not finish by itself, the verdict is FAIL whatever the t
 the reason names which of the three it was (stop_kind below):
     "unfinished: cut at the token cap"                       eval_count reached the budget
     "unfinished: the engine stopped it with done_reason length"
-    "unfinished: the engine aborted the generation"          text, but no token count and no stop reason
+    "unfinished: the engine aborted the generation"          text, but no token count and no stop
+                                                             reason that says it finished ("stop")
 The engine's stop reason is read as the reasoning and text checkers read it (stop_reason): the
 row's done_reason, finish_reason, stop_type or stop_reason, each on the row or in its meta; the
 values "length", "max_tokens" and "limit" are a length stop, and the reason then names the field
@@ -380,13 +381,16 @@ def stop_kind(row, test=None, response=None):
       cap      eval_count reached the budget
       length   the engine's stop reason (stop_reason: done_reason, finish_reason, stop_type or
                stop_reason, on the row or in its meta) is "length", "max_tokens" or "limit"
-      aborted  the row holds text, no positive token count and no stop reason
-    A row that records a transport failure (ok_http false) holds no generation and has no stop
-    kind: None, whatever its token count or stop reason says (since 2026-12-11, external audit
-    4.3.c - bench/v2/aggregate.py counted such a sample as "no answer" AND as an unfinished
-    generation). The same in the four checkers of coding, long context, reasoning and text.
+      aborted  the row holds text, no positive token count and no stop reason that says the
+               generation ended by itself ("stop"; until 2026-12-11 only a row with no stop reason
+               at all - the repair of bench/scoring.py is_aborted after the external audit, 6.3)
+    A row that records a transport failure (ok_http false, or a text "ERROR: ...") holds no
+    generation and has no stop kind: None, whatever its token count or stop reason says (since
+    2026-12-11, external audit 4.3.c and 6.3 - bench/v2/aggregate.py counted such a sample as "no
+    answer" AND as an unfinished generation). The same in the four checkers of coding, long
+    context, reasoning and text.
     """
-    if not isinstance(row, dict) or not row or row.get("ok_http") is False:
+    if not isinstance(row, dict) or not row or transport_failure(row, response):
         return None
     cap = named_budget(row)
     if cap is None and test and not names_budget(row):
@@ -401,8 +405,7 @@ def stop_kind(row, test=None, response=None):
     if reason in _LENGTH_REASONS:
         return "length"
     text = row.get("response") if isinstance(row.get("response"), str) else response
-    if (row.get("ok_http") is not False and isinstance(text, str) and text.strip()
-            and not text.startswith("ERROR:") and reason == ""):
+    if isinstance(text, str) and text.strip() and reason != "stop":
         count = row.get("eval_count")
         if count is None:
             return "aborted"
@@ -412,6 +415,19 @@ def stop_kind(row, test=None, response=None):
         except (TypeError, ValueError, OverflowError):
             pass
     return None
+
+
+def transport_failure(row, response=None):
+    """The row records a request that got no generation: ok_http false, or a text the runner wrote
+    as "ERROR: ..." (the row's response; `response` where the row holds none). The reading of
+    bench/scoring.py stop_kind and bench/v2/aggregate.py is_usable; the same in the four checkers of
+    coding, long context, reasoning and text (external audit 2026-12-11, 4.3.c and 6.3)."""
+    if not isinstance(row, dict):
+        return False
+    if row.get("ok_http") is False:
+        return True
+    text = row.get("response") if isinstance(row.get("response"), str) else response
+    return isinstance(text, str) and text.startswith("ERROR:")
 
 
 def unfinished(row, test=None, response=None):
@@ -1216,8 +1232,9 @@ def grade_one(test, response, row=None):
     and a full answer passed here; bench/scoring.py and bench/v2/aggregate.py never hand such a
     row to grade_one, so no count was affected); a damaged row fails by name; an unfinished
     generation fails before its text is looked at; an empty response holds no answer. A row
-    whose meta is not an object raises UnreadableRow."""
-    if isinstance(row, dict) and row.get("ok_http") is False:
+    whose meta is not an object raises UnreadableRow. A text "ERROR: ..." is a transport failure
+    too (since the second review of 2026-12-11; until then it was graded as a reply and failed as one)."""
+    if transport_failure(row, response):
         return False, NO_ANSWER
     if meta_problem(row):
         raise UnreadableRow("%s / %s: %s" % (row.get("model"), row.get("test_id"), meta_problem(row)))

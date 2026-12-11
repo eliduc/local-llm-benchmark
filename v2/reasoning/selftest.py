@@ -2564,6 +2564,15 @@ def test_robustness(suite):
         ("50000 unclosed <think> markers", "<think>" * 50000 + fa, False),
         ("50000 unclosed <think> after a closed block", "<think>a</think>" + fa + "\n" + "<think>x" * 50000, False),
         ("50000 unclosed Gemma thought channels", "<|channel>thought a" * 50000 + fa, False),
+        # since the cut before the normaliser was dropped (second review of 2026-12-11): every dialect, read whole
+        ("50000 unclosed Inkling openers", "<|content_thinking|>a" * 50000 + fa, False),
+        ("50000 unclosed <seed:think> markers", "<seed:think>" * 50000 + fa, False),
+        ("50000 unclosed <ifm|think> markers", "<ifm|think>" * 50000 + fa, False),
+        ("50000 Gemma 'final' headers, never closed", "<|channel>final\nq " * 50000 + fa, True),
+        ("20000 mixed unclosed markers", "<think><|channel>final\n<thinking>x " * 20000 + fa, False),
+        ("50000 <think> markers after an open harmony analysis block",
+         "<|channel|>analysis<|message|>" + "<think>a" * 50000 + fa, False),
+        ("50000 terminated harmony analysis blocks", "<|channel|>analysis<|message|>x<|end|>" * 50000 + fa, False),
         ("50000 <think> markers closed by one tag", "<think>" * 50000 + "</think>" + fa, True),
         ("20000 different sentence-form lines", "".join("The final answer is not %d.\n" % i for i in range(20000)) + fa,
          True),
@@ -2614,7 +2623,11 @@ _DIALECT_PIECES = ["<think>", "</think>", "<ifm|think>", "</ifm|think>", "<ifm|t
                    "<|end_message|>", "<|channel>thought", "<|channel> thought ", "<channel|>", "<seed:think>",
                    "</seed:think>", "to=user<|message|>", "<|channel|> final <|message|>", "<|channel|>analysis<|message|>",
                    "<|message|>", "<|eot|>", "<|end|>", "<|return|>", "<|start|>assistant", "Final answer: 42", "ANSWER: 7",
-                   " some words ", "\n", "  ", "<THINK>", "</Think>", "x", ""]
+                   " some words ", "\n", "  ", "<THINK>", "</Think>", "x", "",
+                   # the markers of the repair of bench/response_norm.py after the external audit of 2026-12-11
+                   # (3.1.1-3.1.4): other Gemma channels, to=self, an analysis header without a message, <thinking>
+                   "<|channel>final", "<|channel> final ", "<|channel>other", "to=self<|message|>", "to=self",
+                   "<|channel|>analysis", "<thinking>", "</thinking>", "<Thinking>"]
 
 
 def test_normaliser_copy():
@@ -2632,7 +2645,10 @@ def test_normaliser_copy():
               or checker.builtin_reasoning_unclosed(t) != canon.reasoning_unclosed(t)
               or (isinstance(t, str) and checker.builtin_final_channel(t) != canon.final_channel(t))]
     check(not differ, "the copy of the normaliser in checker.py gives what bench/response_norm.py gives on %d texts "
-          "(every dialect marker and random mixtures of them); first difference: %r" % (len(texts), differ[:1]))
+          "(every dialect marker and random mixtures of them); first difference: %r%s" % (
+              len(texts), differ[:1], "" if hasattr(canon, "_fold_paired") else
+              " - bench/response_norm.py is older than its repair after the external audit of 2026-12-11 (3.1), which "
+              "the copy follows: the two files are changed together"))
     return len(texts)
 
 
@@ -2864,7 +2880,8 @@ def test_cells(standalone=False):
           "cells: a difference between scoring.score_cell and this file's rule is an error of that cell; got %s" % d_errors)
     # stop kinds: the same answer as scoring.stop_kind for every row that records its budget
     t48 = _I(42)
-    differ, n_rows = [], 0
+    pre = scoring_before_1211(scoring)
+    differ, n_rows, held = [], 0, 0
     for count in (None, 0, 1, 900, 47999, 48000, 60000, "x"):
         for done in (None, "", "stop", "length", "load"):
             for where in ("meta", "row"):
@@ -2877,14 +2894,47 @@ def test_cells(standalone=False):
                                 (row["meta"] if where == "meta" else row)["done_reason"] = done
                             n_rows += 1
                             mine, theirs = checker.stop_kind(t48, row, resp), scoring.stop_kind(row)
-                            # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind
-                            # does not look at ok_http, the checker does - v1 asks is_usable first, aggregate.py did not
-                            if mine != (theirs if ok_http else None):
+                            want = stop_rule_1211(row, theirs, pre)
+                            held += want != theirs
+                            if mine != want:
                                 differ.append((row, mine, theirs))
-    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict, "
-          "and None on each of them with ok_http false (a transport failure: no answer, not an unfinished generation - external "
-          "audit 2026-12-11, 4.3.c); first difference: %s" % (n_rows, differ[:1]))
-    print("   stop kinds: %d synthetic rows, %d differences from bench/scoring.stop_kind" % (n_rows, len(differ)))
+    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict - "
+          "None on a transport failure (ok_http false, or a text 'ERROR: ...': no answer, not an unfinished generation), "
+          "'aborted' on text with no token count and a stop reason other than 'stop' (external audit 2026-12-11, 4.3.c and "
+          "6.3); first difference: %s" % (n_rows, differ[:1]))
+    print("   stop kinds: %d synthetic rows, %d differences from bench/scoring.stop_kind%s" % (
+        n_rows, len(differ), "" if not pre else "; bench/scoring.py is older than its repair after the external audit of "
+        "2026-12-11 (6.3): %d rows were held to the rule of that repair instead of to its answer" % held))
+
+
+def scoring_before_1211(scoring):
+    """True when bench/scoring.py predates its repair after the external audit of 2026-12-11 (6.3): it gives a stop
+    kind to a text 'ERROR: ...' at the token cap."""
+    return scoring.stop_kind({"tier": "v2_reasoning", "ok_http": True, "response": "ERROR: x", "eval_count": 10 ** 6,
+                              "meta": {"num_predict": 1000}}) is not None
+
+
+def stop_rule_1211(row, theirs, pre):
+    """What a checker's stop_kind must give for `row`, where scoring.stop_kind gives `theirs`. A transport failure
+    (ok_http false, or a text 'ERROR: ...') has no stop kind. From a scoring.py older than its repair after the
+    external audit of 2026-12-11 (6.3) the answer is also corrected where that repair changed it: text with no token
+    count (or 0) and a stop reason other than 'stop' or a length stop is aborted. With the repaired scoring.py its
+    answer stands - there the two files must agree on every row."""
+    resp = row.get("response")
+    if row.get("ok_http") is False or (isinstance(resp, str) and resp.startswith("ERROR:")):
+        return None
+    if pre and theirs is None and isinstance(resp, str) and resp.strip():
+        count = row.get("eval_count")
+        try:
+            zero = count is None or int(count) <= 0
+        except (TypeError, ValueError, OverflowError):
+            zero = False
+        reason = row.get("done_reason")
+        if reason is None:
+            reason = (row.get("meta") or {}).get("done_reason")
+        if zero and reason is not None and str(reason).strip().lower() not in ("", "stop"):
+            return "aborted"
+    return theirs
 
 
 def test_audit_1211():
@@ -2950,6 +3000,121 @@ def test_audit_1211():
                 os.remove(tf)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    test_audit_1211_review2(ta, good_a)
+
+
+# the cases of the repair of bench/response_norm.py after the external audit of 2026-12-11 (section 3.1) that the
+# copy in checker.py follows: (raw response, what normalize gives) and (raw response, reasoning_unclosed)
+F96 = "Final answer: 96"
+COT = "Let me think. 87 or 96?\n"
+NORM_1211 = [
+    ("<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    ("<|channel>thought\n" + COT + "<channel|>\n<|channel>final\n" + F96 + "<channel|>", F96),
+    ("<|channel>thought\n" + COT + "<channel|>" + F96 + "<channel|>\n<turn|>", F96 + "\n\n<turn|>"),
+    ("<|channel>thought\na<channel|>b<channel|>c", "b\nc"),
+    ("<|channel>final\nnegative<channel|>", "negative"),
+    ("<|content_thinking|>" + COT + "<|end_message|>" + F96 + "<|end_message|>\nHope this helps!", F96 + "\n\nHope this helps!"),
+    (COT + "<|end_message|>" + F96 + "<|end_message|>\nHope", F96 + "\n\nHope"),
+    ("<think>the token <|message|>wrong<|end|> is harmony</think>\n" + F96, F96),
+    ("<think>to=user<|message|>wrong<|end|></think>\n" + F96, F96),
+    ("<|channel>thought\nx <|message|>wrong<|end|> y<channel|>" + F96, F96),
+    ("<thinking>draft 87</thinking>\n" + F96, F96),
+    ("<Thinking>draft 87</Thinking>\n" + F96, F96),
+    ("<|channel|>analysis<|message|>" + F96, "<think>" + F96),
+    # as before the repair
+    ("<|channel>thought\n" + COT + "<channel|>" + F96, F96), (COT + "<channel|>" + F96, F96),
+    ("<|content_thinking|>" + COT + "<|end_message|>" + F96, F96), ("<|channel>final\nnegative", "<|channel>final\nnegative"),
+    ("<|channel|>analysis<|message|>cot 87<|end|><|start|>assistant<|channel|>final<|message|>" + F96 + "<|return|>", F96),
+    ("<|channel|>analysis<|message|>" + F96 + "<|end|>", F96), ("I was thinking: " + F96, "I was thinking: " + F96),
+]
+UNCLOSED_1211 = [("<|channel|>analysis<|message|>" + F96 + "\n" + F96, True), ("to=self<|message|>" + F96, True),
+                 ("<thinking>maybe " + F96, True), ("<|channel|>analysis<|message|>" + F96 + "<|end|>", False),
+                 ("<|channel|>final<|message|>" + F96, False), ("<|channel>thought\na<channel|><|channel>final\nb<channel|>", False)]
+
+
+def test_audit_1211_review2(ta, good_a):
+    """The second review of the repairs of 2026-12-11: each problem it found, with the case that showed it. `ta` is a
+    test whose answer is 42."""
+    # 4.3.c / 6.3 of bench/scoring.py, followed here: a text 'ERROR: ...' is a transport failure; text with no token
+    # count and a stop reason other than 'stop' is aborted
+    err = "ERROR: timed out"
+    got = [checker.stop_kind(ta, _row("m", ta, err, eval_count=48000), err),
+           checker.stop_kind(ta, _row("m", ta, err, done="length"), err),
+           checker.grade_one(ta, err, _row("m", ta, err, eval_count=48000))]
+    check(got == [None, None, (False, checker.NO_ANSWER_ROW)],
+          "review 4.3.c: a text 'ERROR: ...' (ok_http true) has no stop kind at the cap or with done_reason length, and holds "
+          "no answer (aggregate.py reads it as no answer; until then it was also an unfinished generation); got %s" % (got,))
+    for reason in ("error", "unload"):
+        r = _row("m", ta, good_a, eval_count=0, done=reason)
+        got = (checker.stop_kind(ta, r, good_a), checker.grade_one(ta, good_a, r))
+        check(got[0] == "aborted" and not got[1][0] and got[1][1].startswith("unfinished (aborted)") and reason in got[1][1],
+              "review 6.3: text with 0 tokens and the stop reason %r is aborted, as bench/scoring.py reads it since its repair "
+              "(until then: finished, and graded); got %s" % (reason, got))
+    r = _row("m", ta, good_a, eval_count=0, done="stop")
+    check(checker.stop_kind(ta, r, good_a) is None and checker.grade_one(ta, good_a, r)[0],
+          "review 6.3: text with 0 tokens and the stop reason 'stop' is finished, as before")
+    # the cut before the normaliser (dropped): it kept only the last 8 opening markers after the last closing one and
+    # could cut away the marker that opened the reasoning - a draft's answer inside an unclosed <think> then passed
+    a = "Final answer: 42"
+    for opener in ("<|channel>final\n", "<|channel>other\n"):
+        for n in (8, 9, 12):
+            text = "<think>I guess. " + a + "\n" + (opener + a + "\n") * n
+            got = grade_one(ta, text, _row("m", ta, text))
+            check(not got[0] and "ends inside its reasoning" in got[1],
+                  "review (found while repairing 3.1): an unclosed <think> followed by %d Gemma headers %r fails - the "
+                  "response ends inside its reasoning (until 2026-12-11 the cut before the normaliser dropped the <think> "
+                  "and the draft's answer passed); got %r" % (n, opener.strip(), got))
+    for n in (8, 12):
+        text = (("<|channel>final\nx\n") * n) + a
+        check(grade_one(ta, text, _row("m", ta, text))[0],
+              "review: %d unclosed Gemma 'final' headers and then the final line pass, as before" % n)
+    # 3.1: the copy of the normaliser follows the repair of bench/response_norm.py
+    for raw, want in NORM_1211:
+        got = checker.builtin_normalize(raw)
+        check(got == want, "audit 3.1: the copy of the normaliser gives %r for %r (got %r)" % (want, raw[:60], got))
+    for raw, want in UNCLOSED_1211:
+        got = checker.builtin_reasoning_unclosed(raw)
+        check(got is want, "audit 3.1: the copy of reasoning_unclosed gives %r for %r (got %r)" % (want, raw[:60], got))
+    # 3.1: the verdicts, with the normaliser in use (bench/response_norm.py where it can be imported) and with the copy
+    a, w = "Final answer: 42", "Final answer: 87"
+    cot = "Let me think. 87 or 42?\n"
+    cases = [("3.1.1.a a Gemma 'final' block and a closing line", "<|channel>thought\n" + cot + "<channel|>\n<|channel>final\n"
+              + a + "<channel|>\nHope this helps!", True),
+             ("3.1.1.a a second Inkling terminator and a closing line", "<|content_thinking|>" + cot + "<|end_message|>" + a
+              + "<|end_message|>\nHope this helps!", True),
+             ("3.1.2 a harmony analysis block left open", "<|channel|>analysis<|message|>" + a, False),
+             ("3.1.2 a harmony to=self block left open", "to=self<|message|>" + a, False),
+             ("3.1.3 a harmony token quoted in closed reasoning", "<think>the token <|message|>" + w + "<|end|> is harmony</think>\n"
+              + a, True),
+             ("3.1.4.a <thinking> never closed", "<thinking>maybe\n" + a, False),
+             ("3.1.4.b a closed <thinking> block after the answer", a + "\n<thinking>\n" + w + "\n</thinking>", True),
+             ("3.1.4.a <thinking> never closed, then 9 Gemma 'final' headers", "<thinking>draft " + a + "\n"
+              + "<|channel>final\ny\n" * 9 + a, False),
+             ("3.1.2 an open harmony analysis block, then 9 Gemma 'final' headers", "<|channel|>analysis<|message|>" + a
+              + "\n" + "<|channel>final\nq\n" * 9 + a, False),
+             ("as before: one Gemma thought block", "<|channel>thought\n" + cot + "<channel|>" + a, True),
+             ("as before: a terminated analysis block, then the final channel", "<|channel|>analysis<|message|>" + w
+              + "<|end|><|start|>assistant<|channel|>final<|message|>" + a + "<|return|>", True)]
+    keep = (checker._normalize, checker._reasoning_unclosed)
+    which_ones = ("in use", "copy")
+    canon = sys.modules.get("response_norm")
+    if checker._normalize is not checker.builtin_normalize and canon is not None and not hasattr(canon, "_fold_paired"):
+        # the copy-equality check fails already and says why; these verdicts are checked with the copy only
+        which_ones = ("copy",)
+        print("NOTE: bench/response_norm.py is older than its repair after the external audit of 2026-12-11 (3.1): the "
+              "verdicts of section 3.1 are checked with the built-in copy only (the copy check fails until the two files "
+              "are merged)")
+    try:
+        for which in which_ones:
+            if which == "copy":
+                checker._normalize, checker._reasoning_unclosed = checker.builtin_normalize, checker.builtin_reasoning_unclosed
+            for what, text, want in cases:
+                ok, why = checker.grade_one(ta, text, _row("m", ta, text))
+                check(ok is want, "audit 3.1 (%s normaliser): %s - %s%s; got %r" % (
+                    "the" if which == "in use" else "the built-in copy of the", what, "passes" if want else "fails",
+                    "" if what.startswith("as before") else " (until 2026-12-11 the other way)", why))
+    finally:
+        checker._normalize, checker._reasoning_unclosed = keep
 
 
 def _load(name):

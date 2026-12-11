@@ -511,9 +511,13 @@ Beyond that the command line grades what it is given. It does not check under wh
 row was generated: a row made with a larger budget than the suite's (`meta.num_predict` 96000) is a
 finished answer for it. `bench/v2/aggregate.py` is the place where run conditions are compared, and
 it does not score a row without a stamp. `grade_one` on a row that records a transport failure
-(`ok_http` false) answers "no answer", whatever text the row holds, and `stop_kind` names no kind
-for such a row whatever its token count or stop reason says (since 2026-12-11; `bench/v2/aggregate.py`
-counted such a sample as "no answer" and as an unfinished generation - external audit, 4.3.c). The
+(`ok_http` false, or - since the second review of these repairs - a response that begins with
+`ERROR:`, the rule `bench/scoring.py` follows since its own repair of 2026-12-11) answers "no
+answer", whatever text the row holds, and `stop_kind` names no kind for such a row whatever its
+token count or stop reason says (since 2026-12-11; `bench/v2/aggregate.py` counted such a sample as
+"no answer" and as an unfinished generation - external audit, 4.3.c). A response with text, no
+positive token count and a stop reason other than `stop` (`error`, `unload`, ...) is an aborted
+generation, as `bench/scoring.py` reads it since that repair (until then it was graded). The
 questions are asked in one order in the four single-turn checkers: transport failure, damaged row,
 unfinished generation, empty response (since 2026-12-11; until then an empty response was named
 first here, so an empty reply at the cap read "empty response" - the verdict was FAIL either way;
@@ -522,7 +526,29 @@ first here, so an empty reply at the cap read "empty response" - the verdict was
 ### What the external audit of 2026-12-11 changed, and what it left
 
 The repairs above (4.3.c, 4.3.e, 4.3.f, 4.3.i) change no verdict on a row the v2 runners write;
-`selftest.py` checks each with the case that showed it (`test_audit_1211`). Left as they are:
+`selftest.py` checks each with the case that showed it (`test_audit_1211`). Repaired in the second
+review of 2026-12-11 (`test_audit_1211_review2`):
+
+- **The copy of `bench/response_norm.py`** (3.1.1.a, 3.1.2, 3.1.3, 3.1.4.a, 3.1.4.b). The copy in
+  `checker.py` follows the repair of `bench/response_norm.py` (commit b74ee36 of that repair): a
+  second Gemma-4 or Inkling-2 terminator ends a block that is not reasoning instead of erasing the
+  answer before it, and a Gemma `final` block is read as the answer; a harmony `analysis` or
+  `to=self` block that runs unterminated to the end is open reasoning (the reply ends inside it); a
+  harmony token quoted inside closed reasoning no longer replaces the reply; `<thinking> ...
+  </thinking>` is reasoning. The checker uses `bench/response_norm.py` itself wherever it is
+  importable, so the verdicts move with that file; until both are merged `selftest.py` fails the
+  comparison of the two copies and says why. (3.1.1.b concerns `bench/grader_reason.py` only: here
+  an unfinished generation fails before its text is read.)
+- **The cut before the normaliser.** Of the opening markers after the last closing one, all but
+  the last 8 were cut out, with the text between them, before the normaliser read the reply - a
+  guard from the time the normaliser removed `<think> ... </think>` with a lazy regex. It could cut
+  away the marker that opened the reasoning: `<think>` and a draft's `Final answer: 42`, followed by
+  8 Gemma `<|channel>final` headers, passed with the draft's answer (6 such forms on the code of
+  931675d; with the repaired normaliser also an open `<thinking>` or harmony `analysis` block). The
+  normaliser removes blocks in one pass since, so the reply is now read whole; `selftest.py` grades
+  50,000 unclosed markers of each dialect within its time limit.
+
+Left as they are:
 
 - **The reading of the final line** (4.2.a: `-\boxed{42}` and `-$42$` lose their sign; 4.2.b: an
   unevaluated `100 - (58)` or `x - 42` passes the operator test; 4.2.c: a negative denominator,
@@ -531,14 +557,12 @@ The repairs above (4.3.c, 4.3.e, 4.3.f, 4.3.i) change no verdict on a row the v2
   prompt asks for, and anything else is OPEN, not a guess. A repair of the reader now would change
   it while Benchmark v2.0 is being run with it, and reading `-3/-4` as 3/4 would widen what passes.
   Of the 607 reasoning rows of the v2 run the audit read, none has a final line of the form of 4.2.c.
-- **The copy of `bench/response_norm.py`** in this file (findings 3.1.1-3.1.4 of the audit: the
-  paired Gemma-4 and Inkling-2 markers, the harmony `analysis` channel, a harmony token quoted inside
-  a closed reasoning block, the `<thinking>` dialect). The checker uses `bench/response_norm.py`
-  itself wherever it is importable; the copy must stay equal to it, and `selftest.py` compares the
-  two. The repair belongs in `bench/response_norm.py` first and then, in the same change, here.
 
-`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
-holds the public set only (no live set): `selftest OK`, 16046 checks, 0 failures, exit code 0.
+`python -B selftest.py` after the second review of these repairs, run on 2026-12-11 in copies of
+the repository that hold the public set only (no live set): with the repaired
+`bench/response_norm.py` and `bench/scoring.py` beside it, `selftest OK`, 16120 checks, 0 failures,
+exit code 0; with the files of commit 931675d beside it, 1 of 16109 checks fails - the comparison of
+the copy with the older `bench/response_norm.py`, as it must until the two are merged.
 
 ### What the fourth review of 2026-12-08 changed, measured
 

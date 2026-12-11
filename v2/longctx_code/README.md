@@ -638,8 +638,8 @@ Each repair has checks in section L of `selftest.py` (`check_audit_1211`).
 | 4.2.j `_bindings` took every name anywhere in an assignment target as rebound: after a bug fix, a usage example `seen[quote] = quote("A")` or `CACHE[target] = 1` was read as the last rewrite of `quote` / `target`, and that block was run instead of the fix. | A name is bound only where it is stored to (also in a tuple, a list or a starred target); an item or an attribute assignment (`RATES["A"] = 5`, `o.x = 1`) changes the container it names; a name in the index or in front of the dot is read, not bound. | L |
 | 4.3.a A row whose `meta` is not an object ended `score()` in an `AttributeError` of `bench/scoring.py`. | The cell is not scored, by name (`?`, exit code 3); `grade_one` raises `UnreadableRow`, so `bench\v2\aggregate.py` stops with the message instead of counting a sample nobody graded. `damaged()` is unchanged (it is the same in the five checkers). | L |
 | 4.3.b `grade_one` passed a row with `ok_http` false that carried the right answer (a direct call only). | Such a row holds no answer, first of all questions. | L |
-| 4.3.c `stop_kind` named such a row `cap` or `length`; `aggregate.py` counted it as "no answer" and as an unfinished generation. | `stop_kind` is None for it, in the four single-turn checkers. | L |
-| 4.3 A finished row that names no token budget and carries a v1 tier was read here under the test's budget and by `bench/scoring.py` (through `bench/grader.py`) under the tier's budget. | `bench/grader.py` gets such a row with the budget this file used. | L |
+| 4.3.c `stop_kind` named such a row `cap` or `length`; `aggregate.py` counted it as "no answer" and as an unfinished generation. | `stop_kind` is None for it, in the four single-turn checkers; since the second review of 2026-12-11 also for a response that begins with `ERROR:` (the rule `bench/scoring.py` follows since its own repair), and `grade_one` answers "no answer" for it. A response with text, no positive token count and a stop reason other than `stop` (`error`, `unload`, ...) is aborted, as `bench/scoring.py` reads it since that repair (until then: finished, and graded). | K, L |
+| 4.3 A finished row that names no token budget and carries a v1 tier was read here under the test's budget and by `bench/scoring.py` (through `bench/grader.py`) under the tier's budget. | `bench/grader.py` gets such a row with the budget this file used. Second review of 2026-12-11: the check now grades such rows through `grade_one` (a test whose budget, 24,000, is above the 20,000 tokens of the tier `new`; a finished row of 22,000 tokens): the exact answer, prose and the exact answer, and prose and the reference fix pass, and each fails when the row is handed on as it was. | L |
 | 4.3.e, 4.3.f, 4.3.i Annulled tests, the order of the questions (transport failure, damaged row, unfinished generation, empty response), the exit codes and the order of the two files differed between the checkers. | One rule in the four single-turn checkers ("The command line"). | L |
 
 Left as they are, for the strict rule of reading (`../README.md`), which removes them by
@@ -651,8 +651,12 @@ takes it back) and 4.2.i (of two markers on one line the first is taken). 4.2.h 
 4.2.f are under "Known limits" already. A repair of the reader now would change it while
 Benchmark v2.0 is being run with it.
 
-`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
-holds the public set only (no live set): 1126 of 1126 checks passed, exit code 0.
+`python -B selftest.py` after the second review of these repairs, run on 2026-12-11 in copies of
+the repository that hold the public set only (no live set): 1133 of 1133 checks passed, exit code
+0, both with the files of commit 931675d beside it and with the repaired `bench/scoring.py`,
+`bench/grader.py` and `bench/response_norm.py` (where the stop-kind check of section K compares
+with the repaired `scoring.stop_kind` directly; with the older one it notes the rows it holds to
+the rule of the repair).
 
 ## Sizes
 

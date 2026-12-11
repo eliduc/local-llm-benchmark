@@ -583,7 +583,9 @@ def stop_kind_grid(test):
     rows = []
     for count in (None, 0, 1, 900, BUDGET - 1, BUDGET, BUDGET + 4000, "x", "900"):
         for where, reason in (("none", None), ("row", ""), ("row", "stop"), ("row", "length"), ("row", " LENGTH "),
-                              ("meta", ""), ("meta", "stop"), ("meta", "length"), ("meta", "Length")):
+                              ("meta", ""), ("meta", "stop"), ("meta", "length"), ("meta", "Length"),
+                              # a stop reason that is neither "stop" nor a length stop (the repair of 2026-12-11, 6.3)
+                              ("row", "error"), ("meta", "unload")):
             for response in ("some text", "", "   ", "ERROR: timeout", None):
                 for ok_http in (True, False, None):
                     for key in ("num_predict", "n_predict", "max_tokens"):
@@ -616,18 +618,53 @@ print(json.dumps(out))
 """
 
 
+def scoring_before_1211(scoring):
+    """True when bench/scoring.py predates its repair after the external audit of 2026-12-11 (6.3): it gives a stop
+    kind to a text 'ERROR: ...' at the token cap."""
+    return scoring.stop_kind({"tier": "v2_coding", "ok_http": True, "response": "ERROR: x", "eval_count": 10 ** 6,
+                              "meta": {"num_predict": 1000}}) is not None
+
+
+def stop_rule_1211(row, theirs, pre):
+    """What the checker's stop_kind must give for `row`, where scoring.stop_kind gives `theirs`. A transport failure
+    (ok_http false, or a text 'ERROR: ...') has no stop kind. From a scoring.py older than its repair after the
+    external audit of 2026-12-11 (6.3) the answer is also corrected where that repair changed it: text with no token
+    count (or 0) and a stop reason other than 'stop' or a length stop is aborted. With the repaired scoring.py its
+    answer stands - there the two files must agree on every row."""
+    resp = row.get("response")
+    if row.get("ok_http") is False or (isinstance(resp, str) and resp.startswith("ERROR:")):
+        return None
+    if pre and theirs is None and isinstance(resp, str) and resp.strip():
+        count = row.get("eval_count")
+        try:
+            zero = count is None or int(count) <= 0
+        except (TypeError, ValueError, OverflowError):
+            zero = False
+        reason = row.get("done_reason")
+        if reason is None:
+            reason = (row.get("meta") or {}).get("done_reason")
+        if zero and reason is not None and str(reason).strip().lower() not in ("", "stop"):
+            return "aborted"
+    return theirs
+
+
 def check_stop_kinds(tests, d):
     t = tests[next(iter(tests))]
     grid = stop_kind_grid(t)
-    # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind does not look
-    # at ok_http - v1 asks is_usable first - and bench/v2/aggregate.py asked the checker without it
-    differ = [r for r in grid
-              if checker.stop_kind(r, t) != (None if r.get("ok_http") is False else checker.scoring.stop_kind(r))]
+    # a transport failure (ok_http false, or a text 'ERROR: ...') has no stop kind (external audit 2026-12-11, 4.3.c,
+    # and the repair of bench/scoring.py, 6.3); text with no token count and a stop reason other than 'stop' is aborted
+    pre = scoring_before_1211(checker.scoring)
+    want = [stop_rule_1211(r, checker.scoring.stop_kind(r), pre) for r in grid]
+    differ = [r for r, w in zip(grid, want) if checker.stop_kind(r, t) != w]
+    held = sum(1 for r, w in zip(grid, want) if w != checker.scoring.stop_kind(r))
     kinds = {k: sum(1 for r in grid if checker.stop_kind(r, t) == k) for k in ("cap", "length", "aborted", None)}
     expect(not differ and all(kinds.values()),
-           "the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget, and is None on each "
-           "with ok_http false (a transport failure, audit 2026-12-11, 4.3.c) (cap %d, length %d, aborted %d, finished %d)"
-           % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"], kinds[None]), differ[:2])
+           "the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget - None on a "
+           "transport failure (ok_http false or a text 'ERROR: ...'), 'aborted' on text with no token count and a stop "
+           "reason other than 'stop' (audit 2026-12-11, 4.3.c and 6.3) (cap %d, length %d, aborted %d, finished %d)%s"
+           % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"], kinds[None],
+              "" if not pre else "; bench/scoring.py is older than its repair of 2026-12-11 (6.3): %d rows were held to "
+              "the rule of that repair instead of to its answer" % held), differ[:2])
     bare = {"tier": "v2_coding", "ok_http": True, "response": "text", "eval_count": BUDGET}
     expect(checker.stop_kind(bare, t) == "cap" and checker.scoring.stop_kind(bare) is None
            and checker.stop_kind(dict(bare, eval_count=BUDGET - 1, done_reason="stop"), t) is None
@@ -1177,14 +1214,42 @@ def check_audit_1211(tests_path, tests, d):
     expect(kinds == [None, None, None],
            "audit 4.3.c: stop_kind of a row with ok_http false is None at the cap and with done_reason length "
            "(aggregate.py counted it as 'no answer' AND as an unfinished generation)", kinds)
-    # 4.3 (budget): a finished row that names no budget is graded under the budget this file used
-    v1_tier = {"tier": "new", "ok_http": True, "response": ref, "eval_count": BUDGET - 7000, "meta": {}}
-    got = checker.grade_one(t, ref, v1_tier)
-    expect(checker.stop_kind(v1_tier, t) is None and checker.scoring.is_truncated(v1_tier) and got[0],
+    # 4.3 (budget): a finished row that names no budget is graded under the budget this file used. The reply has
+    # prose in front of its code: bench/grader.py grades a reply that OPENS with a code fence whole even when it
+    # reads the row as cut (its rule 2b), so the bare reference would pass with and without the repair (second
+    # review of 2026-12-11: the first form of this check did not fail on the code of 931675d).
+    prose = "Here is the solution.\n\n" + ref
+    v1_tier = {"tier": "new", "ok_http": True, "response": prose, "eval_count": BUDGET - 7000, "meta": {}}
+    got = checker.grade_one(t, prose, v1_tier)
+    keep_view = checker.graded_view
+    try:
+        checker.graded_view = lambda row, test: row          # the row handed on as it was until 2026-12-11
+        bypassed = checker.grade_one(t, prose, v1_tier)
+    finally:
+        checker.graded_view = keep_view
+    expect(checker.stop_kind(v1_tier, t) is None and checker.scoring.is_truncated(v1_tier) and got[0] and not bypassed[0],
            "audit 4.3: a row of %d tokens that names no budget and carries the v1 tier 'new' is finished under the "
-           "test's budget of %d; bench/grader.py is handed the row with that budget and grades the answer (until "
-           "2026-12-11 bench/scoring.py read it under the tier's 20,000 tokens and the answer was erased)"
-           % (BUDGET - 7000, BUDGET), (checker.stop_kind(v1_tier, t), got))
+           "test's budget of %d; bench/grader.py is handed the row with that budget and grades the answer - prose and "
+           "then the code - which passes (handed on as it was until 2026-12-11, bench/scoring.py reads it under the "
+           "tier's 20,000 tokens and the answer is erased: FAIL)" % (BUDGET - 7000, BUDGET),
+           (checker.stop_kind(v1_tier, t), got, bypassed))
+    # second review of 2026-12-11 (6.3 of bench/scoring.py, followed here): a text 'ERROR: ...' is a transport failure;
+    # text with no token count and a stop reason other than 'stop' is aborted
+    err = dict(row_of("ERROR: timed out", "cap"))
+    err_len = dict(row_of("ERROR: timed out", "finished"), done_reason="length")
+    got = [checker.stop_kind(err, t), checker.stop_kind(err_len, t), checker.grade_one(t, err["response"], err)]
+    expect(got == [None, None, (False, checker.NO_ANSWER)],
+           "review 4.3.c: a text 'ERROR: ...' (ok_http true) has no stop kind at the cap or with done_reason length, and "
+           "holds no answer (aggregate.py reads it as no answer; until then it was also an unfinished generation)", got)
+    for reason in ("error", "unload"):
+        r = dict(row_of(ref, "finished"), eval_count=0, done_reason=reason)
+        got = (checker.stop_kind(r, t), checker.grade_one(t, ref, r))
+        expect(got[0] == "aborted" and got[1] == (False, UNFINISHED["aborted"]),
+               "review 6.3: text with 0 tokens and the stop reason %r is aborted, as bench/scoring.py reads it since its "
+               "repair (until then: finished, and graded)" % reason, got)
+    r = dict(row_of(ref, "finished"), eval_count=0, done_reason="stop")
+    expect(checker.stop_kind(r, t) is None and checker.grade_one(t, ref, r)[0],
+           "review 6.3: text with 0 tokens and the stop reason 'stop' is finished, as before", checker.grade_one(t, ref, r))
     # 4.3.f: the order of the questions - transport failure, damaged row, unfinished generation, empty response
     got = [checker.grade_one(t, "", dict(row_of("", "cap")))[1], checker.grade_one(t, "", dict(row_of("", "finished"), eval_count="abc"))[1],
            checker.grade_one(t, "", dict(row_of("", "finished")))[1]]

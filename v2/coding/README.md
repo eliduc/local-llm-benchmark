@@ -715,8 +715,8 @@ with the command line checks).
 | 4.1 `checker.py results.jsonl tests.json` (the order of the text checker) overwrote the tests file with the CSV table; the table was joined with commas by hand, so a model name with a comma shifted its columns. | The files are told apart by their names, in any order; a table to write that ends in `.json`/`.jsonl` or is a file read is a usage error (exit code 2); the table is written with the `csv` module to a temporary file and moved into place ("Commands"). |
 | 4.3.a A row whose `meta` is not an object ended `score()` and the command line in an `AttributeError` of `bench/scoring.py`. | The cell is not scored, by name (`?`, exit code 3); `grade_one` raises `UnreadableRow` with the reason, so `bench\v2\aggregate.py` stops with the message rather than counting a sample nobody graded. `damaged()` is not changed: it is the same in the five checkers. |
 | 4.3.b `grade_one` passed a row with `ok_http` false when it carried a full answer (a direct call; neither `bench/scoring.py` nor `aggregate.py` hands such a row on). | Such a row holds no answer: `no answer (transport failure or empty response)`, first of all questions - as in the reasoning and text checkers. |
-| 4.3.c `stop_kind` named such a row `cap` or `length` when its token count or stop reason said so; `aggregate.py` counted the sample as "no answer" and as an unfinished generation. | `stop_kind` is None for a row with `ok_http` false, in the four single-turn checkers. |
-| 4.3 A finished row that names no token budget and carries a v1 tier was held to the test's budget here and handed to `bench/grader.py` as it was; `bench/scoring.py` read it under the tier's budget (20,000 tokens for `new`) and erased an answer of 25,000 tokens. | `bench/grader.py` gets such a row with the budget this file used (`meta.num_predict` = `budget_tokens`); a row that names its budget is handed on unchanged. |
+| 4.3.c `stop_kind` named such a row `cap` or `length` when its token count or stop reason said so; `aggregate.py` counted the sample as "no answer" and as an unfinished generation. | `stop_kind` is None for a transport failure, in the four single-turn checkers: a row with `ok_http` false, and (second review of 2026-12-11, the rule `bench/scoring.py` follows since its own repair) a response that begins with `ERROR:`; `grade_one` answers "no answer" for both. A response with text, no positive token count and a stop reason other than `stop` (`error`, `unload`, ...) is aborted, as `bench/scoring.py` reads it since that repair (until then: finished, and graded). |
+| 4.3 A finished row that names no token budget and carries a v1 tier was held to the test's budget here and handed to `bench/grader.py` as it was; `bench/scoring.py` read it under the tier's budget (20,000 tokens for `new`) and erased an answer of 25,000 tokens. | `bench/grader.py` gets such a row with the budget this file used (`meta.num_predict` = `budget_tokens`); a row that names its budget is handed on unchanged. The check grades a reply with prose before its code, which fails when the row is handed on as it was (second review of 2026-12-11: a reply that opens with a code fence is graded whole by `bench/grader.py` even when it is read as cut, so the first form of the check passed on the code before the repair). |
 | 4.3.e A cell of an annulled test that could not be scored made the run INCOMPLETE and set the exit code. | It is listed with `(an annulled test: in no count)` and counts nowhere. |
 | 4.3.f The order of the questions differed between the checkers. | Transport failure, damaged row, unfinished generation, empty response - the same order in the four single-turn checkers. |
 | 4.3.i The exit codes differed between the checkers (here 1 for an unscored cell and 2 for an unreadable file; reasoning and text 3 and 1). | One scheme: 0, 1 nothing scored, 2 wrong command line, 3 a cell not scored ("Commands"). |
@@ -732,9 +732,12 @@ Not changed, and why:
   live set while Benchmark v2.0 is being run on the live set. It is listed under "Known issues"
   and is to be repaired with the next generation of the sets.
 
-`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
-holds the public set only (no live set): `SELFTEST OK`, exit code 0, 889 seconds; the public set
-generated again is the same, byte for byte.
+`python -B selftest.py` after the second review of these repairs, run on 2026-12-11 in copies of
+the repository that hold the public set only (no live set): `SELFTEST OK`, exit code 0, 159 named
+checks, both with the files of commit 931675d beside it and with the repaired `bench/scoring.py`,
+`bench/grader.py` and `bench/response_norm.py` (where the stop-kind check compares with the
+repaired `scoring.stop_kind` directly; with the older one it names the rows it holds to the rule of
+the repair); the public set generated again is the same, byte for byte.
 
 ## Originality, and replacing a leaked instance set
 

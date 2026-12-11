@@ -380,8 +380,12 @@ score]`. Exit code 0; 1 nothing was scored (the tests file cannot be read - unti
 file is not UTF-8, a line of it is not JSON, rows of another instance set); 2 a wrong command line; 3 a cell of a
 test that is not annulled could not be scored. `grade_one` asks in the order transport failure, damaged row,
 unfinished generation, empty response (until then an empty response was named first, so an empty reply at the cap
-read "empty response"; the verdict was FAIL either way); `stop_kind` names no kind for a row with `ok_http` false
-(`bench/v2/aggregate.py` counted such a sample as "no answer" and as an unfinished generation).
+read "empty response"; the verdict was FAIL either way); `stop_kind` names no kind for a transport failure - a row
+with `ok_http` false or a response that begins with `ERROR:` (`bench/v2/aggregate.py` counted such a sample as "no
+answer" and as an unfinished generation; the `ERROR:` text since the second review of these repairs, the rule
+`bench/scoring.py` follows since its own repair of 2026-12-11). A response with text, no positive token count and a
+stop reason other than `stop` (`error`, `unload`, ...) is an aborted generation, as `bench/scoring.py` reads it since
+that repair (until then it was graded as finished).
 
 ### What the external audit of 2026-12-11 changed in the reading, and what it left
 
@@ -391,7 +395,10 @@ them is a question of reading leniently, and `selftest.py` checks each with the 
 
 - **A field of the work brief given twice with two values** (4.4.e): `OWNER: A` and then `OWNER: B` passed on the
   first one. Now the brief fails ("field OWNER is given twice, with two values"); the same for `TITLE` and `DUE`. The
-  same value twice (in another letter case, or a date in another notation) is read as before.
+  same value twice (in another letter case, or a date in another notation) is read as before. Under `STEPS` a line
+  that begins with `Due:`, `Title:` or `Owner:` is a step when it carries a list marker (`- Due: ...`), and also when
+  the steps carry none; only when the steps are numbered is such a line without a number a second field (second
+  review of 2026-12-11: the first form of the check failed a brief whose bulleted step began with `Due:`).
 - **A number in bold** (4.4.f): `**1.** Close valve VA-63` was not taken for a numbered line. A step of the brief
   that is only a code (`**1.** VA-63`) passed although `1. VA-63` fails, and exact lines and timeline lines numbered
   that way failed. A marker in `*` or `_` emphasis is now a marker.
@@ -402,6 +409,22 @@ them is a question of reading leniently, and `selftest.py` checks each with the 
   `#`, `/* */`) between its brackets, or written with keys without quotes, the draft before it was graded - a wrong
   final value passed on a right draft. Now such a final value is a broken final answer and fails, as a final value
   with a trailing comma, single quotes or a missing bracket did already, and as the same value alone always did.
+  Second review of 2026-12-11: the first form of the pattern read a run of `//` or `#` in more than one way and its
+  time grew exponentially (`[` and 20 pairs `//`: 28 s); each comment is now read in one way only, the opener is
+  looked at over its next 1,000 characters, and `selftest.py` times the runs that showed it. A remark on the shape of
+  the answer with keys without quotes before the name of a type (`Shape used: [{region: str, units: int}]`) is no
+  final answer and does not fail a right reply. Known limits, both failing closed: a remark of that kind whose keys
+  stand in quotes (`[{"region": str}]`) is still read as a broken final, as before 2026-12-11; a broken final whose
+  bare keys stand before type-like bare values, or whose first key lies more than 1,000 characters after its
+  bracket, is not recognised and the draft before it is graded, as before 2026-12-11.
+- **The copy of `bench/response_norm.py`** (3.1.1.a, 3.1.1.c, 3.1.2, 3.1.3, 3.1.4.a, 3.1.4.b; second review of
+  2026-12-11). The copy in `checker.py` follows the repair of `bench/response_norm.py` (commit b74ee36 of that
+  repair): a second Gemma-4 or Inkling-2 terminator ends a block that is not reasoning instead of erasing the answer
+  before it, and a Gemma `final` block is read as the answer; a harmony `analysis` or `to=self` block that runs
+  unterminated to the end is open reasoning; a harmony token quoted inside closed reasoning no longer replaces the
+  reply; `<thinking> ... </thinking>` is reasoning. The checker uses `bench/response_norm.py` itself wherever it is
+  importable, so the verdicts move with that file; until both files are merged `selftest.py` fails the comparison of
+  the two copies and says why.
 
 Left as they are:
 
@@ -412,14 +435,12 @@ Left as they are:
 - 4.4.h: `[] (no conflicts)` fails as "no JSON array" while `[]` passes. No list task of the suite has the empty list
   for its answer (0 of 186 over 31 generated sets and the public one; c01 plants five conflicts), so the FAIL is right
   in substance; the reply also breaks the prompt's "JSON only".
-- The copy of `bench/response_norm.py` in `checker.py` (findings 3.1.1-3.1.4 of the audit: the paired Gemma-4 and
-  Inkling-2 markers, the harmony `analysis` channel, a harmony token quoted inside a closed reasoning block, the
-  `<thinking>` dialect). The checker uses `bench/response_norm.py` itself wherever it is importable; the copy must
-  stay equal to it, and `selftest.py` compares the two. The repair belongs in `bench/response_norm.py` first and then,
-  in the same change, here.
+- 3.1.1.b (the close-only Inkling form in `bench/grader.py`'s v1 path) is not a question of this checker.
 
-`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that holds the public set
-only (no live set): `ALL 27751 CHECKS PASSED`, exit code 0.
+`python -B selftest.py` after the second review of these repairs, run on 2026-12-11 in copies of the repository that
+hold the public set only (no live set): with the repaired `bench/response_norm.py` and `bench/scoring.py` beside it,
+`ALL 28293 CHECKS PASSED`, exit code 0; with the files of commit 931675d beside it, 1 of 28277 checks fails - the
+comparison of the copy with the older `bench/response_norm.py`, as it must until the two are merged.
 
 ## Originality
 
