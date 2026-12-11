@@ -12,6 +12,13 @@ Two things decide a run, in this order:
    fails by name - "damaged row: ..." - because question 1 cannot be answered for
    it; score() does not score its cell (DamagedCell), the command line shows the cell as ERROR.
    The same rule, in the same words, as in the other four checkers of bench/v2 (harness.damaged).
+   This suite adds one of its own (2026-12-11, external audit, 3.2.1 / 3.2.3): final_files that
+   is not a mapping of plain relative names to texts, or deleted_files that is not a list of such
+   names (harness.files_damaged) - a value that is not a text crashed the replay, and a name such
+   as "../x" was written outside the battery's directory before any container started.  Such a
+   row is "damaged row: ..." in every mode, and none of its files is written anywhere.  So is a
+   row whose meta is there and is not an object (4.3.a of the same audit: score() ended in an
+   AttributeError on it).
 1. Did every generation of the run FINISH BY ITSELF?  A run whose generation was cut - the
    output-token budget was spent ("cap"), the engine ended it with "length", the engine aborted
    it, or the run's wall clock cut it - is a FAIL without exception, whatever its files look
@@ -37,7 +44,9 @@ A row that has NO VERDICT in the way that was asked for never passes (no_verdict
     set's content; harness 1.6 writes it into every row, as every v2 runner does);
   * when a replay is asked for, a row that cannot be replayed - it carries no instance
     fingerprint, no final_files, or a truncated snapshot.  (--trust takes the recorded verdict
-    of such a row: that is what --trust asks for.)
+    of such a row: that is what --trust asks for - but not of a truncated row of a harness older
+    than 1.8.1, whose recorded verdict was taken on the cut snapshot instead of the tree the run
+    left: 2026-12-11, external audit, 3.3.a / 3.3.b.)
 grade_one answers such a row with (False, "NO VERDICT ..."); score() does not score its cell
 (UnscoredCell, like a mixed cell) and the command line shows the cell as ERROR, leaves it out
 of every mean, says how many rows of another instance set it refused, and ends with exit code
@@ -45,7 +54,19 @@ of every mean, says how many rows of another instance set it refused, and ends w
 the public set scored against the live tests file was printed as a table of the live set.
 
 When the place a replay runs in fails while it is in use - docker creates no container, loses
-its daemon ... (harness.Isolation._container) - nothing is scored: exit code 2, no table.
+its daemon ... (harness.Isolation._container) - nothing is scored: exit code 1, no table.
+
+Exit code - the scheme of the four other checkers of bench/v2 (since 2026-12-11, external audit
+4.3.g / 4.3.i; until then this program said 2 for a missing results file and for a failed
+isolation, 0 after skipping lines that were not rows, and ended in a traceback on a tests file
+or a results file it could not read):
+  0  every cell was scored;
+  1  nothing was scored: a tests or results file that is not there or cannot be read (not
+     UTF-8), a line of the results file that is not a row (not JSON, not an object, a meta that
+     is not an object, a model or test id that is not a text - the message names the lines), or
+     the place the replay is to run in fails (its start-up check, or a container while in use);
+  2  the command line is wrong (argparse), or does not say where a replay may run (above);
+  3  a cell of a task that is not annulled could not be scored: shown as ERROR, in no mean.
 
 A replay EXECUTES files a model wrote, so it needs to be told where (as harness.py does):
 
@@ -148,6 +169,12 @@ def grade_one(test, response, row=None, replay=True, isolation=None):
     if bad:
         # asked of the row as it is stored, before scoring_view: whether the run spent its budget cannot be told
         return False, "damaged row: %s - whether the generation finished cannot be told" % bad
+    bad = harness.files_damaged(row)
+    if bad:
+        # final_files / deleted_files that this harness cannot have written (a value that is not a text,
+        # a name such as "../x"): nothing of them is written anywhere, in any mode (external audit
+        # 2026-12-11, 3.2.1 and 3.2.3)
+        return False, "damaged row: %s - the files of the run cannot be rebuilt" % bad
     row = harness.scoring_view(row)         # the same row whichever way the caller came (see scoring_view)
     meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
     recorded = meta.get("hidden") if isinstance(meta.get("hidden"), dict) else None
@@ -187,15 +214,21 @@ def no_verdict(test, row, replay=True):
     In every mode: the row was produced from another instance of the task than `test` (its
     meta.instance is another fingerprint, or its meta.tests_seed is another seed entry than the
     one of the tests file `test` was loaded from): its files and the verdict the harness
-    recorded belong to another repository.
+    recorded belong to another repository.  And (since 2026-12-11) its final_files /
+    deleted_files are not what this harness writes (harness.files_damaged): the row is damaged.
     With replay=True: the row cannot be replayed - no instance fingerprint, no final_files, or a
-    snapshot that was truncated.  With replay=False: the row holds no recorded verdict.
+    snapshot that was truncated.  With replay=False: the row holds no recorded verdict, or it is
+    a row of a harness older than 1.8.1 whose snapshot was truncated - its recorded verdict was
+    taken on the cut snapshot, not on the tree the run left (external audit 2026-12-11, 3.3.b).
     A transport failure is no run (None), and an unfinished generation of the right instance
     fails by rule without its files being looked at (None).
     grade_one never passes a row for which this returns a text; score() does not score its cell.
     """
     if not isinstance(row, dict) or row.get("ok_http") is False:
         return None
+    bad = harness.files_damaged(row)
+    if bad:
+        return "damaged row: %s" % bad
     meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
     have = meta.get("instance")
     if have is not None and have != harness.instance_id(test):
@@ -210,6 +243,13 @@ def no_verdict(test, row, replay=True):
     if not replay:
         if not isinstance(meta.get("hidden"), dict):
             return "the row holds no recorded verdict (meta.hidden), and no replay was asked for"
+        if meta.get("final_files_truncated"):
+            made_by = harness.harness_version(meta.get("harness"))
+            if made_by is None or made_by < harness.FULL_TREE_VERDICT_SINCE:
+                return ("the final_files snapshot of the row was truncated, and the row was written by %s: before "
+                        "agentic-harness/1.8.1 the recorded verdict was taken on the cut snapshot, not on the tree the "
+                        "run left - replay cannot help either (the tree cannot be rebuilt)"
+                        % (meta.get("harness") or "a harness that does not name itself"))
         return None
     if have is None:
         return ("the row carries no instance fingerprint (meta.instance), so it is not known which repository its "
@@ -238,8 +278,9 @@ class NoVerdictCell(UnscoredCell):
 
 class DamagedCell(UnscoredCell):
     """A row of the cell is damaged (harness.damaged): a token count or a recorded budget that is
-    not a whole number, or a recorded budget that is not positive.  A file to repair, not a failed
-    sample: the cell has no score."""
+    not a whole number, or a recorded budget that is not positive - or (harness.files_damaged,
+    since 2026-12-11) final_files / deleted_files that the harness cannot have written.  A file to
+    repair, not a failed sample: the cell has no score."""
 
 
 def _scoring():
@@ -325,7 +366,9 @@ def load_rows(path, skipped=None):
     (and, when `skipped` is a list, recorded there as (line number, why)): a line that is not
     JSON, JSON that is not an object (null, a list, a number, a text), an object whose "meta" is
     neither an object nor null, or whose model / test id is not a text.  (Until harness 1.5 the
-    last three ended the command line in a traceback.)"""
+    last three ended the command line in a traceback.)  The command line scores nothing when a
+    line was skipped (exit code 1, since 2026-12-11: external audit 4.3.g); a caller of this
+    function decides for itself what a skipped line means."""
     rows = []
     # utf-8-sig: a file that begins with a byte-order mark (one that Windows PowerShell 5.1 rewrote
     # with "-Encoding utf8", e.g. to remove rows) is read like one without. Opened as plain utf-8,
@@ -338,7 +381,7 @@ def load_rows(path, skipped=None):
             why = None
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):        # RecursionError: nested deeper than the decoder goes
                 why = "is not JSON"
             else:
                 if not isinstance(row, dict):
@@ -380,7 +423,8 @@ def score(tests, rows, replay=True, arm=None, isolation=None, errors=None, use_s
     isolation: where a replay executes the files (see grade_one).
     errors: three kinds of cell have no score (UnscoredCell): one that mixes rows with and without
     a sample index or holds a sample index that is not a whole number (MixedCell); one that holds a
-    damaged row (DamagedCell; harness.damaged - asked of every row of the cell); and one in which
+    damaged row (DamagedCell; harness.damaged and harness.files_damaged - asked of every row of the
+    cell, so a row whose meta is not an object is one, not an AttributeError); and one in which
     a scored sample has no verdict (NoVerdictCell; see no_verdict: a row of another instance set,
     or - when a replay is asked for - a row that cannot be replayed). With errors=None (default)
     the first such cell raises; with a dict, such cells are left out of the result and recorded
@@ -412,7 +456,9 @@ def score(tests, rows, replay=True, arm=None, isolation=None, errors=None, use_s
             def grade(row, t=by_id[tid]):
                 return grade_one(t, row.get("response"), row, replay=replay, isolation=isolation)
             try:
-                broken = [b for b in (harness.damaged(r) for r in cell_rows) if b]
+                # harness.damaged (the token count and budget: the same function in the five checkers) and,
+                # for this suite, files the harness cannot have written (harness.files_damaged, 2026-12-11)
+                broken = [b for b in (harness.damaged(r) or harness.files_damaged(r) for r in cell_rows) if b]
                 if broken:
                     raise DamagedCell("cell %r / %r: a row of the cell is damaged (%s) - the file is damaged"
                                       % (model, tid, broken[0]))
@@ -496,7 +542,7 @@ def main(argv=None):
             only = (" There is only %s - error rows of runs that have no result; run the same harness command "
                     "again to fill the cells." % os.path.basename(side))
         print("checker.py: there is no results file at %s.%s Nothing was scored." % (results_path, only), file=sys.stderr)
-        return 2
+        return 1
     iso = None
     if not a.trust:
         if a.isolation is None:
@@ -509,29 +555,63 @@ def main(argv=None):
                   "or give --trust to score the verdicts the harness recorded, executing nothing.\n"
                   "Nothing was scored." % " ".join(harness.DOCKER_LIMITS), file=sys.stderr)
             return 2
-        try:
+        try:                        # what the command line says about the isolation (no container yet)
             iso = harness.Isolation(a.isolation, accepted_by=a.accept_no_isolation,
                                     image=a.docker_image if a.isolation == "docker" else None)
-            iso.preflight()
         except harness.IsolationError as e:
             print(str(e).replace("Nothing was run.", "Nothing was scored."), file=sys.stderr)
             return 2
-    doc = harness.load_tests(tests_path)
-    tests = doc["tests"]
+    # The two files, read before any container is started (2026-12-11, external audit 4.3.g / 4.3.i):
+    # a file that cannot be read, or a line of the results file that is not a row, scores NOTHING -
+    # exit code 1.  Until then such a line was skipped with a warning and the rest scored with exit
+    # code 0: a row left out is a sample left out, and a cell could score higher than the file warrants.
+    try:
+        doc = harness.load_tests(tests_path)
+        tests = doc["tests"]
+        if not isinstance(tests, list) or not all(isinstance(t, dict) and isinstance(t.get("id"), str) for t in tests):
+            raise ValueError("its \"tests\" is not a list of tests with a text id")
+    except SystemExit as e:                         # harness.load_tests: the file is not there (and how to make it)
+        print("checker.py: %s Nothing was scored." % e, file=sys.stderr)
+        return 1
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
+        print("checker.py: %s is not a tests file that can be read (%s: %s). Nothing was scored."
+              % (tests_path, type(e).__name__, str(e)[:200]), file=sys.stderr)
+        return 1
     skipped = []
-    rows = load_rows(results_path, skipped)
+    try:
+        rows = load_rows(results_path, skipped)
+    except (OSError, UnicodeDecodeError) as e:      # e.g. UTF-16, what ">" writes in a stock PowerShell 5.1
+        print("checker.py: %s cannot be read as UTF-8 text (%s: %s). Nothing was scored. Store the file as UTF-8 "
+              "and run again." % (results_path, type(e).__name__, str(e)[:200]), file=sys.stderr)
+        return 1
+    if skipped:
+        print("checker.py: %d line(s) of %s are not rows (line %s: %s%s). Nothing was scored: a line that cannot be "
+              "read is not left out, because it may be a failed sample, and without it a cell could score higher "
+              "than the file warrants. Repair or remove those lines and run again."
+              % (len(skipped), results_path, skipped[0][0], skipped[0][1],
+                 "; lines %s" % ", ".join(str(n) for n, _ in skipped[:10]) if len(skipped) > 1 else ""),
+              file=sys.stderr)
+        return 1
+    if iso is not None:
+        try:
+            iso.preflight()
+        except harness.IsolationError as e:
+            # the place the replay is to run in is not there: no verdict about any row
+            print(str(e).replace("Nothing was run.", "Nothing was scored."), file=sys.stderr)
+            return 1
     arm = None if a.arm == "all" else harness.arm_of(a.arm)
     errors = {}
     try:
         table = score(tests, rows, replay=not a.trust, arm=arm, isolation=iso, errors=errors)
     except harness.IsolationError as e:
         # The place the replay runs in failed while in use (docker created no container, lost its
-        # daemon, ...).  What it returned is no verdict about any row: no table, exit code 2.
+        # daemon, ...).  What it returned is no verdict about any row: no table, exit code 1 (2 until
+        # 2026-12-11, when the four other checkers of bench/v2 took the same scheme).
         if iso is not None:
             iso.sweep()
         print("checker.py: %s - the replay could not be run where it was told to; NOTHING WAS SCORED. Repair the stand "
               "and run the same command again." % e, file=sys.stderr)
-        return 2
+        return 1
     if iso is not None:
         iso.sweep()
     ids = [t["id"] for t in tests]
@@ -573,10 +653,7 @@ def main(argv=None):
                 left[harness.row_arm(r)] = left.get(harness.row_arm(r), 0) + 1
         print("%d row(s) of other sampling arms were left out: %s (--arm protocol | vendor | custom | all)" % (
             other, ", ".join("%s %d" % (w, left[w]) for w in sorted(left))))
-    if skipped:
-        print("WARNING: %d line(s) of %s are not rows and were skipped (line %s: %s)." % (
-            len(skipped), os.path.basename(results_path), skipped[0][0], skipped[0][1]))
-    own = {t["id"]: harness.instance_id(t) for t in tests}
+    own ={t["id"]: harness.instance_id(t) for t in tests}
     seed_entry = doc.get("seed")
 
     def of_another_set(r):

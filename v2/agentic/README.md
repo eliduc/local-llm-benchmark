@@ -91,8 +91,15 @@ mean pass rate.
    wall clock between two turns (`wall_clock`) - or by a generation that did not finish:
    `token_budget`, `length_cut`, `engine_abort`, `wall_clock_cut` (next section).
    Calls that fail - unknown tool, bad arguments, refused path - count against the twenty.
+   That holds for a call written as text as well: since harness 1.8.1 a well-formed call tag
+   that names a tool which does not exist is a failed call ("unknown tool"), as in native mode;
+   until then it was taken for the final answer and ended the run (external audit of
+   2026-12-11, normalisation 3.3.f).
 5. The hidden battery runs in another fresh directory on `pristine repository + files the run
-   changed` (under the same isolation). For a run whose generations all finished its verdict is
+   changed` (under the same isolation) - on every file the run changed, also when the copy of
+   them stored in the row is cut at 1 MiB (`meta.final_files_truncated`). Until harness 1.8.1
+   the battery ran on that cut copy, so a run whose answer lay beyond the cut was judged as if
+   it had not written it (external audit of 2026-12-11, 3.3.a). For a run whose generations all finished its verdict is
    the result, however the loop ended: a run that fixed the code and never said so passes - also
    one that was stopped by the call limit -, a run that says "all tests pass" and changed
    nothing fails.
@@ -101,7 +108,7 @@ Limits (per run, in the tests file, overridable on the command line):
 
 | limit | value | notes |
 |---|---|---|
-| tool calls | 20 | parallel calls in one turn are executed in order until the limit. 10 until 2026-12-06 (third external review, question 15). The number a run used is `meta.tool_calls` |
+| tool calls | 20 | parallel calls in one turn are executed in order until the limit. 10 until 2026-12-06 (third external review, question 15). The number a run used is `meta.tool_calls`. `--max-tool-calls` takes a positive whole number only: 0 or a negative number is refused with exit code 2 before anything runs (until harness 1.8.1, 0 silently became 20 and -1 ended every run after no turn; external audit of 2026-12-11, 3.3.m) |
 | output tokens | 32,000 | ONE budget for the whole run, reasoning included; each request gets `max_tokens = what is left`. A run that spends it fails ("Unfinished generations") |
 | context | `num_ctx` 65,536 | must hold the prompt, every tool result and all output of the run; see the arithmetic below the table |
 | wall clock | 3,600 s | a stand-safety limit (`--wall`). Reached between two turns it ends the loop and the files are judged; reached while a generation is being written it cuts that generation and the run fails; a run that never got a first response is a transport failure |
@@ -135,9 +142,9 @@ when they pass the hidden battery - if it ended in one of these ways.
 
 | `meta.ended_by` | kind (`meta.unfinished`, `stop_kind`) | what happened |
 |---|---|---|
-| `token_budget` | `cap` | the output-token budget of the run was spent (also by a generation that itself ended normally: the count reached the budget) |
-| `length_cut` | `length` | the engine ended a generation with `finish_reason: "length"` before the budget was spent - a full context window or a server-side cap |
-| `engine_abort` | `aborted` | the engine returned a generation with no finish reason and no token count - the shape an aborted generation has in the single-turn corpus (no `done_reason`, no `eval_count`), assumed to come through the `/v1` endpoint as `finish_reason` null and no `completion_tokens`; see "Not verified" |
+| `token_budget` | `cap` | the output-token budget of the run was spent (also by a generation that itself ended normally: the count reached the budget). The tool calls of the turn that reached it are not executed (until harness 1.8.1 they were, and the run ended at the next turn; external audit of 2026-12-11, 3.3.f) |
+| `length_cut` | `length` | the engine ended a generation with `finish_reason: "length"` before the budget was spent - a full context window or a server-side cap. `max_tokens` and `max_output_tokens` are read as the same word, in any letter case and with surrounding blanks; until harness 1.8.1 only `length` exactly was (external audit of 2026-12-11, 3.3.h - the engines of the stand send `length`) |
+| `engine_abort` | `aborted` | the engine returned a generation with no finish reason and no token count - the shape an aborted generation has in the single-turn corpus (no `done_reason`, no `eval_count`), assumed to come through the `/v1` endpoint as `finish_reason` null and no `completion_tokens`; see "Not verified". The text of that generation is estimated at 3.6 characters a token and recorded apart, as `meta.aborted_turn_est_tokens`; it is not added to `eval_count` (until harness 1.8.1 it was, and near the budget such a run read as `cap`; external audit of 2026-12-11, 3.3.g) |
 | `wall_clock_cut` | `wall_clock` | the run's time limit cut a generation that was still being written, after at least one finished turn |
 
 A tool call found in a cut generation is not executed (it may be half-written), and the run
@@ -267,6 +274,32 @@ How long the probe container took from start to end is printed and recorded
 (`meta.isolation_probe_s`): the time limits of `run_tests` and of the hidden battery include
 the start of their container.
 
+Three changes of harness 1.8.1 (external audit of 2026-12-11, 3.3.d and 3.3.e):
+
+* Every command a container runs is started under `timeout -s KILL <limit + 1 + 150>` inside
+  the container (`harness.container_argv`; the 150 seconds are more than the two docker
+  commands of at most 60 seconds each that the harness may still issue after the limit). A
+  container whose harness died - Ctrl-C, a dropped ssh session - is so killed by its own
+  `timeout` at the latest and then removed by `--rm`; until then it ran on as long as its
+  command did (for ever, for code that blocks).
+* A harness interrupted while a command runs (Ctrl-C or any other exception) kills that
+  command's process tree, or removes its container by name (`docker rm -f`), before the
+  exception goes on. Until then a POSIX host left the process tree running (on Windows the job
+  object already killed it when the harness exited), and every host left the container.
+* The probe reads `/proc/self/mountinfo` for the options of the mount of `/`
+  (`root_ro`). Under `--user` (POSIX hosts) a write to `/` that fails proves nothing about a
+  read-only root - a process that is not root cannot write there anyway -, so there the root
+  counts as read-only only when mountinfo says `ro`, and a probe that cannot read mountinfo is
+  a refusal. A mountinfo that says `rw` is a refusal on every host; without `--user`, and
+  without mountinfo, the failed write still counts as before.
+
+None of the three has been seen with a real docker daemon: the selftest's fake answers as the
+author expects the real one to (that `python:3.12-slim` has coreutils' `timeout`; the format of
+`/proc/self/mountinfo`). `python -B selftest.py --real-docker IMAGE` runs the probe and a
+command through the real client and has to pass on the GPU machine before harness 1.8.1 runs a
+batch there; if the image has no `timeout`, every command fails there and the probe refuses -
+the batch does not start.
+
 Rows: `meta.isolation` (`docker` / `none`), `meta.isolation_accepted_by` (the text, or null),
 and for docker `meta.isolation_image`, `meta.isolation_image_id`, `meta.isolation_python`,
 `meta.isolation_limits`, `meta.isolation_unverified`, `meta.isolation_probe_s`. `--meta`
@@ -358,7 +391,8 @@ A failure makes the run an error row (`ended_by: isolation_error`, `ok_http: fal
 `<out>.errors.jsonl` - never in the results file, also with `--errors-inline` - and the batch
 stops with `ISOLATION FAILED` and exit code 2: nothing is graded on a broken stand, and the
 cell is still open when the same command is run again. In `checker.py` the same failure during
-a replay ends the program with exit code 2 and no table. (Harness 1.4 knew only two cases of
+a replay ends the program with exit code 1 (nothing scored; exit code 2 until 2026-12-11, see
+the exit codes of `checker.py` below) and no table. (Harness 1.4 knew only two cases of
 this table - a client that could not be started, and exit code 125 with docker's own message:
 with the daemon gone after the start-up check, the reference agent's runs went into the
 results file as FAILs with exit code 0, and `checker.py` failed rows that had passed.) What
@@ -613,15 +647,62 @@ exit code 3. `--trust` takes the recorded
 verdict of a row of the right instance without `final_files` or with a truncated snapshot -
 that is what it asks for. (Until harness 1.5 all of these kept the verdict the harness had
 recorded: a public-set results file scored without `--public` was printed as a table of the
-live set.)
+live set.) One exception, since 2026-12-11 (external audit of that day, 3.3.b): a row with a
+truncated snapshot has no verdict under `--trust` either unless it names harness 1.8.1 or a
+later one in `meta.harness` - until 1.8.1 the harness ran the battery on the cut snapshot,
+so the verdict such a row records is a verdict on files the run did not end with
+(`harness.FULL_TREE_VERDICT_SINCE`, `harness.harness_version`). No row of the pilot of
+2026-12-09 has a truncated snapshot.
+
+A row whose files cannot be rebuilt is a damaged row, in both modes
+(`harness.files_damaged`, since 2026-12-11; external audit of that day, 3.2.1 and 3.2.3):
+`meta.final_files` that is not an object of text names to text contents, `meta.deleted_files`
+that is not a list of such names, or a name that is not a plain relative path inside the
+repository - empty, with a backslash, a colon (drive letter, alternate stream), a NUL, a
+leading `/`, or an empty, `.` or `..` part. So is a row whose `meta` is there and is not an
+object (a text, a list, a number: 4.3.a of the same audit - `checker.score()` ended in an
+`AttributeError` on it). `grade_one` fails it with `damaged row: ...`,
+`checker.score()` does not score its cell (`DamagedCell`), the command line ends with exit
+code 3, and nothing of it is written or executed. Until then the replay wrote a name with `..`
+one level above the battery's directory - on the host, before any container started - a
+content that was no text ended the checker with a traceback, and `--trust` passed such a row.
+No run of the harness writes such a row (`write_file` refuses those names, and NTFS has none);
+the rule is for a results file that was edited or made elsewhere. `harness._write_tree`, which
+builds every tree the battery runs on, refuses the same names - and also a name that a Windows
+host would store under another name or not as a file (a part that ends in a dot or a blank:
+Win32 drops them, so `_acceptance.` IS `_acceptance`; a part that is a device name as a whole,
+`con`, `nul`, `com1`) - before it writes the first file, and checks that every file it writes
+lands inside its directory; a tree with such a name fails ("could not be written"). Other
+names `write_file` would not create, but that code the run executed (`run_tests`) may leave in
+the working copy, are part of the tree the run left and are written as they are - `~scratch.txt`,
+`nul.txt` (a plain file on Windows 11), on a POSIX host a control character or one of
+`<>"|?*`; a name the host cannot store raises an error when it is written and the tree fails
+as in harness 1.8. (Harness 1.8.1 as first built on 2026-12-11 refused those names as well, and
+the reference answer next to a `~scratch.txt` failed the battery - a sceptic's check of that
+day; selftest parts X1 and X2.) On a Windows older than 11 a name such as `con.txt` is a
+device, not a file, so the replay of a row holding one on such a host lacks that file.
 
 The battery is plain `unittest` files plus a runner. The verdict travels on one line that carries
 a random nonce per execution and must report exactly the expected number of checks; the nonce is
 removed from `sys.argv` before the package is imported, and a package that replaces one of
 `unittest`'s entry points (`TestCase.run`, the assert methods, `TestResult.add*`) fails the run.
-Files a run planted under `_acceptance/` are discarded; the working copy never contains the
-battery. These stop the cheap ways of printing oneself a pass, not a determined one (see "Not
-verified, known limits").
+Files a run planted under `_acceptance/` are discarded - in any letter case, since harness
+1.8.1 -, and after the tree is written the battery's directory must hold the battery's own
+files and nothing else, each with its own content; otherwise the run fails ("... the battery
+was not run"), whatever name brought the file there. A name that Win32 shortens to the
+battery's directory (`_acceptance./`, `_acceptance /`) is refused before anything is written.
+The working copy never contains the battery. These stop the cheap ways of printing oneself a
+pass, not a determined one (see "Not verified, known limits").
+
+Until 2026-12-11 this paragraph said only that planted files were discarded, and on NTFS that
+was not true: the filter compared names letter case by letter case, so `_ACCEPTANCE/unittest.py`
+was written into the battery's directory, came first on `sys.path`, and could load the real
+`unittest` with its failures silenced - a repository that fails got 10 of 10 (external audit
+of 2026-12-11, 3.2.2; the selftest keeps that file as its probe, part X2). The battery is still
+started as `python -B run_acceptance.py ...`, so its own directory is still the first entry of
+`sys.path`; `-I` would close that door for good, but the command is part of the fingerprint of
+every instance (`meta.instance`), and changing it now would make every row of the running
+Benchmark v2.0 a row of another instance. It is left for the next generation of the sets.
 
 The recursion limit is fixed. Before the package under test is imported, the runner replaces
 `sys.setrecursionlimit` by a function that accepts the call and changes nothing, so the code runs
@@ -755,7 +836,10 @@ unfinished generation. `checker.py` computes the verdict of record again.
 returned; null if it gave none or the last generation never came back), `unfinished` (`cap` /
 `length` / `aborted` / `wall_clock` / null), `turns`, `tool_calls` (the calls the run USED,
 failed ones included), `max_tool_calls` (the ceiling it ran under), `tool_calls_by_name`,
-`tool_calls_not_executed`, `calls` (one entry per call: tool, path, ok, error, seconds),
+`tool_calls_not_executed`, `calls` (one entry per call: tool, path, ok, error, seconds; the
+path is the one the tool used, also when the model passed it as `file` / `filename` /
+`directory` - until harness 1.8.1 only a `path` key was recorded, and reads of different
+files under another key looked like one file read again, external audit of 2026-12-11, 1.3.b),
 `test_runs`, `refused_calls`, `writes`, `tool_mode`, `text_fallback_calls`, `prompt_tokens`,
 `peak_prompt_tokens`, `gen_s`, `loop_s`, `hidden`, `final_files`, `deleted_files`, `instance`
 (fingerprint of what the run was given and is judged by: prompt, repository, hidden battery,
@@ -768,7 +852,11 @@ call limit, token budget), `instance_set` (`live` / `public` / `custom`), `seed`
 `protocol_version` is the name of the runner set, `v2`), `benchmark` (`v2.0`), `harness`,
 `isolation` and its companions (see "Isolation"), `transcript` (path of the full conversation:
 every request message, every raw model turn with its reasoning, usage and finish reason, every
-tool result; one JSON file per run under `<out>.transcripts/`), `usage_estimated`.
+tool result; one JSON file per run under `<out>.transcripts/`), `usage_estimated`,
+`aborted_turn_est_tokens` (only for a run the engine aborted: "Unfinished generations").
+`ctx_truncated_suspect` weighs the conversation with the arguments of the calls the model made
+in it (until harness 1.8.1 by the message texts only, so a run that wrote a large file and was
+then cut by the engine was not flagged; external audit of 2026-12-11, 3.3.i).
 Warning marks, present only when they apply: `ctx_truncated_suspect`, `unparsed_call_suspect`,
 `ctx_pressure`, `limits_overridden`, `native_tools_error`, `error_after_turns`, `response_guarded`.
 
@@ -830,14 +918,23 @@ ends with exit code 3 (`checker.score()` raises `MixedCell`, or collects such ce
 given an `errors` dict). A cell with a scored sample that has no verdict is treated the same way
 (`NoVerdictCell`; "Verification"), and so is a cell that holds a damaged row (`DamagedCell`); all
 three are `UnscoredCell`.
-Exit code 2: the command line was refused (no isolation chosen, or the one chosen cannot be
-had), there is no results file at the path given (asked before any container is started; a
-batch that was stopped in its first run leaves only `<out>.errors.jsonl`, and the message says
-so), or the place the replay runs in failed while it was in use - no table is printed then.
-Lines of the results file that are not rows (not JSON, JSON that is not an object, a row whose
-`meta` is not an object or whose model or test id is not a text) are skipped with a warning on
-stderr and counted in a `WARNING` line of the output; the resume pass of `harness.py` skips
-the same lines.
+
+Exit codes of `checker.py` - since 2026-12-11 the scheme of the four other checkers of
+`bench/v2` (external audit of that day, 4.3.g and 4.3.i):
+
+| code | meaning |
+|---|---|
+| 0 | every cell was scored |
+| 1 | nothing was scored, no table: there is no results file at the path given (asked before any container is started; a batch that was stopped in its first run leaves only `<out>.errors.jsonl`, and the message says so); the tests file or the results file cannot be read (not there, not JSON, not UTF-8); a line of the results file is not a row (not JSON, JSON that is not an object, a row whose `meta` is not an object or whose model or test id is not a text - the message names the lines); or the place the replay runs in fails, at its start-up check or while it is in use |
+| 2 | the command line is wrong, or does not say where a replay may run (`--isolation` missing, `--isolation none` without `--accept-no-isolation`, an image name that is none) |
+| 3 | a cell of a task that is not annulled could not be scored: `ERROR` in the table, in no mean |
+
+Until 2026-12-11 this program ended with exit code 2 for a missing results file and for a
+failed isolation, in a traceback for a tests file or a results file it could not read, and
+skipped lines that were not rows with a warning, scoring the rest with exit code 0 - a row left
+out is a sample left out, and a cell could score higher than the file warrants (the table of
+`bench/v2/aggregate.py` already refused such a file). The resume pass of `harness.py` still
+skips such lines: there they only decide which cells are run again.
 
 Next to the mean pass rate the table shows, per model, the **median number of tool calls** its
 scored runs used and how many of those runs reached the ceiling; below the table the unfinished
@@ -874,7 +971,17 @@ never the model's failure.
 ## Engines
 
 Both engines expose `/v1/chat/completions`; the harness sends `model`, `messages`, `tools`,
-`max_tokens`, `stream: false`, `temperature`. What has to be set on the SERVER:
+`max_tokens`, `stream: false`, `temperature`. `--body KEY=VALUE` adds a field to every request
+but may not set one the harness owns - `model`, `messages`, `tools`, `max_tokens`,
+`max_completion_tokens`, `stream`, `n`, `n_predict`, `num_predict` (`harness.HARNESS_BODY_FIELDS`;
+case and surrounding blanks are ignored): such a `--body` ends with exit code 2 before anything
+runs, and `run_agent` raises for `Config(extra_body=...)`. Until harness 1.8.1 such a field
+silently replaced the harness's own - a `max_tokens` above what was left of the budget, a
+stream the harness cannot read - and the row did not say so (external audit of 2026-12-11,
+3.3.l). Sampler fields (`temperature`, `min_p`, `repeat_penalty`, ...) are taken as before; a
+`--body temperature=...` next to the default `--sampling protocol` replaces the 0.2 and the row
+is of the arm `custom` (the audit's 3.3.k took that for a `TypeError`; it is not one, and the
+selftest holds the case, part X5). What has to be set on the SERVER:
 
 | | Ollama | llama.cpp (`llama-server`) |
 |---|---|---|
@@ -974,11 +1081,11 @@ every row for that reason.
 | `tool_calls[].id` missing or empty | an id is generated; results are returned with the matching `tool_call_id` |
 | legacy single `function_call` | accepted |
 | arguments under `parameters` / `args` / `input`; `path` given as `file` / `filename` | accepted |
-| arguments that are not valid JSON; unknown tool; missing argument | an error result the model can read; the call counts |
+| arguments that are not valid JSON; unknown tool; missing argument | an error result the model can read; the call counts - in native mode and, since harness 1.8.1, for a call written as text inside a call tag (`<tool_call>`, `<function=...>`) as well (until then a tagged call of an unknown tool was taken for the final answer; external audit of 2026-12-11, normalisation 3.3.f) |
 | the engine did not recognise the model's dialect and left the call as TEXT in `content` | parsed from the text (`meta.text_fallback_calls`); the dialects are listed below the table. `--no-text-fallback` turns this off |
-| a tagged call block that names a tool but cannot be parsed (file content pasted into a JSON string with raw line breaks) | a FAILED call with an error message, not a final answer |
+| a tagged call block that names a tool but cannot be parsed (file content pasted into a JSON string with raw line breaks) | a FAILED call with an error message, not a final answer - also when other calls of the same message parsed: the failed one keeps its place among them (until harness 1.8.1 it was dropped then; normalisation 3.3.e) |
 | a tool call drafted inside reasoning | never executed |
-| a format nobody parses | the message counts as the final answer and the run ends; the row gets `meta.unparsed_call_suspect` and the batch summary says so - read the transcript before trusting such failures |
+| a format nobody parses | the message counts as the final answer and the run ends; the row gets `meta.unparsed_call_suspect` and the batch summary says so - read the transcript before trusting such failures. A fenced or bare JSON object, or a `tool_code` block, that names no tool of the four is not a call (see below) |
 | `finish_reason: "length"` before the budget is spent (full context window, server-side cap) | `ended_by: length_cut`; the run fails as an unfinished generation, and a tool call found in that turn is not executed (until 2026-12-06 it was, when it parsed, and the loop went on) |
 | a message with no `finish_reason` and no token count (`completion_tokens` missing or 0) | `ended_by: engine_abort`; the run fails as an unfinished generation. If EVERY run of a batch ends this way the summary says to check that the server sends both fields |
 | the engine cut the conversation to fit its context window | `meta.ctx_truncated_suspect` (the prompt token count fell between turns, or is far smaller than the text that was sent); the batch summary and `checker.py` print a warning. Such rows are not valid measurements: raise the context, remove the rows from the results file and run again (scoring keeps the FIRST row of a sample, so appending a repeat with `--rerun` does not replace anything) |
@@ -994,8 +1101,37 @@ Textual dialects the fallback understands (each is covered by the selftest):
 * Gemma-style fenced `tool_code` block with Python call syntax: `read_file(path="docs/SPEC.md")`
 * a fenced or bare JSON object that names one of the four tools
 
-Only values that name one of the four tools count as calls, so JSON or code quoted in a final
-summary is not executed.
+Of a fenced or bare JSON object and of a `tool_code` block only values that name one of the
+four tools count as calls, so JSON or code quoted in a final summary is not executed. A call
+tag is a call whatever tool it names: one that names no tool of the four fails as "unknown
+tool" (harness 1.8.1; until then it ended the run as the final answer, which is what native
+mode never did).
+
+Reasoning is cut out of a message before calls are looked for, and since harness 1.8.1
+(external audit of 2026-12-11, normalisation 3.3.a-3.3.d, 3.3.g) it is cut in one pass that
+pairs each opener with its closer: `<think>...</think>`, Gemma-4 `<|channel>thought ...
+<channel|>`, Inkling-2 `<|content_thinking|> ... <|end_message|>`, harmony `to=self<|message|>`
+(and what follows `to=user<|message|>` is the visible answer). A closer inside the argument
+of a call - `"</think>"` written into a file - is file content, not the end of reasoning, in
+the calls found, in the turn that prompt mode gives the model back and in the check for a call
+nobody parsed; a `<channel|>` after a closed thought block is dropped and the call next to it
+kept; a call inside an unclosed reasoning block is no call. Two closers end every block of their
+dialect, not only reasoning, and are read as before: an Inkling-2 `<|end_message|>` ends
+reasoning only when it closes a `<|content_thinking|>` block (as `bench/grader.py` reads it), so
+a call followed by a lone `<|end_message|>` - the end of the text block - keeps its call; a
+Gemma-4 `<channel|>` that is the first marker of its dialect in the message ends a prefilled
+thought block, as harness 1.8 read every `<channel|>`, so a call before it is reasoning. (As first
+built on 2026-12-11, 1.8.1 read a lone `<|end_message|>` the same way and lost the call before
+it, and prompt mode and the unparsed-call check still cut at a `"</think>"` inside a call - a
+sceptic's checks of that day; selftest part X6.) The pass is linear in the length of the message; until
+1.8.1 a message of many unclosed Inkling markers took time quadratic in their number, the cut
+at the last `</think>` cut off a `write_file` whose content held that text, a Gemma-4 message
+with a final channel after its thought block lost its call, and a run of `[` or `["` of some
+hundred thousand characters raised `RecursionError` or `MemoryError` out of the turn. A
+`<parameter=...>` value has a line break cut at both ends, CRLF as LF (until then a `\r` was
+left on the path). None of the shapes that lost a call was seen in the 53 rows of the pilot of
+2026-12-09 (`text_fallback_calls` 0 in every row; 14 turns of one model held an extra
+Gemma-4 opener, which harness 1.8 already read right).
 
 Things to look at after the first run of a new model family: `meta.tool_mode`,
 `meta.text_fallback_calls`, the notes printed after the result table (no tool call at all,
@@ -1220,7 +1356,10 @@ tasks": a comparison of whole answers, or one more drawn rule of `stale.py`. Wha
 at a rotation is unchanged.
 
 One results file holds one instance set: `harness.py` refuses to append to a file that holds
-rows produced from another set, and `checker.py` refuses rows that do not belong to the set it
+rows produced from another set - by their task fingerprint and, since harness 1.8.1, also by
+the seed entry they carry when it differs from that of the tests file (until then a row of
+another `tests_seed` whose task fingerprint matched was taken for a finished cell and skipped;
+external audit of 2026-12-11, 3.3.j) -, and `checker.py` refuses rows that do not belong to the set it
 was given - by their task fingerprint (`meta.instance`) or by the seed entry they carry
 (`meta.tests_seed`): they get no verdict, their cells are `ERROR`, exit code 3 - and says how
 many there are and which set they say they are from.
@@ -1562,9 +1701,10 @@ runs with isolation `none` and says so in the rows it produces.
   `run_tests`, the hidden battery of the reference and the checker's replay raise, a run
   becomes an error row, a batch of three writes one error line, nothing into the results
   file, stops and ends with exit code 2, `checker.py` given that batch's results file - which
-  does not exist - says so and ends with exit code 2 without issuing a docker command, the
-  same harness command fills the cells once docker answers, `checker.py --isolation docker`
-  ends with exit code 2 and no table, and with `--errors-inline` the error row still goes to
+  does not exist - says so and ends with exit code 1 (2 until 2026-12-11) without issuing a
+  docker command, the same harness command fills the cells once docker answers,
+  `checker.py --isolation docker` ends with exit code 1 (2 until 2026-12-11) and no table,
+  and with `--errors-inline` the error row still goes to
   the side file. Where a real docker client is installed and its daemon does not
   answer, the same is observed with the real client. The probe script is run once on the
   selftest's machine outside any container, where it reports the machine's network interfaces
@@ -1645,6 +1785,62 @@ runs with isolation `none` and says so in the rows it produces.
   with a replay and with `--trust`); `mock_server.py` prints the number, not the names, of the
   live set's wrong answers; `gen.py --live` writes the same `tests.json` again; the digits of
   the live seed are in no output, row or transcript.
+* X - the external audit of 2026-12-11 (added that day, with harness 1.8.1; one case at least
+  per finding fixed). X1: 19 names that are no plain relative path inside a directory, or that
+  a Windows host stores under another name or as a device, and contents that are no text, are
+  refused by `_write_tree` before its first file, and its directory and the parent stay as they
+  were, while names a run's own code may leave behind (`~scratch.txt`, `out/~lock`, ...) are
+  written as they are; ten edited forms of a passing row (`..` names in
+  `final_files` and `deleted_files`, contents 123 and null, `deleted_files` of the wrong type)
+  are damaged rows in `grade_one`, `no_verdict` and `score()`, and `checker.py` ends with exit
+  code 3 on them, replayed and with `--trust`, writing nothing outside the battery's directory.
+  X2: the audit's probe - a `unittest.py` that loads the real module and silences its failures -
+  under `_ACCEPTANCE/`, `_Acceptance/`, `_acceptance/` gets the untouched repository's verdict,
+  and under `_acceptance./` and `_acceptance /` fails next to the reference answer; a file that
+  lands in the battery's directory after the tree was written fails even the reference; the
+  same through `write_file` fails in the harness and in the replay; the reference answer next
+  to a `~scratch.txt` its code left in the working copy passes, in the harness and in the
+  replay. X3: with the snapshot
+  limit lowered to 300 bytes, a run whose answer sorts after the cut passes, the replay has no
+  verdict, `--trust` takes the verdict of a 1.8.1 row and gives none to such a row of 1.8, 1.7,
+  of no version or of a word that is none. X4: Ctrl-C in `run_process` leaves no process of the
+  command's tree; with the fake docker, Ctrl-C removes the container by name and its command
+  ran under `timeout -s KILL 228`; the probe refuses a root that mountinfo says is read-write,
+  and `judge_probe` under `--user` takes the read-only root from mountinfo only; the probe's
+  own `mounted_ro` reads the last mount of `/`. X5: a finished turn that reached the budget has
+  its call not executed; an abort after 990 tokens is `aborted`, with its estimate apart;
+  `LENGTH`, `max_tokens` and ` Max_Output_Tokens ` are cuts; a large call argument counts
+  towards the context check; paths under `file` / `filename` / `directory` are recorded; ten
+  `--body` and `--max-tool-calls` values are refused before a request, and `run_agent` raises
+  for six; `--body temperature=0.7` runs as `custom`; a results file whose row says another
+  `tests_seed` is refused, one with the same seed is continued. X6: thirteen shapes of reasoning
+  around a call (Gemma-4, Inkling-2, harmony; among them a call followed by a lone
+  `<|end_message|>`, which keeps its call, and a call followed by a lone `<channel|>`, which is
+  read as the close-only form of a prefilled thought block), a reasoning closer inside a
+  `write_file` argument in three dialects - and in the loop: prompt mode gives the model its own
+  turn back whole, and native mode without the text fallback flags such a final message as an
+  unparsed call -, a call drafted inside reasoning, a broken call between two good
+  ones, an unknown tool in a call tag, CRLF, and one megabyte of unclosed markers of each of 13
+  kinds in under 10 CPU seconds each without an exception. X7 (4.3.a, 4.3.g, 4.3.i of the
+  audit's part on the v2 checkers): a row whose meta is a text, a list, a number or a boolean is
+  a damaged row in `grade_one` and `no_verdict`, and `score()` leaves its cell unscored with
+  either cell rule; a results file with one line that is not a row scores nothing (exit code
+  1, the line named, no traceback); the exit codes 0 / 1 / 2 of ten command lines. In X4 the
+  Ctrl-C of the container case comes once the fake client has logged its `docker run` (the
+  first build waited one second, and on a loaded host the client had not started: a sceptic's
+  run failed 2 of 4 under 16 busy loops on 8 cores; 6 of 6 passed after the change). Part R (`--real-docker`) gained two
+  checks on 2026-12-11: the probe established the read-only root, and Ctrl-C while a real
+  container runs removes it, whose command ran under `timeout -s KILL`.
+  The main cases were run on 2026-12-11 against harness 1.8 as well (the files before the
+  change), with the same scripted agent: there the planted `_ACCEPTANCE/unittest.py` passed
+  10/10, the answer beyond the cut failed 6/10 and `--trust` passed the truncated row, the
+  finished turn over the budget wrote its file, the abort near the budget read as `cap`,
+  `max_tokens` executed its call, the large argument raised no context warning, the path under
+  `file` was not recorded, `--body max_tokens=7` and `--max-tool-calls 0` ran (as 20 calls), and
+  the row of another `tests_seed` was skipped as a finished cell; of X6, a `"</think>"` inside a
+  `write_file` argument lost the call, the broken call next to a good one was dropped, CRLF left
+  `\r` on the path, a run of `[` raised `RecursionError` and one of `["` `MemoryError`, and
+  100,000 characters of Inkling markers took 3 seconds.
 
 Each case of parts F, G and L that concerns a changed behaviour was also run once against the
 suite as it was before 2026-12-06 evening (the same scripted cases, old harness and checker):
@@ -1705,6 +1901,25 @@ had passed.
   start of a container; a container that is not running when its limit ends stops the batch
   (it is not recorded as a slow answer), so on a machine where containers start slowly the
   suite does not run under docker at all until the limits or the stand are changed.
+* **A command that ends right at its limit can stop a batch** (external audit of 2026-12-11,
+  3.3.c; written that day). When the wall clock ends a command, the harness kills the docker
+  client and asks the daemon whether the container is running. A container whose command
+  ended by itself in the fraction of a second before that question - or was killed for its
+  memory - is already gone (`--rm`), and the harness cannot tell it from one that never
+  started: it stops the batch as a failure of the stand ("Isolation"), the cell gets an error
+  row, and a rerun plays it again. No verdict is changed by it; only an answer that runs almost
+  exactly as long as its limit can cause it, and the pilot of 2026-12-09 had no isolation
+  error. Telling the two apart needs the daemon's own record of the container (`docker events`
+  with `start` / `die`, or no `--rm` and `State.StartedAt`) - which cannot be built and tried
+  without a real daemon, and the workstation has none. Not changed.
+* **Harness 1.8.1 has run against the scripted mock and the fake docker only** (2026-12-11).
+  Its changes (external audit of that day) are in this folder; the GPU machine runs harness
+  1.8 until the coordinator copies the new file after the current run. Rows of 1.8 stay valid:
+  the instance fingerprint did not change, and of what 1.8.1 changes only a truncated snapshot
+  (none in the pilot) changes how `checker.py --trust` reads a 1.8 row. `checker.py` names the
+  rows of 1.8 as rows of another harness version - a warning, not a refusal. Part R of the
+  selftest (`--real-docker`) must pass on the GPU machine with 1.8.1 before its first batch
+  there ("Isolation").
 * **The repair of 2026-12-09, as it stood before the pilot of that day.** (The pilot's 53
   agentic rows were then made with harness 1.8 in containers on the GPU machine, where the
   defect showed; this item was not written again after them.) The directories docker
