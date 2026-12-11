@@ -1201,6 +1201,12 @@ def _prose_mention(t, start, end, nxt, v, records):
 
 _LIKE_ARRAY = re.compile(r"\[\s*[{\[]")
 _LIKE_OBJECT = re.compile(r"\{\s*[\"']")
+# What may stand between the brackets and the first key of a final answer that does not parse:
+# blanks and comments (// ..., /* ... */, # ...). The key itself may stand without quotes. (Until
+# 2026-12-11 only '[{"key":' and "[{'key':" were taken for a broken final, so a final array that
+# opened with a comment or wrote its keys without quotes was passed over and the draft above it
+# was graded - a wrong final answer passed when the draft was right; external audit 2026-12-11, 4.4.i.)
+_JSON_GAP = r"(?:\s|//[^\n]*|/\*.*?\*/|#[^\n]*)*"
 
 
 def json_answer(text, want, unwrap=False, records=False, keys=None):
@@ -1229,8 +1235,8 @@ def json_answer(text, want, unwrap=False, records=False, keys=None):
     # but is not valid JSON, is a broken final answer.
     like = _LIKE_OBJECT if want is dict else _LIKE_ARRAY
     if keys:
-        like = re.compile(r"%s\s*[\"'](?:%s)[\"']\s*:" % (r"\{" if want is dict else r"\[\s*\{",
-                                                         "|".join(re.escape(k) for k in keys)), re.I)
+        like = re.compile(r"%s%s[\"']?(?:%s)[\"']?%s:" % (r"\{" if want is dict else r"\[%s\{" % _JSON_GAP, _JSON_GAP,
+                                                         "|".join(re.escape(k) for k in keys), _JSON_GAP), re.I | re.S)
     after = found[0] if found else 0
     for p in reversed(broken):
         if p < after:
@@ -1425,7 +1431,11 @@ def answer_block(text, info=None):
     return [ln for ln, m in zip(raw, marks) if ln.strip() and m is None]
 
 
-_BULLET = re.compile(r"^\s*(?:[-*+]|\u2022|\u2013|\u2014|\(?\d{1,2}[.)])\s+")
+# A list marker, also in emphasis: "**1.**", "__2)__", "*3.*" (until 2026-12-11 a marker in bold was
+# not taken off, so "**1.**" was a word of the line - a step that is only a code passed in the brief,
+# a correct line had one word too many in exact_lines, and a timeline line did not start with its
+# time; external audit 2026-12-11, 4.4.f). _NUMBERED below already allowed the emphasis.
+_BULLET = re.compile(r"^\s*[*_]{0,3}(?:[-*+]|\u2022|\u2013|\u2014|\(?\d{1,2}[.)])[*_]{0,3}\s+")
 _NUMBERED = re.compile(r"^[\s*_]*\(?\d{1,2}[.)][*_]*\s+")
 
 
@@ -1542,7 +1552,13 @@ def g_conflicts(test, text):
     return True, "ok"
 
 
-_TIME24 = re.compile(r"^[\[(]?(\d{1,2}):(\d{2})(?::\d{2}(?!\d))?(?!\d)[\])]?[\s:,-]*(a\.?m\b\.?|p\.?m\b\.?)?", re.I)
+# "am" / "pm" make a 12-hour time only when they stand right behind it, with nothing but blanks
+# between ("07:00 PM", "07:00pm", "[07:00] p.m."). Behind a dash, a colon or a comma they open the
+# description: "14:00 - PM team signs off", "07:00: AM shift" (until 2026-12-11 these failed as
+# times "not in 24-hour form"; external audit 2026-12-11, 4.4.g). "07:00 PM team ..." still fails:
+# whether PM belongs to the time or to the description cannot be told, and read as a 12-hour time
+# it may name another hour than the one it shows.
+_TIME24 = re.compile(r"^[\[(]?(\d{1,2}):(\d{2})(?::\d{2}(?!\d))?(?!\d)[\])]?(?:[ \t]*(a\.?m\b\.?|p\.?m\b\.?))?", re.I)
 
 
 def g_timeline(test, text):
@@ -1640,6 +1656,17 @@ _LABEL = re.compile(r"^[\W_]*([A-Za-z]+)[\W_]*?:(.*)$")
 _LABEL_DASH = re.compile(r"^[\W_]*(title|owner|due|steps)\s*-\s+(.*)$", re.I)
 
 
+def _brief_value(lab, v):
+    """What a field of the brief says, for telling two copies of it apart: the owner by name, the
+    due date as a date (a text that holds none by its words), the title by its words."""
+    if lab == "OWNER":
+        return canon_name(v)
+    if lab == "DUE":
+        due, _ = one_date(v)
+        return due if due is not None else canon_text(v)
+    return canon_text(v)
+
+
 def g_brief(test, text):
     """Labelled fields in a fixed order (TITLE, OWNER, DUE) followed by STEPS in execution order."""
     block = answer_block(text)
@@ -1654,6 +1681,15 @@ def g_brief(test, text):
         lab = m.group(1).upper() if m else None
         if lab not in order and re.fullmatch(r"[\W_]*steps[\W_]*", s, re.I):
             lab, m = "STEPS", None
+        if lab in ("TITLE", "OWNER", "DUE") and lab in found:
+            # The field once more. With the same value it is read as before (an extra line); with
+            # another one the brief names two owners (dates, titles) and commits to neither (until
+            # 2026-12-11 the second was ignored and "OWNER: <right>" / "OWNER: <wrong>" passed;
+            # external audit 2026-12-11, 4.4.e).
+            again = clean(m.group(2)) if m else ""
+            if _brief_value(lab, again) != _brief_value(lab, found[lab]):
+                return False, "field %s is given twice, with two values: %s and %s" % (
+                    lab, _show(found[lab]), _show(again))
         if lab in order and lab not in found:
             found[lab] = clean(m.group(2)) if m else ""
             pos.append(lab)
@@ -1857,8 +1893,12 @@ def is_aborted(row, response=None):
 def stop_kind(test, row, response=None):
     """Why the generation is unfinished - "cap", "length", "aborted" - or None when it finished
     (or when there is no row to tell). The order is that of bench/scoring.py stop_kind: a token
-    count at the budget is the budget, whatever stop reason the row carries next to it."""
-    if not isinstance(row, dict):
+    count at the budget is the budget, whatever stop reason the row carries next to it.
+    A row that records a transport failure (ok_http false) holds no generation and has no stop
+    kind: None, whatever its token count or stop reason says (since 2026-12-11, external audit
+    4.3.c - bench/v2/aggregate.py counted such a sample as "no answer" AND as an unfinished
+    generation). The same in the four checkers of coding, long context, reasoning and text."""
+    if not isinstance(row, dict) or row.get("ok_http") is False:
         return None
     cap = budget(test, row)
     if cap:
@@ -1886,11 +1926,14 @@ def unfinished_reason(kind, test, row):
 
 
 def grade_one(test, response, row=None):
-    """(ok, reason) for one response; see the module docstring for the rules."""
+    """(ok, reason) for one response; see the module docstring for the rules. The order of the
+    questions is that of the four checkers of coding, long context, reasoning and text: transport
+    failure, damaged row, unfinished generation, empty response (since 2026-12-11; until then an
+    empty response was named first, and an empty reply at the token cap or on a damaged row read
+    "empty response" here while the coding checker named the cap or the damage - the verdict was
+    FAIL either way; external audit 4.3.f)."""
     if isinstance(row, dict) and row.get("ok_http") is False:
         return False, NO_ANSWER + " (transport failure)"
-    if not isinstance(response, str) or not response.strip():
-        return False, NO_ANSWER + " (empty response)"
     try:
         bad = damaged(row)
         if bad:
@@ -1898,6 +1941,8 @@ def grade_one(test, response, row=None):
         cut = stop_kind(test, row, response)
         if cut:
             return False, unfinished_reason(cut, test, row)
+        if not isinstance(response, str) or not response.strip():
+            return False, NO_ANSWER + " (empty response)"
         if _reasoning_flood(response) or reasoning_unclosed(response):
             return False, NO_ANSWER + ": the response ends inside its reasoning"
         text = normalize(response)
@@ -2074,12 +2119,18 @@ def score(tests, rows):
 
 
 def main(argv=None):
-    """CLI: python checker.py results.jsonl [tests.json] - per model the sum of the cell scores.
+    """CLI: python checker.py results.jsonl [tests.json] - per model the sum of the cell scores over
+    the tests that are not annulled (a test whose definition carries "annulled" is listed and
+    counts nowhere - since 2026-12-11, external audit 4.3.e). A sum over cells of unequal size, or
+    over a part of the tests, is marked INCOMPLETE - not a suite score.
 
-    Exit code 0; 1 when nothing is scored - the results file is not UTF-8, a line of it is not
-    JSON (named on stderr), or it holds rows of another instance set than the tests file (their
-    number is said); 3 when at least one cell could not be scored (it is listed as an ERROR and is
-    in no sum). A byte-order mark at the start of the results file is ignored."""
+    Exit code - one scheme in the four checkers of coding, long context, reasoning and text
+    (2026-12-11): 0; 1 when nothing is scored - the tests file cannot be read (until 2026-12-11: a
+    traceback), the results file is not UTF-8, a line of it is not JSON (named on stderr), or it
+    holds rows of another instance set than the tests file (their number is said); 2 for a wrong
+    command line; 3 when at least one cell of a test that is not annulled could not be scored (it
+    is listed as an ERROR and is in no sum). A byte-order mark at the start of the results file is
+    ignored."""
     import argparse
     ap = argparse.ArgumentParser(description="Score a results JSONL file with the text checker of Benchmark v2.0 "
                                              "(every cell by the cell rule of bench/scoring.py).")
@@ -2097,9 +2148,14 @@ def main(argv=None):
         print("checker.py: bench/scoring.py is not importable from %s - the cells are scored by the copy of its cell "
               "rule in this file (first usable row per sample, fraction over samples, no mixed cells)." % _BENCH,
               file=sys.stderr)
-    with open(a.tests, encoding="utf-8") as f:
-        doc = json.load(f)
-    tests = {t["id"]: t for t in doc["tests"]}
+    try:                                            # a tests file that cannot be read: a message, exit code 1
+        with open(a.tests, encoding="utf-8") as f:
+            doc = json.load(f)
+        tests = {t["id"]: t for t in doc["tests"]}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print("checker.py: %s is not a tests file that can be read (%s: %s) - nothing was scored"
+              % (a.tests, type(e).__name__, e), file=sys.stderr)
+        return 1
     rows = []
     # utf-8-sig, as the coding, reasoning and long-context checkers open their input: a results file
     # that begins with a byte-order mark (Windows PowerShell 5.1 writes one into every file it creates
@@ -2132,33 +2188,45 @@ def main(argv=None):
                  ", ".join("%d row(s) of set %r" % (n, k) for k, n in sorted(strangers.items()))), file=sys.stderr)
         return 1
     cells, errors = score(tests, rows)
+    annulled = [tid for tid in tests if tests[tid].get("annulled")]
+    counted = [tid for tid in tests if tid not in annulled]
+    if annulled:
+        print("annulled, in no sum and no count: " + ", ".join(annulled))
     unscored = 0
     for model in sorted(set(cells) | set(errors), key=str):
-        total, fails = 0.0, []
+        total, fails, ks = 0.0, [], set()
         for tid in tests:
             s = cells.get(model, {}).get(tid)
             if s is None:
                 continue
-            total += s["frac"]                  # the pass fraction of the cell
+            if tid not in annulled:
+                total += s["frac"]              # the pass fraction of the cell
+                ks.add(s["k"])
             if s["frac"] < 1:
                 why = s["lost"][0][:70]
                 if s["k"] > 1:
                     why = "%d of %d samples pass; first lost sample: %s" % (s["k"] - len(s["lost"]), s["k"], why)
-                fails.append("%s %.2f (%s)" % (tid, s["frac"], why))
+                fails.append("%s %.2f (%s)%s" % (tid, s["frac"], why, "  [annulled: in no sum]" if tid in annulled else ""))
         bad = [(tid, errors[model][tid]) for tid in tests if tid in errors.get(model, {})]
-        have = len(cells.get(model, {}))
+        hurt = [tid for tid, _ in bad if tid not in annulled]
+        have = sum(1 for tid in counted if tid in cells.get(model, {}))
+        ks = sorted(ks)
         note = ""
-        if bad:
-            note = "   [%d cell(s) NOT scored - see ERROR]" % len(bad)
-        elif have < len(tests):
+        if hurt:
+            note = "   [%d cell(s) NOT scored - see ERROR]" % len(hurt)
+        elif have < len(counted):
             # as the reasoning checker prints it: a sum over a part of the tests is not a suite score
-            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (have, len(tests))
-        print("%-60s %6.2f / %d%s" % (model, total, len(tests), note))
+            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (have, len(counted))
+        elif len(ks) > 1:
+            # cells of unequal size: the sum is not a suite score either (the coding and long-context
+            # checkers and aggregate.py say the same; external audit 2026-12-11, 4.3.i)
+            note = "   [INCOMPLETE: cells hold %d to %d samples - not a suite score]" % (ks[0], ks[-1])
+        print("%-60s %6.2f / %d%s" % (model, total, len(counted), note))
         for f_ in fails:
             print("      " + f_)
         for tid, problem in bad:
-            print("      ERROR %s: not scored - %s" % (tid, problem))
-        unscored += len(bad)
+            print("      ERROR %s: not scored - %s%s" % (tid, problem, "  [annulled: in no count]" if tid in annulled else ""))
+        unscored += len(hurt)
     return 3 if unscored else 0
 
 

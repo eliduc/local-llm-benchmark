@@ -462,10 +462,16 @@ the two differ is an error too ("cell rule drift"). `score_models` returns the p
 raises `MixedCell` instead of averaging such a cell.
 
 The command line prints, per model, the sum of the cell scores out of the number of tests of the
-instance file, marks a model that has rows for only a part of the tests `INCOMPLETE ... not a suite
-score`, lists the cells below 1.00 with the reason of the first lost sample, and lists a cell that
-cannot be scored as `ERROR` (exit code 3). A line of the results file that is not JSON stops the run
-(exit code 1): a skipped row could raise a cell's score. So does a results file that is not UTF-8
+instance file that are not annulled, marks a model that has rows for only a part of the tests, or
+whose cells hold different numbers of samples, `INCOMPLETE ... not a suite score`, lists the cells
+below 1.00 with the reason of the first lost sample, and lists a cell that cannot be scored as
+`ERROR` (exit code 3). A test whose definition carries `"annulled"` is listed (`annulled, in no sum
+and no count`) and counts nowhere: not in the sum, not in the number of tests, and a cell of it that
+cannot be scored does not set the exit code (since 2026-12-11; until then the field was not read
+here - external audit, 4.3.e; the cells of unequal size, 4.3.i). A tests file that cannot be read is
+one line on stderr and exit code 1 (until 2026-12-11 a traceback); a wrong command line is exit code
+2 - the one scheme of the four checkers of coding, long context, reasoning and text. A line of the
+results file that is not JSON stops the run (exit code 1): a skipped row could raise a cell's score. So does a results file that is not UTF-8
 (UTF-16 is what `>` writes in Windows PowerShell 5.1): one line on stderr, nothing scored, exit code 1.
 A cell with a row whose `meta` is not an object is an `ERROR` - with and without `bench/scoring.py`. So
 is a cell with a damaged row (`checker.damaged`): a token count or a recorded budget that is there and
@@ -505,7 +511,34 @@ Beyond that the command line grades what it is given. It does not check under wh
 row was generated: a row made with a larger budget than the suite's (`meta.num_predict` 96000) is a
 finished answer for it. `bench/v2/aggregate.py` is the place where run conditions are compared, and
 it does not score a row without a stamp. `grade_one` on a row that records a transport failure
-(`ok_http` false) answers "no answer", whatever text the row holds.
+(`ok_http` false) answers "no answer", whatever text the row holds, and `stop_kind` names no kind
+for such a row whatever its token count or stop reason says (since 2026-12-11; `bench/v2/aggregate.py`
+counted such a sample as "no answer" and as an unfinished generation - external audit, 4.3.c). The
+questions are asked in one order in the four single-turn checkers: transport failure, damaged row,
+unfinished generation, empty response (since 2026-12-11; until then an empty response was named
+first here, so an empty reply at the cap read "empty response" - the verdict was FAIL either way;
+4.3.f).
+
+### What the external audit of 2026-12-11 changed, and what it left
+
+The repairs above (4.3.c, 4.3.e, 4.3.f, 4.3.i) change no verdict on a row the v2 runners write;
+`selftest.py` checks each with the case that showed it (`test_audit_1211`). Left as they are:
+
+- **The reading of the final line** (4.2.a: `-\boxed{42}` and `-$42$` lose their sign; 4.2.b: an
+  unevaluated `100 - (58)` or `x - 42` passes the operator test; 4.2.c: a negative denominator,
+  `\frac{-3}{-4}` or `-3/-4` for 3/4, is not read and fails). The strict rule of reading
+  (`../README.md`) removes these by construction: a final line is read only in the one form the
+  prompt asks for, and anything else is OPEN, not a guess. A repair of the reader now would change
+  it while Benchmark v2.0 is being run with it, and reading `-3/-4` as 3/4 would widen what passes.
+  Of the 607 reasoning rows of the v2 run the audit read, none has a final line of the form of 4.2.c.
+- **The copy of `bench/response_norm.py`** in this file (findings 3.1.1-3.1.4 of the audit: the
+  paired Gemma-4 and Inkling-2 markers, the harmony `analysis` channel, a harmony token quoted inside
+  a closed reasoning block, the `<thinking>` dialect). The checker uses `bench/response_norm.py`
+  itself wherever it is importable; the copy must stay equal to it, and `selftest.py` compares the
+  two. The repair belongs in `bench/response_norm.py` first and then, in the same change, here.
+
+`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
+holds the public set only (no live set): `selftest OK`, 16046 checks, 0 failures, exit code 0.
 
 ### What the fourth review of 2026-12-08 changed, measured
 

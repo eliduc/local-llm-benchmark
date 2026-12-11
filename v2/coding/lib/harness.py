@@ -259,12 +259,28 @@ def cases_block(fn_name, cases, typed=False):
     (repr keeps tuples as tuples, so the model sees exactly the argument types the prompt names).
     typed=True also compares the TYPES inside the result (_T_kinds): for a prompt that promises
     them, where == alone would accept the integer 1 for the boolean True.
+    A case may carry "kwargs" (keyword arguments of the call), as failed_cases() reads them: when
+    one case of the table does, every row of the table carries a fifth field and the call passes
+    it. A table without kwargs is written exactly as before, character for character - the
+    tests files of every seed stay the same. (Until 2026-12-11 the kwargs of a case were dropped
+    here while failed_cases() passed them; no task gave any, c27 and c28 build their own tables;
+    external audit 2026-12-11, 6.1.g.)
     """
     rows = []
+    with_kwargs = any(c.get("kwargs") for c in cases)
     for i, c in enumerate(cases):
         label = "case %d (%s)" % (i + 1, c["label"])
         # %a, not %r: the table stays ASCII even when a case holds non-ASCII text (c02's digits)
-        rows.append("    (%a, %a, %a, %a)," % (label, tuple(c["args"]), c.get("want"), c.get("raises")))
+        if with_kwargs:
+            rows.append("    (%a, %a, %a, %a, %a)," % (label, tuple(c["args"]), c.get("want"), c.get("raises"),
+                                                     dict(c.get("kwargs") or {})))
+        else:
+            rows.append("    (%a, %a, %a, %a)," % (label, tuple(c["args"]), c.get("want"), c.get("raises")))
+    if with_kwargs:
+        return ("_T_cases = [\n" + "\n".join(rows) + "\n]\n"
+                "for _T_label, _T_args, _T_want, _T_raises, _T_kwargs in _T_cases:\n"
+                "    _T_run(_T_label, %s, _T_args, _T_want, _T_raises, _T_kwargs%s)\n"
+                % (fn_name, ", True" if typed else ""))
     return ("_T_cases = [\n" + "\n".join(rows) + "\n]\n"
             "for _T_label, _T_args, _T_want, _T_raises in _T_cases:\n"
             "    _T_run(_T_label, %s, _T_args, _T_want, _T_raises%s)\n"

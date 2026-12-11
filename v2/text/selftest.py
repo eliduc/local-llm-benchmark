@@ -2106,10 +2106,13 @@ def check_cli(suite, refs, wrongs, standalone=False):
                                 (row["meta"] if where == "meta" else row)["done_reason"] = done
                             n_rows += 1
                             mine, theirs = checker.stop_kind(ta, row, resp), scoring.stop_kind(row)
-                            if mine != theirs:
+                            # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind
+                            # does not look at ok_http, the checker does - v1 asks is_usable first, aggregate.py did not
+                            if mine != (theirs if ok_http else None):
                                 differ.append((row, mine, theirs))
-    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict; "
-          "first difference: %s" % (n_rows, differ[:1]))
+    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict, "
+          "and None on each of them with ok_http false (a transport failure: no answer, not an unfinished generation - external "
+          "audit 2026-12-11, 4.3.c); first difference: %s" % (n_rows, differ[:1]))
     return plain, mixed_print
 
 
@@ -2132,6 +2135,138 @@ print("STANDALONE checks=%d failures=%d printout=%s" % (
 for m in selftest.FAILS[:10]:
     print("  - " + m)
 """
+
+
+def check_audit_1211(suite, refs):
+    """The repairs after the external audit of 2026-12-11 (4.3.c, 4.3.e, 4.3.f, 4.3.i, 4.4.e, 4.4.f,
+    4.4.g, 4.4.i), each with the case that showed the defect - on the public instance set built in
+    memory. What stays as it was is checked too: the same value given twice, and '[] (no conflicts)'
+    (4.4.h, not changed: no list task of the suite has the empty list for its answer)."""
+    T = dict((t["id"], t) for t in suite["tests"])
+    row = {"tier": "v2_text", "ok_http": True, "eval_count": 500, "meta": {"num_predict": BUDGET, "done_reason": "stop"}}
+    g = lambda tid, text: checker.grade_one(T[tid], text, row)
+    ta = suite["tests"][0]
+    good_a = refs[ta["id"]]
+    # 4.3.c / 4.3.f: a transport failure has no stop kind; the order of the questions
+    capped = dict(_row("m", ta, ""), eval_count=BUDGET)
+    kinds = [checker.stop_kind(ta, dict(capped, ok_http=False), ""),
+             checker.stop_kind(ta, dict(_row("m", ta, good_a), ok_http=False, meta={"num_predict": BUDGET, "done_reason": "length"}), good_a)]
+    check(kinds == [None, None], "audit 4.3.c: stop_kind of a row with ok_http false is None at the cap and with done_reason "
+          "length (aggregate.py counted it as 'no answer' AND as an unfinished generation)", kinds)
+    got = [checker.grade_one(ta, "", capped)[1], checker.grade_one(ta, "", dict(_row("m", ta, ""), eval_count="abc"))[1],
+           checker.grade_one(ta, "", _row("m", ta, ""))[1], checker.grade_one(ta, good_a, dict(capped, ok_http=False))[1]]
+    check(got[0].startswith("unfinished (cap)") and got[1].startswith("damaged row: eval_count 'abc'")
+          and got[2] == checker.NO_ANSWER + " (empty response)" and got[3].startswith(checker.NO_ANSWER),
+          "audit 4.3.f: an empty reply at the cap is named as unfinished, on a damaged row as damaged, else as empty; a "
+          "transport failure first of all (until 2026-12-11 the empty reply was named first)", got)
+    # 4.3.e: an annulled test counts nowhere on the command line
+    tb = suite["tests"][1]
+    tc = dict(suite["tests"][2], annulled={"date": "2026-12-11", "reason": "self-test"})
+    rows = [_row("full", ta, good_a, k) for k in (1, 2, 3)] + [_row("full", tb, refs[tb["id"]], k) for k in (1, 2, 3)]
+    code, out, err = _run_cli([ta, tb, tc], rows + [dict(_row("full", tc, refs[tc["id"]], 1), eval_count="abc")])
+    line = _model_lines(out).get("full", ("", []))[0]
+    check(code == 0 and "2.00 / 2" in line and "NOT scored" not in line and "INCOMPLETE" not in line
+          and ("annulled, in no sum and no count: %s" % tc["id"]) in out and "[annulled: in no count]" in out,
+          "audit 4.3.e: an annulled test is listed, is in no sum and no count, and a cell of it that cannot be scored leaves "
+          "the exit code at 0 (until 2026-12-11 the field was not read)", (code, out[-300:]))
+    # 4.3.i: cells of unequal size are no suite score; an unreadable tests file is a message and exit code 1
+    uneven = [_row("uneven", ta, good_a, k) for k in (1, 2, 3)] + [_row("uneven", tb, refs[tb["id"]], 1)]
+    code, out, err = _run_cli([ta, tb], uneven)
+    line = _model_lines(out).get("uneven", ("", []))[0]
+    check(code == 0 and "[INCOMPLETE: cells hold 1 to 3 samples - not a suite score]" in line,
+          "audit 4.3.i: a sum over cells of 1 and 3 samples is marked INCOMPLETE, as the coding and long-context checkers "
+          "and aggregate.py mark it", line)
+    tmp = tempfile.mkdtemp(prefix="v2_text_selftest_")
+    try:
+        rf = os.path.join(tmp, "results_v2_text.jsonl")
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write(json.dumps(uneven[0]) + "\n")
+        for content, what in ((None, "a tests file that is not there"), ("[1, 2]", "a tests file that is no tests file"),
+                              ('{"tests": [', "a tests file that is not JSON")):
+            tf = os.path.join(tmp, "tests.json")
+            if content is not None:
+                with open(tf, "w", encoding="utf-8") as f:
+                    f.write(content)
+            o, e = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+                    code = checker.main([rf, tf])
+            except BaseException as x:                   # noqa: BLE001 - a traceback or SystemExit is the failure
+                code = "raised %s" % type(x).__name__
+            check(code == 1 and "nothing was scored" in e.getvalue() and not o.getvalue().strip(),
+                  "audit 4.3.i: %s - a message and exit code 1, not a traceback" % what, (code, e.getvalue()[:160]))
+            if os.path.exists(tf):
+                os.remove(tf)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 4.4.e: a field of the brief given twice with two values fails; the same value twice is as before
+    brief = refs["r03_work_brief"]
+    head = dict((l.split(":", 1)[0], l) for l in brief.splitlines() if l.split(":", 1)[0] in ("TITLE", "OWNER", "DUE"))
+    other_owner = T["r03_work_brief"]["not_owner"][0]
+    for label, text in (("OWNER", brief.replace(head["OWNER"] + "\n", head["OWNER"] + "\nOWNER: %s\n" % other_owner)),
+                        ("DUE", brief.replace(head["DUE"] + "\n", head["DUE"] + "\nDUE: 2031-07-01\n")),
+                        ("TITLE", brief.replace(head["TITLE"] + "\n", "TITLE: Other things\n" + head["TITLE"] + "\n"))):
+        ok, why = g("r03_work_brief", text)
+        check(not ok and ("field %s is given twice, with two values" % label) in why,
+              "audit 4.4.e: a brief that gives %s twice, with two values, fails (until 2026-12-11 the first one was taken "
+              "and the brief passed)" % label, why)
+    for label in ("OWNER", "DUE"):
+        ok, why = g("r03_work_brief", brief.replace(head[label] + "\n", head[label] + "\n" + head[label] + "\n"))
+        check(ok, "audit 4.4.e: a brief that gives %s twice with the same value passes, as before" % label, why)
+    due = datetime.date.fromisoformat(head["DUE"].split(":", 1)[1].strip())
+    for again in ("OWNER: " + head["OWNER"].split(":", 1)[1].strip().upper(),
+                  "DUE: %d %s %d" % (due.day, due.strftime("%B"), due.year)):
+        ok, why = g("r03_work_brief", brief.replace(head[again[:again.index(":")]] + "\n",
+                                                    head[again[:again.index(":")]] + "\n" + again + "\n"))
+        check(ok, "audit 4.4.e: a brief that gives a field twice with the same value in another spelling (%s) passes"
+              % again.split(":")[0], why)
+    # 4.4.f: a numbered line in bold ("**1.** ") is a numbered line
+    bold = re.sub(r"(?m)^(\d+)\. ", r"**\1.** ", brief)
+    check(g("r03_work_brief", bold)[0], "audit 4.4.f: the steps of the brief numbered '**1.** ' pass, as '1. ' does",
+          g("r03_work_brief", bold))
+    code_only = re.sub(r"(?m)^(\*\*\d+\.\*\* ).*?([A-Z]{2}-\d+)$", r"\1\2", bold)
+    ok, why = g("r03_work_brief", code_only)
+    check(not ok and "only a code" in why, "audit 4.4.f: a step '**1.** VA-63' is only a code and fails, as '1. VA-63' does "
+          "(until 2026-12-11 the bold number hid it)", why)
+    lines = refs["r02_exact_lines"].split("\n")
+    body = [l for l in lines if l and l not in ("BEGIN", "END")]
+    exact = "BEGIN\n" + "\n".join("**%d.** %s" % (i, l) for i, l in enumerate(body, 1)) + "\nEND"
+    check(g("r02_exact_lines", exact)[0], "audit 4.4.f: exact lines numbered '**1.** ' pass, as '1. ' does",
+          g("r02_exact_lines", exact))
+    tl = refs["r01_timeline"].split("\n")
+    events = [l for l in tl if l and l not in ("BEGIN", "END")]
+    as_bold = "BEGIN\n" + "\n".join("**%d.** %s" % (i, l) for i, l in enumerate(events, 1)) + "\nEND"
+    check(g("r01_timeline", as_bold)[0], "audit 4.4.f: timeline lines numbered '**1.** ' pass, as '1. ' does",
+          g("r01_timeline", as_bold))
+    # 4.4.g: AM / PM after the time counts only when blanks alone stand between them
+    first_time, first_code = events[0].split()[0], events[0].split()[1]
+    for text, want, what in (("%s - PM team signs %s off" % (first_time, first_code), True, "'<time> - PM team ...'"),
+                             ("%s: AM shift signs %s off" % (first_time, first_code), True, "'<time>: AM shift ...'"),
+                             ("%s PM team signs %s off" % (first_time, first_code), False, "'<time> PM team ...'")):
+        ok, why = g("r01_timeline", "BEGIN\n" + "\n".join([text] + events[1:]) + "\nEND")
+        check(ok == want, "audit 4.4.g: a timeline whose first line reads %s %s (%s)" % (
+            what, "passes" if want else "fails", "a word of the description, not a time of day" if want else
+            "'07:00 PM' is a time of day of its own - left failing on purpose"), why)
+    # 4.4.i: a broken final JSON with a comment, or with keys without quotes, is a broken final - the draft is not graded
+    t01 = T["t01_region_totals"]
+    good = json.dumps(t01["expected"])
+    wrong = json.loads(good)
+    wrong[0]["units"] += 1
+    wrong = json.dumps(wrong)
+    for what, final in (("a // comment", wrong.replace("[", "[ // final\n", 1)), ("a # comment", wrong.replace("[", "[ # final\n", 1)),
+                        ("a /* */ comment", wrong.replace("[", "[ /* final */\n", 1)),
+                        ("keys without quotes", re.sub(r'"(\w+)":', r"\1:", wrong))):
+        ok, why = g("t01_region_totals", "Draft:\n" + good + "\nFinal answer:\n" + final)
+        check(not ok and "does not parse" in why,
+              "audit 4.4.i: a right draft and a final JSON with %s that does not parse fails (until 2026-12-11 the draft was "
+              "graded)" % what, why)
+    check(g("t01_region_totals", good)[0] and g("t01_region_totals", "Draft:\n" + wrong + "\nFinal answer:\n" + good)[0],
+          "audit 4.4.i: the right JSON passes, and so does a wrong draft followed by the right final JSON")
+    # 4.4.h (not changed): '[] (no conflicts)' after the empty list is not the bare list the task asks for
+    empty = dict(t01, expected=[])
+    check(not checker.grade_one(empty, "[] (no conflicts)", row)[0] and checker.grade_one(empty, "[]", row)[0],
+          "audit 4.4.h, as it was: for a list whose answer were empty, '[]' passes and '[] (no conflicts)' fails")
 
 
 def check_standalone(plain, mixed):
@@ -2222,6 +2357,7 @@ def main(argv=None):
         print("NOTE: bench/scoring.py is not importable from here - the command line was checked on the cell rule as it is "
               "written in checker.py; the comparison with scoring.py was skipped")
     printed = check_cli(pub, pub_refs, pub_wrongs, standalone=alone)
+    check_audit_1211(pub, pub_refs)
     n_cli = COUNT[0] - n_before
     if printed is not None:
         check_standalone(*printed)

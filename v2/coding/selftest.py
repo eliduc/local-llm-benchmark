@@ -619,11 +619,15 @@ print(json.dumps(out))
 def check_stop_kinds(tests, d):
     t = tests[next(iter(tests))]
     grid = stop_kind_grid(t)
-    differ = [r for r in grid if checker.stop_kind(r, t) != checker.scoring.stop_kind(r)]
+    # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind does not look
+    # at ok_http - v1 asks is_usable first - and bench/v2/aggregate.py asked the checker without it
+    differ = [r for r in grid
+              if checker.stop_kind(r, t) != (None if r.get("ok_http") is False else checker.scoring.stop_kind(r))]
     kinds = {k: sum(1 for r in grid if checker.stop_kind(r, t) == k) for k in ("cap", "length", "aborted", None)}
     expect(not differ and all(kinds.values()),
-           "the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget (cap %d, length %d, "
-           "aborted %d, finished %d)" % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"], kinds[None]), differ[:2])
+           "the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget, and is None on each "
+           "with ok_http false (a transport failure, audit 2026-12-11, 4.3.c) (cap %d, length %d, aborted %d, finished %d)"
+           % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"], kinds[None]), differ[:2])
     bare = {"tier": "v2_coding", "ok_http": True, "response": "text", "eval_count": BUDGET}
     expect(checker.stop_kind(bare, t) == "cap" and checker.scoring.stop_kind(bare) is None
            and checker.stop_kind(dict(bare, eval_count=BUDGET - 1, done_reason="stop"), t) is None
@@ -909,10 +913,11 @@ def check_command_line(tests_path, tests, seed_entry, other):
            % len(ids), lines.get("stopped-after-20"))
     expect("INCOMPLETE: cells hold 2 to 3 samples" in lines.get("uneven", "") and no_mean(lines["uneven"]),
            "command line: a run whose cells hold 2 to 3 samples is INCOMPLETE and has no mean", lines.get("uneven"))
-    expect(code == 1 and " ? " in lines.get("mixed", "") + " " and "could not be scored" in lines.get("mixed", "")
+    expect(code == 3 and " ? " in lines.get("mixed", "") + " " and "could not be scored" in lines.get("mixed", "")
            and "holds base rows with a sample index next to rows without one" in text and no_mean(lines.get("mixed", "")),
            "command line: a cell that holds rows with and without a sample index - no traceback, the cell is shown as "
-           "'?', the message names the cell, the run has no mean, the exit code is 1", (code, lines.get("mixed")))
+           "'?', the message names the cell, the run has no mean, the exit code is 3 (the scheme of 2026-12-11: 3 for a "
+           "cell that could not be scored, as in the reasoning and text checkers; until then 1)", (code, lines.get("mixed")))
     want = "all-thirty %s 0.00: 3 of 3 samples failed: %s" % (ids[1], " | ".join(UNFINISHED[k] for k in ("cap", "length", "aborted")))
     expect(want in text, "command line: a lost sample that did not finish is listed with the kind of stop - cap, length, "
            "abort - not as 'cut at the token cap' for all three", [l for l in text.splitlines() if ids[1] in l][:2])
@@ -1008,10 +1013,10 @@ def check_command_line(tests_path, tests, seed_entry, other):
         f.write("".join(json.dumps(r) + "\n" for r in hurt))
     code, text = run_cli([tests_path, path_hurt])
     line = next((l for l in text.splitlines() if l.startswith("damaged-count")), "")
-    expect(code == 1 and " ? " in line + " " and "1 cell(s) could not be scored" in line and no_mean(line)
+    expect(code == 3 and " ? " in line + " " and "1 cell(s) could not be scored" in line and no_mean(line)
            and ("damaged-count %s: a row of the cell is damaged (eval_count '48,000' is not a whole number)" % ids[0]) in text,
            "command line: a cell that holds a damaged row (eval_count \"48,000\") is not scored - shown as '?', listed with "
-           "the reason, the run has no mean, exit code 1 (old: the row was graded as a finished generation)",
+           "the reason, the run has no mean, exit code 3 (old: the row was graded as a finished generation)",
            (code, line[-140:], text[-300:]))
 
     # rows that name another token budget than the tests file gives: scored as they stand, and listed
@@ -1061,38 +1066,177 @@ def check_command_line(tests_path, tests, seed_entry, other):
         checker.grade_one = real
     line = next((l for l in text.splitlines() if l.startswith("no-limit")), "")
     control = next((l for l in text.splitlines() if l.startswith("with-budget")), "")
-    expect(code == 1 and line.split()[1:len(ids) + 1] == ["?"] * len(ids) and no_mean(line)
+    expect(code == 3 and line.split()[1:len(ids) + 1] == ["?"] * len(ids) and no_mean(line)
            and "INCOMPLETE: %d cell(s) could not be scored" % len(ids) in line
            and ("no-limit %s: a row of the cell is damaged (meta.num_predict -1 is not a positive budget)" % ids[0]) in text
            and "cut at the token cap" not in text and "ANOTHER TOKEN BUDGET" not in text and "budget of -1" not in text
            and "1.000" in control and "complete" in control and "INCOMPLETE" not in control,
            "command line: rows that record a budget of -1 (meta.num_predict) are damaged rows - every cell of the run is "
-           "shown as '?' and listed with the reason, the run has no mean, exit code 1; nothing is called cut at the cap "
+           "shown as '?' and listed with the reason, the run has no mean, exit code 3; nothing is called cut at the cap "
            "and nothing is listed as a run under a budget of -1 tokens (old: a mean of 0.000, every sample 'cut at the "
            "token cap'); the same answers in rows that name the budget of the suite score 1.000",
            (code, line[-150:], control[-80:]))
 
-    # input the command line cannot use: a message and exit code 2, never a traceback
+    # input the command line cannot use: a message, never a traceback - exit code 1 for a file that cannot be
+    # used (nothing was scored), 2 for a command line that is wrong (the scheme of 2026-12-11; until then 2 for both)
     path4 = os.path.join(ROOT, "rows_not_objects.jsonl")
     with open(path4, "w", encoding="utf-8") as f:
         f.write(json.dumps(doubled[0]) + "\n[1, 2]\n")
     not_tests = os.path.join(ROOT, "not_a_tests_file.json")
     with open(not_tests, "w", encoding="utf-8") as f:
         f.write("[1, 2]\n")
-    for args, what, said in (
-            ([tests_path, path4], "a results line that is JSON but not an object", "line 2 is JSON but not an object"),
-            ([tests_path, os.path.join(ROOT, "no_such_results.jsonl")], "a results file that is not there", "cannot be read"),
-            ([os.path.join(ROOT, "no_such_tests.json"), path], "a tests file that is not there", "cannot be read"),
-            ([not_tests, path], "a tests file that is no tests file", "is not a tests file"),
-            ([], "no argument", "Usage as a script")):
+    for args, what, said, want in (
+            ([tests_path, path4], "a results line that is JSON but not an object", "line 2 is JSON but not an object", 1),
+            ([tests_path, os.path.join(ROOT, "no_such_results.jsonl")], "a results file that is not there", "cannot be read", 1),
+            ([os.path.join(ROOT, "no_such_tests.json"), path], "a tests file that is not there", "cannot be read", 1),
+            ([not_tests, path], "a tests file that is no tests file", "is not a tests file", 1),
+            ([tests_path, path.replace(".jsonl", ".txt")], "a file whose kind cannot be told from its name", "cannot tell what", 2),
+            ([], "no argument", "Usage as a script", 2)):
         try:
             code, text = run_cli(args)
         except BaseException as e:                       # noqa: BLE001 - a traceback or SystemExit is the failure
             code, text = None, "%s: %s" % (type(e).__name__, e)
-        expect(code == 2 and said in text, "command line: %s - a message and exit code 2, not a traceback" % what,
+        expect(code == want and said in text, "command line: %s - a message and exit code %d, not a traceback" % (what, want),
                (code, text[:200]))
     code, text = run_cli(["--help"])
     expect(code == 0 and "Usage as a script" in text, "command line: --help prints the usage and exits with 0", code)
+
+
+def check_audit_1211(tests_path, tests, d):
+    """The repairs after the external audit of 2026-12-11 (4.1, 4.3, 6.1.g), each with the case that
+    showed the defect."""
+    import csv as csv_module
+    import hashlib
+    with open(tests_path, encoding="utf-8") as f:
+        doc = json.load(f)
+    t = next(x for x in tests.values() if x["verify_type"] == "python")
+    ref = as_response(t, read(d, t["ref"]))
+    folder = os.path.join(ROOT, "audit_1211")
+    os.makedirs(folder, exist_ok=True)
+    tests_copy = os.path.join(folder, "tests.json")
+    shutil.copyfile(tests_path, tests_copy)
+    digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+    before = digest(tests_copy)
+    odd_name = 'a,b,"c'
+    finished = dict(row_of(ref, "finished"), model=odd_name, test_id=t["id"], sample=1)
+    finished["meta"]["tests_seed"] = doc["seed"]
+    results = os.path.join(folder, "results.jsonl")
+    with open(results, "w", encoding="utf-8") as f:
+        f.write(json.dumps(finished) + "\n")
+
+    # 4.1.a: the two files in the order of the text checker - the tests file is read, not overwritten
+    code, text = run_cli([results, tests_copy])
+    expect(code == 0 and digest(tests_copy) == before and odd_name in text,
+           "audit 4.1.a: 'checker.py results.jsonl tests.json' (the order of the text checker) reads the tests file and "
+           "scores the rows; the tests file is unchanged (until 2026-12-11 it was overwritten with the CSV table)",
+           (code, text[:200]))
+    for args, what in (([tests_copy, results, os.path.join(folder, "x.json")], "a table to write that ends in .json"),
+                       ([results, tests_copy, "--csv", tests_copy], "--csv naming the tests file"),
+                       ([results, "--csv", results], "--csv naming the results file"),
+                       ([results, tests_copy, os.path.join(folder, "x.csv"), os.path.join(folder, "y.csv")], "two tables")):
+        code, text = run_cli(args)
+        expect(code == 2 and digest(tests_copy) == before and not os.path.exists(os.path.join(folder, "x.json"))
+               and not os.path.exists(os.path.join(folder, "x.csv")),
+               "audit 4.1.a: %s - a usage error (exit code 2); nothing is written" % what, (code, text[:200]))
+    # 4.1.b: the table is written with the csv module - a model name with a comma and a quote is one field
+    table = os.path.join(folder, "scored.csv")
+    code, text = run_cli([results, tests_copy, "--csv", table])
+    rows = list(csv_module.reader(open(table, encoding="utf-8", newline=""))) if os.path.isfile(table) else []
+    expect(code == 0 and len(rows) == 2 and len(rows[1]) == len(rows[0]) and rows[1][0] == odd_name
+           and digest(tests_copy) == before and not [n for n in os.listdir(folder) if n.endswith(".tmp")],
+           "audit 4.1.b: the CSV table keeps a model name with a comma and a quote in one field (every row has as many "
+           "fields as the header), and no temporary file is left behind",
+           (code, [len(r) for r in rows], rows[1][:1] if len(rows) > 1 else rows))
+
+    # 4.3.a: a row whose meta is not an object - the cell is not scored, by name; no traceback
+    for meta in ("abc", [1], 5, True):
+        hurt = dict(finished, meta=meta)
+        try:
+            cells, problems = checker.score(tests, [hurt])
+            said = problems[0][2] if problems else ""
+        except Exception as e:                           # noqa: BLE001 - a traceback is the failure
+            cells, said = {}, "RAISED %s: %s" % (type(e).__name__, e)
+        try:
+            checker.grade_one(t, ref, hurt)
+            raised = ""
+        except checker.UnreadableRow as e:
+            raised = str(e)
+        except Exception as e:                           # noqa: BLE001
+            raised = "another exception: %s" % type(e).__name__
+        expect("`meta` that is not an object" in said and not cells.get(odd_name)
+               and "`meta` that is not an object" in raised,
+               "audit 4.3.a: a row whose meta is %r - score() lists its cell as one that cannot be scored, grade_one "
+               "raises UnreadableRow with the reason (until 2026-12-11 bench/scoring.py raised AttributeError)" % (meta,),
+               (said, raised))
+    # 4.3.b: a transport failure holds no answer, whatever text the row carries
+    got = checker.grade_one(t, ref, dict(finished, ok_http=False))
+    expect(got == (False, checker.NO_ANSWER),
+           "audit 4.3.b: grade_one on a row with ok_http false and a full answer: no answer (until 2026-12-11 it passed)", got)
+    # 4.3.c: such a row has no stop kind, also at the cap or with done_reason length
+    kinds = [checker.stop_kind(dict(row_of(ref, k), ok_http=False), t) for k in ("cap", "length", "aborted")]
+    expect(kinds == [None, None, None],
+           "audit 4.3.c: stop_kind of a row with ok_http false is None at the cap and with done_reason length "
+           "(aggregate.py counted it as 'no answer' AND as an unfinished generation)", kinds)
+    # 4.3 (budget): a finished row that names no budget is graded under the budget this file used
+    v1_tier = {"tier": "new", "ok_http": True, "response": ref, "eval_count": BUDGET - 7000, "meta": {}}
+    got = checker.grade_one(t, ref, v1_tier)
+    expect(checker.stop_kind(v1_tier, t) is None and checker.scoring.is_truncated(v1_tier) and got[0],
+           "audit 4.3: a row of %d tokens that names no budget and carries the v1 tier 'new' is finished under the "
+           "test's budget of %d; bench/grader.py is handed the row with that budget and grades the answer (until "
+           "2026-12-11 bench/scoring.py read it under the tier's 20,000 tokens and the answer was erased)"
+           % (BUDGET - 7000, BUDGET), (checker.stop_kind(v1_tier, t), got))
+    # 4.3.f: the order of the questions - transport failure, damaged row, unfinished generation, empty response
+    got = [checker.grade_one(t, "", dict(row_of("", "cap")))[1], checker.grade_one(t, "", dict(row_of("", "finished"), eval_count="abc"))[1],
+           checker.grade_one(t, "", dict(row_of("", "finished")))[1]]
+    expect(got[0] == UNFINISHED["cap"] and got[1].startswith("damaged row: eval_count 'abc'") and got[2] == "empty response",
+           "audit 4.3.f: an empty reply at the cap is named as cut at the cap, on a damaged row as damaged, else as empty", got)
+
+    # 4.3.e: a cell of an annulled test that cannot be scored makes the run neither INCOMPLETE nor exit code 3
+    annulled = json.loads(json.dumps(doc))
+    victim = annulled["tests"][1]["id"]
+    annulled["tests"][1]["annulled"] = {"date": "2026-12-11", "reason": "self-test"}
+    path_a = os.path.join(folder, "tests_annulled.json")
+    with open(path_a, "w", encoding="utf-8") as f:
+        json.dump(annulled, f)
+    rows_a = []
+    for tid in tests:                                    # unfinished generations: failed without running any code
+        r = dict(row_of("```python\npass\n```", "cap"), model="annulled-hurt", test_id=tid, sample=1)
+        if tid == victim:
+            r["eval_count"] = "abc"
+        rows_a.append(r)
+    path_rows = os.path.join(folder, "rows_annulled.jsonl")
+    with open(path_rows, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows_a))
+    code, text = run_cli([path_a, path_rows])
+    line = next((l for l in text.splitlines() if l.startswith("annulled-hurt")), "")
+    expect(code == 0 and "  complete" in line and "INCOMPLETE" not in line and "(an annulled test: in no count)" in text,
+           "audit 4.3.e: a damaged row in an annulled test is listed but counts nowhere - the run is complete, exit code 0 "
+           "(until 2026-12-11: INCOMPLETE and exit code 1)", (code, line[-80:]))
+
+    # 6.1.g: cases_block passes the keyword arguments of a case; a table without them is written as before
+    H = gen.H
+    plain = H.cases_block("f", [{"label": "one", "args": (1,), "want": 2}])
+    expect(plain == "_T_cases = [\n    ('case 1 (one)', (1,), 2, None),\n]\n"
+                    "for _T_label, _T_args, _T_want, _T_raises in _T_cases:\n    _T_run(_T_label, f, _T_args, _T_want, _T_raises)\n",
+           "audit 6.1.g: a table of hidden cases without keyword arguments is written exactly as before", plain)
+    block = H.cases_block("f", [{"label": "plain", "args": (1,), "want": 2},
+                                {"label": "member", "args": (1,), "kwargs": {"member": True}, "want": 1}])
+    src = "def f(x, member=False):\n    return x if member else x + 1\n"
+    wrong = "def f(x, member=False):\n    return x + 1\n"
+    outcome = []
+    for code_ in (src, wrong):
+        ns = H.helpers_ns()
+        exec(compile(code_, "<f>", "exec"), ns)
+        try:
+            exec(compile(block, "<cases>", "exec"), ns)
+            outcome.append("pass")
+        except AssertionError as e:
+            outcome.append("fail: %s" % e)
+    expect(outcome[0] == "pass" and outcome[1].startswith("fail: case 2 (member)")
+           and H.failed_cases(wrong, "f", [{"label": "member", "args": (1,), "kwargs": {"member": True}, "want": 1}]),
+           "audit 6.1.g: a case with keyword arguments is called with them - the right function passes the table, one that "
+           "ignores the keyword fails that case, as failed_cases() judges it (until 2026-12-11 the kwargs were dropped)",
+           outcome)
 
 
 def check_seed_handling():
@@ -2667,6 +2811,7 @@ def main():
         check_one_answer(tests, manifest, d)
         check_command_line(os.path.join(d, dict(SETS)[name]), tests, doc["seed"],
                            other="live-0123456789ab" if doc["set"] != "live" else gen.SEED_PUBLIC)
+        check_audit_1211(os.path.join(d, dict(SETS)[name]), tests, d)
         check_exceptions_constant()
         check_redraw_mechanism()
         check_c07_rule_sets()

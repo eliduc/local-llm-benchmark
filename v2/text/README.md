@@ -371,6 +371,56 @@ which conditions a row was generated (a row made with a larger budget than the s
 `bench/v2/aggregate.py` is where run conditions are compared, and it does not score a row without a stamp. Arguments: `python checker.py results.jsonl [tests file]`; the two files may be given
 in either order (the results file is the one that ends in `.jsonl`), here and in the reasoning checker.
 
+Since 2026-12-11 (external audit, 4.3.c, 4.3.e, 4.3.f, 4.3.i) the four single-turn checkers of coding, long context,
+reasoning and text share these rules of the command line and of `grade_one`. A test whose definition carries
+`"annulled"` is listed (`annulled, in no sum and no count`) and counts nowhere: not in the sum, not in the number of
+tests, and a cell of it that cannot be scored does not set the exit code (until then the field was not read here). A
+model whose cells hold different numbers of samples is marked `[INCOMPLETE: cells hold N to M samples - not a suite
+score]`. Exit code 0; 1 nothing was scored (the tests file cannot be read - until then a traceback -, the results
+file is not UTF-8, a line of it is not JSON, rows of another instance set); 2 a wrong command line; 3 a cell of a
+test that is not annulled could not be scored. `grade_one` asks in the order transport failure, damaged row,
+unfinished generation, empty response (until then an empty response was named first, so an empty reply at the cap
+read "empty response"; the verdict was FAIL either way); `stop_kind` names no kind for a row with `ok_http` false
+(`bench/v2/aggregate.py` counted such a sample as "no answer" and as an unfinished generation).
+
+### What the external audit of 2026-12-11 changed in the reading, and what it left
+
+Repaired - each a case where the reading decided against the prompt's own form, or let a wrong reply pass; none of
+them is a question of reading leniently, and `selftest.py` checks each with the case that showed it
+(`check_audit_1211`):
+
+- **A field of the work brief given twice with two values** (4.4.e): `OWNER: A` and then `OWNER: B` passed on the
+  first one. Now the brief fails ("field OWNER is given twice, with two values"); the same for `TITLE` and `DUE`. The
+  same value twice (in another letter case, or a date in another notation) is read as before.
+- **A number in bold** (4.4.f): `**1.** Close valve VA-63` was not taken for a numbered line. A step of the brief
+  that is only a code (`**1.** VA-63`) passed although `1. VA-63` fails, and exact lines and timeline lines numbered
+  that way failed. A marker in `*` or `_` emphasis is now a marker.
+- **`AM` or `PM` in the description of a timeline line** (4.4.g): `14:00 - PM team signs off` was read as 2 p.m. plus a
+  description. `AM` / `PM` belongs to the time only when nothing but blanks stands between them; `07:00 PM team ...`
+  still reads as 7 p.m. and fails - which of the two the writer meant cannot be told.
+- **A final JSON that does not parse** (4.4.i): when the last JSON value of a reply was broken by a comment (`//`,
+  `#`, `/* */`) between its brackets, or written with keys without quotes, the draft before it was graded - a wrong
+  final value passed on a right draft. Now such a final value is a broken final answer and fails, as a final value
+  with a trailing comma, single quotes or a missing bracket did already, and as the same value alone always did.
+
+Left as they are:
+
+- 4.4.a-4.4.d (`ANSWER: 2350` followed by `NOT_IN_TEXT` or by `{"answer": 9999}`, `45 min` read as a minimum,
+  `100 = 2350` and unpaired brackets around the number) are readings that the strict rule of reading (`../README.md`)
+  removes by construction: an answer is read only in the one form the prompt asks for, and anything else is OPEN, not a
+  guess. A repair of the reader now would change it while Benchmark v2.0 is being run with it.
+- 4.4.h: `[] (no conflicts)` fails as "no JSON array" while `[]` passes. No list task of the suite has the empty list
+  for its answer (0 of 186 over 31 generated sets and the public one; c01 plants five conflicts), so the FAIL is right
+  in substance; the reply also breaks the prompt's "JSON only".
+- The copy of `bench/response_norm.py` in `checker.py` (findings 3.1.1-3.1.4 of the audit: the paired Gemma-4 and
+  Inkling-2 markers, the harmony `analysis` channel, a harmony token quoted inside a closed reasoning block, the
+  `<thinking>` dialect). The checker uses `bench/response_norm.py` itself wherever it is importable; the copy must
+  stay equal to it, and `selftest.py` compares the two. The repair belongs in `bench/response_norm.py` first and then,
+  in the same change, here.
+
+`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that holds the public set
+only (no live set): `ALL 27751 CHECKS PASSED`, exit code 0.
+
 ## Originality
 
 - Nothing is taken from a published problem set or benchmark. Every document, table, fact base and journal is rendered

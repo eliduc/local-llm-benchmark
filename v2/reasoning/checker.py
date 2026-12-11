@@ -146,10 +146,15 @@ an error too.
 
 CLI:  python checker.py tests.json results.jsonl [model-substring]
       (the two files may be given in either order: the results file is the one that ends in .jsonl)
-      per model: the sum of the cell scores out of the number of tests of the instance set.
-      Exit code 0; 1 when nothing is scored - the results file is not UTF-8, a line of it is not
-      JSON (it is named), or it holds rows of ANOTHER INSTANCE SET than the tests file; 3 when a
-      cell could not be scored (listed as ERROR, in no sum).
+      per model: the sum of the cell scores out of the number of tests of the instance set that
+      are not annulled (a test whose definition carries "annulled" is listed and counts nowhere -
+      since 2026-12-11). A sum over cells of unequal size, or over a part of the tests, is marked
+      INCOMPLETE - not a suite score.
+      Exit code - one scheme in the four checkers of coding, long context, reasoning and text
+      (2026-12-11): 0; 1 when nothing is scored - the tests file cannot be read (until 2026-12-11:
+      a traceback), the results file is not UTF-8, a line of it is not JSON (it is named), or it
+      holds rows of ANOTHER INSTANCE SET than the tests file; 2 for a wrong command line; 3 when a
+      cell of a test that is not annulled could not be scored (listed as ERROR, in no sum).
       Any instance set of this suite can be named: tests.json (the live set) or
       tests_public.json (the public demonstration set).
       ROWS OF ANOTHER INSTANCE SET. The runners copy the seed entry of the tests file they read
@@ -2068,8 +2073,12 @@ def is_aborted(row, response=None):
 def stop_kind(test, row, response=None):
     """Why the generation is unfinished - "cap", "length", "aborted" - or None when it finished
     (or when there is no row to tell). The order is that of bench/scoring.py stop_kind: a token
-    count at the budget is the budget, whatever stop reason the row carries next to it."""
-    if not isinstance(row, dict):
+    count at the budget is the budget, whatever stop reason the row carries next to it.
+    A row that records a transport failure (ok_http false) holds no generation and has no stop
+    kind: None, whatever its token count or stop reason says (since 2026-12-11, external audit
+    4.3.c - bench/v2/aggregate.py counted such a sample as "no answer" AND as an unfinished
+    generation). The same in the four checkers of coding, long context, reasoning and text."""
+    if not isinstance(row, dict) or row.get("ok_http") is False:
         return None
     cap = budget(test, row)
     if cap:
@@ -2192,17 +2201,21 @@ def _affirms_other(test, line, v):
 def grade_one(test, response, row=None):
     """(ok, reason) for one generation. An unfinished generation fails (rule 0); of a finished one
     only the committed final line is graded. A row that records a transport failure (ok_http false)
-    holds no answer."""
+    holds no answer. The order of the questions is that of the four checkers of coding, long
+    context, reasoning and text: transport failure, damaged row, unfinished generation, empty
+    response (since 2026-12-11; until then an empty response was named first, and an empty reply
+    at the token cap or on a damaged row read "empty response" here while the coding checker
+    named the cap or the damage - the verdict was FAIL either way; external audit 4.3.f)."""
     if isinstance(row, dict) and row.get("ok_http") is False:
         return False, NO_ANSWER_ROW
-    if not isinstance(response, str) or not response.strip():
-        return False, "no answer: empty response"
     bad = damaged(row)
     if bad:
         return False, "damaged row: %s - whether the generation finished cannot be told" % bad
     cut = stop_kind(test, row, response)
     if cut:
         return False, unfinished_reason(cut, test, row)
+    if not isinstance(response, str) or not response.strip():
+        return False, "no answer: empty response"
     response = _bounded(response)
     if _reasoning_unclosed(response):
         return False, "no answer: the response ends inside its reasoning"
@@ -2424,9 +2437,14 @@ def main(argv):
     argv = list(argv)
     if argv[1].lower().endswith(".jsonl") and argv[2].lower().endswith(".json"):
         argv[1], argv[2] = argv[2], argv[1]         # "results.jsonl tests.json", the order of the text checker
-    with open(argv[1], encoding="utf-8") as f:
-        doc = json.load(f)
-    tests = {t["id"]: t for t in doc["tests"]}
+    try:                                            # a tests file that cannot be read: a message, exit code 1
+        with open(argv[1], encoding="utf-8") as f:  # (until 2026-12-11 a traceback)
+            doc = json.load(f)
+        tests = {t["id"]: t for t in doc["tests"]}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print("checker.py: %s is not a tests file that can be read (%s: %s) - nothing was scored"
+              % (argv[1], type(e).__name__, e), file=sys.stderr)
+        return 1
     rows = []
     try:
         with open(argv[2], encoding="utf-8-sig") as f:
@@ -2453,27 +2471,42 @@ def main(argv):
                  ", ".join("%d row(s) of set %r" % (n, k) for k, n in sorted(strangers.items()))), file=sys.stderr)
         return 1
     cells, errors = score(tests, rows, argv[3] if len(argv) > 3 else None)
+    # A test whose definition carries "annulled" is shown but counts nowhere: not in the sum, not in
+    # the number of tests, and a cell of it that cannot be scored does not set the exit code (the
+    # rule of bench/v2/aggregate.py and of the coding and long-context checkers; until 2026-12-11
+    # this command line did not look at the field - external audit 4.3.e)
+    annulled = [tid for tid in tests if tests[tid].get("annulled")]
+    counted = [tid for tid in tests if tid not in annulled]
+    if annulled:
+        print("annulled, in no sum and no count: " + ", ".join(annulled))
     unscored = 0
     for m in list(dict.fromkeys(list(cells) + list(errors))):
         per, bad = cells.get(m, {}), errors.get(m, {})
-        total = sum(c["frac"] for c in per.values())
+        total = sum(per[tid]["frac"] for tid in counted if tid in per)
+        have = sum(1 for tid in counted if tid in per)
+        ks = sorted(set(per[tid]["k"] for tid in counted if tid in per))
+        hurt = [tid for tid in counted if tid in bad]
         note = ""
-        if bad:
-            note = "   [%d cell(s) NOT scored - see ERROR]" % len(bad)
-        elif len(per) < len(tests):
-            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (len(per), len(tests))
-        print("%-48s %6.2f / %d%s" % (m, total, len(tests), note))
+        if hurt:
+            note = "   [%d cell(s) NOT scored - see ERROR]" % len(hurt)
+        elif have < len(counted):
+            note = "   [INCOMPLETE: rows for %d of %d tests - not a suite score]" % (have, len(counted))
+        elif len(ks) > 1:
+            # cells of unequal size: the sum is not a suite score either (the coding and long-context
+            # checkers and aggregate.py say the same; external audit 2026-12-11, 4.3.i)
+            note = "   [INCOMPLETE: cells hold %d to %d samples - not a suite score]" % (ks[0], ks[-1])
+        print("%-48s %6.2f / %d%s" % (m, total, len(counted), note))
         for tid in tests:
             if tid in per and per[tid]["frac"] < 1:
                 c = per[tid]
                 why = c["lost"][0][:70]
                 if c["k"] > 1:
                     why = "%d of %d samples pass; first lost sample: %s" % (c["k"] - len(c["lost"]), c["k"], why)
-                print("    %s  %.2f  (%s)" % (tid, c["frac"], why))
+                print("    %s  %.2f  (%s)%s" % (tid, c["frac"], why, "  [annulled: in no sum]" if tid in annulled else ""))
         for tid in tests:
             if tid in bad:
-                print("    ERROR %s: not scored - %s" % (tid, bad[tid]))
-        unscored += len(bad)
+                print("    ERROR %s: not scored - %s%s" % (tid, bad[tid], "  [annulled: in no count]" if tid in annulled else ""))
+        unscored += len(hurt)
     return 3 if unscored else 0
 
 

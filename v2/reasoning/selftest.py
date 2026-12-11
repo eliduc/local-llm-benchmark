@@ -2877,11 +2877,79 @@ def test_cells(standalone=False):
                                 (row["meta"] if where == "meta" else row)["done_reason"] = done
                             n_rows += 1
                             mine, theirs = checker.stop_kind(t48, row, resp), scoring.stop_kind(row)
-                            if mine != theirs:
+                            # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind
+                            # does not look at ok_http, the checker does - v1 asks is_usable first, aggregate.py did not
+                            if mine != (theirs if ok_http else None):
                                 differ.append((row, mine, theirs))
-    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict; "
-          "first difference: %s" % (n_rows, differ[:1]))
+    check(not differ, "stop_kind gives what bench/scoring.stop_kind gives on %d synthetic rows that record meta.num_predict, "
+          "and None on each of them with ok_http false (a transport failure: no answer, not an unfinished generation - external "
+          "audit 2026-12-11, 4.3.c); first difference: %s" % (n_rows, differ[:1]))
     print("   stop kinds: %d synthetic rows, %d differences from bench/scoring.stop_kind" % (n_rows, len(differ)))
+
+
+def test_audit_1211():
+    """The repairs after the external audit of 2026-12-11 (4.3.c, 4.3.e, 4.3.f, 4.3.i), each with the
+    case that showed the defect."""
+    tests, rows, expect, _ = cell_fixture()
+    ta = tests["a"]
+    good_a = "Work.\nFinal answer: 42\n"
+    # 4.3.c: a transport failure has no stop kind, whatever its token count or stop reason says
+    kinds = [checker.stop_kind(ta, _row("m", ta, good_a, eval_count=48000, ok_http=False)),
+             checker.stop_kind(ta, _row("m", ta, good_a, done="length", ok_http=False)),
+             checker.stop_kind(ta, _row("m", ta, good_a, eval_count=None, done="", ok_http=False))]
+    check(kinds == [None, None, None], "audit 4.3.c: stop_kind of a row with ok_http false is None at the cap, with done_reason "
+          "length and with no token count (aggregate.py counted it as 'no answer' AND as an unfinished generation); got %s" % kinds)
+    # 4.3.f: the order of the questions - transport failure, damaged row, unfinished generation, empty response
+    got = [grade_one(ta, "", _row("m", ta, "", eval_count=48000, done="length"))[1],
+           grade_one(ta, "", _row("m", ta, "", eval_count="abc"))[1],
+           grade_one(ta, "", _row("m", ta, ""))[1],
+           grade_one(ta, good_a, _row("m", ta, good_a, eval_count=48000, ok_http=False))[1]]
+    check(got[0].startswith("unfinished (cap)") and got[1].startswith("damaged row: eval_count 'abc'")
+          and got[2] == "no answer: empty response" and got[3] == checker.NO_ANSWER_ROW,
+          "audit 4.3.f: an empty reply at the cap is named as unfinished, on a damaged row as damaged, else as empty; a "
+          "transport failure first of all (until 2026-12-11 the empty reply was named first); got %s" % got)
+    # 4.3.e: a test whose definition carries "annulled" counts nowhere on the command line
+    tc = dict(_I(5), id="c", annulled={"date": "2026-12-11", "reason": "self-test"})
+    three = dict(tests, c=tc)
+    some = [_row("full", ta, good_a, k) for k in (1, 2, 3)] + [_row("full", tests["b"], "Work.\nFinal answer: 7\n", k)
+                                                                for k in (1, 2, 3)]
+    code, out, err = _cli(three, some + [dict(_row("full", tc, "Work.\nFinal answer: 5\n", 1), eval_count="abc")])
+    line = next((ln for ln in out.splitlines() if ln.startswith("full ")), "")
+    check(code == 0 and "2.00 / 2" in line and "NOT scored" not in line and "INCOMPLETE" not in line
+          and "annulled, in no sum and no count: c" in out and "[annulled: in no count]" in out,
+          "audit 4.3.e: an annulled test is listed, is in no sum and no count, and a cell of it that cannot be scored "
+          "leaves the exit code at 0 (until 2026-12-11 the field was not read: 2.00 / 3 and exit code 3); got %r / %r"
+          % (code, out[-300:]))
+    # 4.3.i: cells of unequal size are no suite score; an unreadable tests file is a message and exit code 1
+    uneven = [_row("uneven", ta, good_a, k) for k in (1, 2, 3)] + [_row("uneven", tests["b"], "Work.\nFinal answer: 7\n", 1)]
+    code, out, err = _cli(tests, uneven)
+    line = next((ln for ln in out.splitlines() if ln.startswith("uneven ")), "")
+    check(code == 0 and "[INCOMPLETE: cells hold 1 to 3 samples - not a suite score]" in line,
+          "audit 4.3.i: a sum over cells of 1 and 3 samples is marked INCOMPLETE, as the coding and long-context checkers "
+          "and aggregate.py mark it; got %r" % line)
+    tmp = tempfile.mkdtemp(prefix="v2_reason_selftest_")
+    try:
+        rf = os.path.join(tmp, "results.jsonl")
+        with io.open(rf, "w", encoding="utf-8") as f:
+            f.write(json.dumps(uneven[0]) + "\n")
+        for content, what in ((None, "a tests file that is not there"), ("[1, 2]", "a tests file that is no tests file"),
+                              ("{\"tests\": [", "a tests file that is not JSON")):
+            tf = os.path.join(tmp, "tests.json")
+            if content is not None:
+                with io.open(tf, "w", encoding="utf-8") as f:
+                    f.write(content)
+            out_, err_ = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out_), contextlib.redirect_stderr(err_):
+                    code = checker.main(["checker.py", tf, rf])
+            except Exception as e:                                  # noqa: BLE001 - a traceback is the failure
+                code = "raised %s" % type(e).__name__
+            check(code == 1 and "nothing was scored" in err_.getvalue() and not out_.getvalue().strip(),
+                  "audit 4.3.i: %s - a message and exit code 1, not a traceback; got %r / %r" % (what, code, err_.getvalue()[:160]))
+            if os.path.exists(tf):
+                os.remove(tf)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _load(name):
@@ -2951,6 +3019,7 @@ def main():
         test_cells(standalone=True)
     else:
         test_cells()
+    test_audit_1211()
     print("-" * 78)
     if FAILS:
         print("SELFTEST FAILED: %d of %d checks failed" % (len(FAILS), COUNT[0]))

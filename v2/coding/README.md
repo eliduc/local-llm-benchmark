@@ -56,7 +56,18 @@ python selftest.py --only c13        # one task, with the reason every wrong ans
 python selftest.py --width 24        # nothing else: the width check over the 24 fixed seeds, about 9 minutes with --jobs 2 ("Seeds" has what it requires)
 python checker.py results.jsonl      # score a results file against tests.json (the live set)
 python checker.py tests_public.json results.jsonl [scored.csv]   # ... against the public set
+python checker.py results.jsonl tests_public.json --csv scored.csv   # the same; the files in any order
 ```
+
+The command line tells the files apart by their names, in any order: the results file ends in
+`.jsonl`, the tests file in `.json`, the table to write in `.csv` (or it follows `--csv`).
+Anything else is a usage error (exit code 2), and so is a table to write that ends in `.json` or
+`.jsonl` or is one of the two files read; the table goes to a temporary file next to it and is
+moved into place, written with the `csv` module (a model name with a comma or a quote stays one
+field). Until 2026-12-11 a first argument that did not end in `.json` was taken for the results
+file and the second for the table, so `checker.py results.jsonl tests.json` - the order of the
+text checker - overwrote the tests file with the table, and the table was joined with commas by
+hand (external audit of 2026-12-11, 4.1).
 
 While `gen.py` builds the six bug-fix projects it runs their files in a folder of its own in the
 system's temporary folder (`llm_bench_v2_coding_gen_<random>`, removed when the generator ends);
@@ -102,11 +113,20 @@ gives does not compare with one that had not. A results file that holds rows sta
 another instance set than the tests file (`meta.tests_seed`) is refused as a whole: `NOT SCORED`,
 with the number of such rows per set, and nothing is scored; rows without a stamp are scored as
 they stand (`bench\v2\aggregate.py` does not score such rows). A cell that holds a damaged row
-(below) is shown as `?` and listed with the cells that could not be scored. Exit code 0; 1 when
-something could not be scored (a cell that holds rows with a sample index next to rows without
-one, a sample index that is not a whole number, a damaged row, or rows of another instance set);
-2 for wrong arguments, a tests or results file that cannot be read or is not what it should be
-(a results line that is not a JSON object is named by its number), or missing benchmark modules.
+(below) is shown as `?` and listed with the cells that could not be scored; so is a cell that
+holds a row whose `meta` is not an object. A test whose definition carries `"annulled"` is shown
+but is in no mean and no count, and a cell of it that cannot be scored is listed with `(an
+annulled test: in no count)` and makes the run neither INCOMPLETE nor sets the exit code.
+
+Exit code - one scheme in the four checkers of coding, long context, reasoning and text since
+2026-12-11 (external audit, 4.3.i; until then this checker said 1 for a cell that could not be
+scored and 2 for a file that could not be read, where the reasoning and text checkers said 3 and
+1): 0 every cell was scored (a run can still be INCOMPLETE - its line says so); 1 nothing was
+scored - a tests or results file that cannot be read or is not what it should be (a results line
+that is not a JSON object is named by its number), rows of another instance set, or missing
+benchmark modules; 2 a wrong command line; 3 a cell of a test that is not annulled could not be
+scored (a cell that holds rows with a sample index next to rows without one, a sample index that
+is not a whole number, a damaged row, a row whose `meta` is not an object).
 
 ## Seeds: a public set and a live set
 
@@ -681,6 +701,41 @@ the benchmark folder, found one more:
 |---|---|---|
 | In one scratch season the reference answer of the public set passed c07_crowd_step while every self-test ended with exit code 0. The fixed hidden cases of c07 decided three kinds of conflict and left every other pair of facings to random grids; that the public answer fails a set of another seed was measured, not guaranteed, and for the live set the self-test printed it as a note. | c07 has a fixed hidden case for every pair of facings and three more wrong answers (the priority order with two neighbours exchanged), and its module stops the build when the fixed cases do not decide the priority order. `gen.py` runs the public reference answer against every instance it draws, in all 30 families, and draws again when it passes ("Seeds"). Both sets were generated again; only c07 changed in them. | check 14: on the two sets on disk and on the fixed seeds a check, no longer a note; the generator's control; made-up families whose hidden cases do not tell their rules apart (re-drawn by the real grader; the build stops) |
 
+## What the external audit of 2026-12-11 changed
+
+The external audit of the public repository (2026-12-11) found these defects in `checker.py`
+and `lib/harness.py`. None of them changes a verdict on a row the v2 runners write: every such
+row names its budget, records `ok_http` true for an answer, and has an object for `meta`; the
+tests files are the same, byte for byte (the hidden tests embed `lib/harness.py`'s prelude, and
+the prelude is not changed). Each repair has a check in `selftest.py` (`check_audit_1211`, run
+with the command line checks).
+
+| finding | what `checker.py` and `lib/harness.py` do now |
+|---|---|
+| 4.1 `checker.py results.jsonl tests.json` (the order of the text checker) overwrote the tests file with the CSV table; the table was joined with commas by hand, so a model name with a comma shifted its columns. | The files are told apart by their names, in any order; a table to write that ends in `.json`/`.jsonl` or is a file read is a usage error (exit code 2); the table is written with the `csv` module to a temporary file and moved into place ("Commands"). |
+| 4.3.a A row whose `meta` is not an object ended `score()` and the command line in an `AttributeError` of `bench/scoring.py`. | The cell is not scored, by name (`?`, exit code 3); `grade_one` raises `UnreadableRow` with the reason, so `bench\v2\aggregate.py` stops with the message rather than counting a sample nobody graded. `damaged()` is not changed: it is the same in the five checkers. |
+| 4.3.b `grade_one` passed a row with `ok_http` false when it carried a full answer (a direct call; neither `bench/scoring.py` nor `aggregate.py` hands such a row on). | Such a row holds no answer: `no answer (transport failure or empty response)`, first of all questions - as in the reasoning and text checkers. |
+| 4.3.c `stop_kind` named such a row `cap` or `length` when its token count or stop reason said so; `aggregate.py` counted the sample as "no answer" and as an unfinished generation. | `stop_kind` is None for a row with `ok_http` false, in the four single-turn checkers. |
+| 4.3 A finished row that names no token budget and carries a v1 tier was held to the test's budget here and handed to `bench/grader.py` as it was; `bench/scoring.py` read it under the tier's budget (20,000 tokens for `new`) and erased an answer of 25,000 tokens. | `bench/grader.py` gets such a row with the budget this file used (`meta.num_predict` = `budget_tokens`); a row that names its budget is handed on unchanged. |
+| 4.3.e A cell of an annulled test that could not be scored made the run INCOMPLETE and set the exit code. | It is listed with `(an annulled test: in no count)` and counts nowhere. |
+| 4.3.f The order of the questions differed between the checkers. | Transport failure, damaged row, unfinished generation, empty response - the same order in the four single-turn checkers. |
+| 4.3.i The exit codes differed between the checkers (here 1 for an unscored cell and 2 for an unreadable file; reasoning and text 3 and 1). | One scheme: 0, 1 nothing scored, 2 wrong command line, 3 a cell not scored ("Commands"). |
+| 6.1.g `lib/harness.py: cases_block` dropped the keyword arguments of a case, while `failed_cases` passed them. No task was affected: no task that calls `cases_block` gives any (c27 and c28 build their own tables). | A table in which a case has `kwargs` carries them in a fifth field and passes them to `_T_run`; a table without them is written exactly as before, so every tests file stays the same. |
+
+Not changed, and why:
+
+* **6.1.h `_T_digest` raises on `inf` and `nan`** (`OverflowError`, `ValueError`). The expected
+  digest of every scale case is finite - the generator computed it - so an answer whose result
+  holds `inf` or `nan` is wrong and fails either way; only the reason is a traceback of the
+  hidden test instead of a wrong digest. The function is part of the prelude that every hidden
+  test embeds: a change would change the content, and the fingerprint, of the public and the
+  live set while Benchmark v2.0 is being run on the live set. It is listed under "Known issues"
+  and is to be repaired with the next generation of the sets.
+
+`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
+holds the public set only (no live set): `SELFTEST OK`, exit code 0, 889 seconds; the public set
+generated again is the same, byte for byte.
+
 ## Originality, and replacing a leaked instance set
 
 * No task is a named problem. Each is a specification invented for this suite, usually a familiar
@@ -1132,7 +1187,8 @@ modules of 2026-12-08 (what was run for the widened modules is in the two paragr
 
 The audit of the pilot rows of 2026-12-09 confirmed these defects of the present checks. They are
 open in this version. A stricter reading is to come with the new scoring rule (`../README.md`);
-this version changes neither `checker.py` nor a task.
+the version of 2026-12-09 changed neither `checker.py` nor a task for them, and the repairs of
+2026-12-11 ("What the external audit of 2026-12-11 changed", above) leave them as they are.
 
 - **A finished row that holds only reasoning is graded on its drafts.** When the engine's answer
   field comes back empty and the runner stores the reasoning in its place, `bench/grader.py`
@@ -1147,6 +1203,12 @@ this version changes neither `checker.py` nor a task.
 - **`c12_config_parse`: an empty list with blanks between its brackets.** Some hidden cases expect
   it to be read as an empty list, and the list rule of the prompt does not say so. A parser that
   follows the prompt to the letter can fail.
+- **`_T_digest` raises on `inf` and `nan`** (external audit of 2026-12-11, 6.1.h). A scale case
+  whose answer returns a result that holds `inf` or `nan` fails with an `OverflowError` or
+  `ValueError` of the hidden test instead of "wrong digest". The verdict is right - the expected
+  digest is finite - and only the reason is unclear. Not repaired during the run of Benchmark
+  v2.0: the prelude is embedded in every hidden test, and a change would give both sets another
+  content and fingerprint.
 - **The wall-clock backstop is close to the CPU limit.** The grader stops a run after 60 s of
   wall-clock time, and a whole verification may use 25 s of CPU time. On a busy host a right
   answer that needs much of that CPU time can fail by the clock.

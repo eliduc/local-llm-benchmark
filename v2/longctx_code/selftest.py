@@ -1449,11 +1449,14 @@ print(json.dumps(out))
 def check_stop_kinds(tests, ref_dir):
     t = tests[0]
     grid = stop_kind_grid(t)
-    differ = [r for r in grid if checker.stop_kind(r, t) != checker.scoring.stop_kind(r)]
+    # a transport failure has no stop kind (external audit 2026-12-11, 4.3.c): scoring.stop_kind does not look
+    # at ok_http - v1 asks is_usable first - and bench/v2/aggregate.py asked the checker without it
+    differ = [r for r in grid
+              if checker.stop_kind(r, t) != (None if r.get("ok_http") is False else checker.scoring.stop_kind(r))]
     kinds = {k: sum(1 for r in grid if checker.stop_kind(r, t) == k) for k in ("cap", "length", "aborted", None)}
-    check("K the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget "
-          "(cap %d, length %d, aborted %d, finished %d)" % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"],
-                                                            kinds[None]),
+    check("K the checker's own stop_kind agrees with scoring.stop_kind on %d rows that name their budget, and is None "
+          "on each with ok_http false (a transport failure, audit 2026-12-11, 4.3.c) (cap %d, length %d, aborted %d, "
+          "finished %d)" % (len(grid), kinds["cap"], kinds["length"], kinds["aborted"], kinds[None]),
           not differ and all(kinds.values()), differ[:2])
     bare = {"tier": "v2_longctx_code", "ok_http": True, "response": "text", "eval_count": BUDGET}
     check("K a row that does not name its budget is held to the budget of the test (scoring.py knows no such row)",
@@ -1722,8 +1725,8 @@ def check_command_line(set_name, tests_name, tests, ref_dir, other):
           "INCOMPLETE: cells hold 2 to 3 samples" in lines.get("uneven", "")
           and not re.search(r"\s[01]\.\d{3}\s", lines["uneven"]), lines.get("uneven"))
     check("L a cell that holds rows with and without a sample index: no traceback, the cell is shown as '?', the "
-          "message names the cell, the run has no mean, the exit code is 1",
-          code == 1 and " ? " in lines.get("mixed", "") + " " and "could not be scored" in lines.get("mixed", "")
+          "message names the cell, the run has no mean, the exit code is 3 (the scheme of 2026-12-11; until then 1)",
+          code == 3 and " ? " in lines.get("mixed", "") + " " and "could not be scored" in lines.get("mixed", "")
           and "holds base rows with a sample index next to rows without one" in text
           and not re.search(r"\s[01]\.\d{3}\s", lines.get("mixed", "")), (code, lines.get("mixed")))
     trace_id = next(i for i in ids if by_id[i]["verify_type"] == "exact_int")
@@ -1818,8 +1821,8 @@ def check_command_line(set_name, tests_name, tests, ref_dir, other):
     code, text = run_cli([tests_path, path_hurt])
     line = next((l for l in text.splitlines() if l.startswith("damaged-count")), "")
     check("L a cell that holds a damaged row (eval_count \"48,000\") is not scored: shown as '?', listed with the "
-          "reason, the run has no mean, exit code 1 (old: the row was graded as a finished generation)",
-          code == 1 and " ? " in line + " " and "1 cell(s) could not be scored" in line
+          "reason, the run has no mean, exit code 3 (old: the row was graded as a finished generation)",
+          code == 3 and " ? " in line + " " and "1 cell(s) could not be scored" in line
           and not re.search(r"\s[01]\.\d{3}\s", line)
           and ("damaged-count %s: a row of the cell is damaged (eval_count '48,000' is not a whole number)" % ids[0]) in text,
           (code, line[-140:], text[-300:]))
@@ -1837,9 +1840,9 @@ def check_command_line(set_name, tests_name, tests, ref_dir, other):
     code, text = run_cli([tests_path, path_unlimited])
     line = next((l for l in text.splitlines() if l.startswith("no-limit")), "")
     check("L a cell that holds a row with a recorded budget of -1 is not scored: shown as '?', listed as a damaged "
-          "row with the reason, the run has no mean, exit code 1, and the row is not listed under 'another token "
+          "row with the reason, the run has no mean, exit code 3, and the row is not listed under 'another token "
           "budget' (old: the row counted as cut at the token cap)",
-          code == 1 and " ? " in line + " " and "1 cell(s) could not be scored" in line
+          code == 3 and " ? " in line + " " and "1 cell(s) could not be scored" in line
           and not re.search(r"\s[01]\.\d{3}\s", line) and "TOKEN BUDGET" not in text and "name a budget" not in text
           and ("no-limit %s: a row of the cell is damaged (meta.num_predict -1 is not a positive budget)" % ids[0]) in text,
           (code, line[-140:], text[-300:]))
@@ -1859,8 +1862,8 @@ def check_command_line(set_name, tests_name, tests, ref_dir, other):
         code, text = None, "%s: %s" % (type(e).__name__, e)
     line = next((l for l in text.splitlines() if l.startswith("huge-budget")), "")
     check("L a cell that holds a row with a recorded budget of 10**400 is not scored either: a damaged row with the "
-          "reason, the run has no mean, exit code 1 - a message, not a traceback (old: OverflowError)",
-          code == 1 and " ? " in line + " " and "1 cell(s) could not be scored" in line
+          "reason, the run has no mean, exit code 3 - a message, not a traceback (old: OverflowError)",
+          code == 3 and " ? " in line + " " and "1 cell(s) could not be scored" in line
           and not re.search(r"\s[01]\.\d{3}\s", line)
           and ("huge-budget %s: a row of the cell is damaged (meta.num_predict 1" + "0" * 400 + " is not a whole number)")
           % ids[0] in text, (code, line[-140:], text[-300:]))
@@ -1903,21 +1906,117 @@ def check_command_line(set_name, tests_name, tests, ref_dir, other):
           and "double-budget: %d scored row(s) name a budget of %d tokens; the tests file gives %d"
           % (len(ids), 2 * BUDGET, BUDGET) in text, (code, line, text[-300:]))
 
-    # input the command line cannot use: a message and exit code 2, never a traceback
+    # input the command line cannot use: a message, never a traceback - exit code 1 for a file that cannot be
+    # used (nothing was scored), 2 for a command line that is wrong (the scheme of 2026-12-11; until then 2 for both)
     path5 = os.path.join(ROOT, "rows_not_objects.jsonl")
     with open(path5, "w", encoding="utf-8") as f:
         f.write(json.dumps(doubled[0]) + "\n[1, 2]\n")
-    for args, what, said in (
-            ([tests_path, path5], "a results line that is JSON but not an object", "line 2 is JSON but not an object"),
-            ([tests_path, os.path.join(ROOT, "no_such_results.jsonl")], "a results file that is not there", "cannot be read"),
-            ([os.path.join(ROOT, "no_such_tests.json"), path], "a tests file that is not there", "cannot be read"),
-            ([path, path], "a tests file that is no tests file", "tests file"),
-            ([tests_path], "one argument instead of two", "Usage as a script")):
+    for args, what, said, want in (
+            ([tests_path, path5], "a results line that is JSON but not an object", "line 2 is JSON but not an object", 1),
+            ([tests_path, os.path.join(ROOT, "no_such_results.jsonl")], "a results file that is not there", "cannot be read", 1),
+            ([os.path.join(ROOT, "no_such_tests.json"), path], "a tests file that is not there", "cannot be read", 1),
+            ([path, path], "a tests file that is no tests file", "tests file", 1),
+            ([tests_path], "one argument instead of two", "Usage as a script", 2)):
         try:
             code, text = run_cli(args)
         except BaseException as e:                       # noqa: BLE001 - a traceback or SystemExit is the failure
             code, text = None, "%s: %s" % (type(e).__name__, e)
-        check("L %s: a message and exit code 2, not a traceback" % what, code == 2 and said in text, (code, text[:200]))
+        check("L %s: a message and exit code %d, not a traceback" % (what, want), code == want and said in text, (code, text[:200]))
+    # the two files in the order of the text checker: read as such (audit 2026-12-11, 4.3.i)
+    code, text = run_cli([path, tests_path])
+    check("L 'checker.py results.jsonl tests.json' (the order of the text checker) is read as the two files",
+          code == 3 and "all-six" in text and "mixed" in text, (code, text[:200]))
+    check_audit_1211(tests_path, tests, path_annulled_rows=os.path.join(ROOT, "rows_annulled_1211.jsonl"))
+
+
+def check_audit_1211(tests_path, tests, path_annulled_rows):
+    """The repairs after the external audit of 2026-12-11 (4.2.j, 4.3), each with the case that showed
+    the defect."""
+    # 4.2.j: a name in the INDEX of an item assignment is read, not rebound
+    pre = "RATES = {'A': 1}\n\ndef quote(code):\n    return RATES[code] * 2\n\ndef target(x):\n    return x\n"
+    fake = {"id": "fake_fix", "task_type": "fix", "verify_type": "python", "preamble": pre, "asserts": ""}
+    fix = fenced("def quote(code):\n    return RATES[code] * 3\n")
+    check("L audit 4.2.j: _bindings of 'CACHE[target] = 1' binds CACHE (as a change of it) and not target",
+          sorted(checker._bindings(checker._parse("CACHE[target] = 1"))) == ["CACHE"],
+          checker._bindings(checker._parse("CACHE[target] = 1")))
+    for label, extra in (("a usage example 'seen[quote] = quote(\"A\")'", "seen = {}\nseen[quote] = quote('A')\nprint(seen)\n"),
+                         ("'CACHE[target] = 1'", "CACHE = {}\nCACHE[target] = 1\n"),
+                         ("'o.quote = 1'", "class O:\n    pass\no = O()\no.quote = 1\n")):
+        code, note_ = checker.answer_code(fake, fix + "Example:\n" + fenced(extra))
+        check("L audit 4.2.j: a bug fix followed by %s - the fix is the block that is run (until 2026-12-11 the example "
+              "was taken for the last rewrite of quote and graded instead)" % label,
+              code is not None and "RATES[code] * 3" in code and "seen" not in code and "CACHE" not in code and not note_,
+              (code, note_))
+    code, note_ = checker.answer_code(fake, fenced("RATES['A'] = 5\n"))
+    check("L audit 4.2.j: an answer that changes an entry of the table (RATES['A'] = 5) still rewrites RATES",
+          code == "RATES['A'] = 5\n" and checker.rewritten_names(fake, code) == {"RATES"}, (code, note_))
+
+    by_id = {t["id"]: t for t in tests}
+    trace = next(t for t in tests if t["verify_type"] == "exact_int")
+    good = "ANSWER: %d" % trace["expected"]
+    finished = dict(row_of(good, "finished"), model="m", test_id=trace["id"], sample=1)
+    # 4.3.a: a row whose meta is not an object
+    for meta in ("abc", [1], 5, True):
+        hurt = dict(finished, meta=meta)
+        try:
+            cells, problems = checker.score(by_id, [hurt])
+            said = problems[0][2] if problems else ""
+        except Exception as e:                           # noqa: BLE001 - a traceback is the failure
+            cells, said = {}, "RAISED %s: %s" % (type(e).__name__, e)
+        try:
+            checker.grade_one(trace, good, hurt)
+            raised = ""
+        except checker.UnreadableRow as e:
+            raised = str(e)
+        except Exception as e:                           # noqa: BLE001
+            raised = "another exception: %s" % type(e).__name__
+        check("L audit 4.3.a: a row whose meta is %r - score() lists its cell as one that cannot be scored, grade_one "
+              "raises UnreadableRow (until 2026-12-11 bench/scoring.py raised AttributeError)" % (meta,),
+              "`meta` that is not an object" in said and not cells.get("m") and "`meta` that is not an object" in raised,
+              (said, raised))
+    # 4.3.b / 4.3.c: a transport failure holds no answer and has no stop kind
+    check("L audit 4.3.b: grade_one on a row with ok_http false and the right answer: no answer (until 2026-12-11 it "
+          "passed)", checker.grade_one(trace, good, dict(finished, ok_http=False)) == (False, checker.NO_ANSWER),
+          checker.grade_one(trace, good, dict(finished, ok_http=False)))
+    kinds = [checker.stop_kind(dict(row_of(good, k), ok_http=False), trace) for k in ("cap", "length", "aborted")]
+    check("L audit 4.3.c: stop_kind of a row with ok_http false is None at the cap and with done_reason length",
+          kinds == [None, None, None], kinds)
+    # 4.3 (budget): bench/grader.py is handed a row without a recorded budget with the budget this file used
+    bare = {"tier": "new", "ok_http": True, "response": good, "eval_count": 900}
+    view = checker.graded_view(bare, trace)
+    named = dict(finished)
+    check("L audit 4.3: a row that names no budget is handed to bench/grader.py with the test's budget "
+          "(meta.num_predict %d); a row that names one is handed on as it is" % BUDGET,
+          view["meta"] == {"num_predict": BUDGET} and "meta" not in bare and checker.graded_view(named, trace) is named,
+          view)
+    # 4.3.f: the order of the questions - transport failure, damaged row, unfinished generation, empty response
+    got = [checker.grade_one(trace, "", row_of("", "cap"))[1],
+           checker.grade_one(trace, "", dict(row_of("", "finished"), eval_count="abc"))[1],
+           checker.grade_one(trace, "", row_of("", "finished"))[1]]
+    check("L audit 4.3.f: an empty reply at the cap is named as cut at the cap, on a damaged row as damaged, else as empty",
+          got[0] == UNFINISHED["cap"] and got[1].startswith("damaged row: eval_count 'abc'") and got[2] == "empty response",
+          got)
+    # 4.3.e: a cell of an annulled test that cannot be scored counts nowhere
+    doc = json.load(open(tests_path, encoding="utf-8"))
+    victim = doc["tests"][0]["id"]
+    doc["tests"][0]["annulled"] = {"date": "2026-12-11", "reason": "self-test"}
+    path_a = os.path.join(ROOT, "tests_annulled_1211.json")
+    with open(path_a, "w", encoding="utf-8") as f:
+        json.dump(doc, f)
+    rows = []
+    for t in tests:
+        r = dict(row_of("```python\npass\n```", "cap"), model="annulled-hurt", test_id=t["id"], sample=1)
+        if t["id"] == victim:
+            r["eval_count"] = "abc"
+        rows.append(r)
+    with open(path_annulled_rows, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+    code, text = run_cli([path_a, path_annulled_rows])
+    line = next((l for l in text.splitlines() if l.startswith("annulled-hurt")), "")
+    check("L audit 4.3.e: a damaged row in an annulled test is listed but counts nowhere - the run is complete, exit "
+          "code 0 (until 2026-12-11: INCOMPLETE and exit code 1)",
+          code == 0 and "  complete" in line and "INCOMPLETE" not in line and "(an annulled test: in no count)" in text,
+          (code, line[-80:]))
     code, text = run_cli(["--help"])
     check("L --help prints the usage and exits with 0", code == 0 and "Usage as a script" in text, code)
 

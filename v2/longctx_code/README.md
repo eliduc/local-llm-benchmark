@@ -459,6 +459,9 @@ The expected value is never searched for in the text.
     python checker.py tests_public.json results.jsonl            # rows generated from the public set
     python checker.py --prompt-tokens tests.json results.jsonl   # see "Sizes"
 
+The two files may also be given as `results.jsonl tests.json`, the order of the text checker
+(since 2026-12-11).
+
 It needs the benchmark modules; a cell is scored by `scoring.score_cell` (the pass fraction over
 its samples). What it prints, per model: the fraction of every cell, and a mean
 over all six tests **only for a complete run** - every test attempted, every cell scored, the same
@@ -468,7 +471,9 @@ many samples a cell should hold is not checked: the tests files of this suite na
 number). Given a tests file that names one, a complete run with another number says both.
 Below the table every cell under 1.00 is listed with the reason of each sample that failed; for
 a sample that did not finish that reason is one of the three in the table above. A test whose
-definition carries `"annulled"` is graded and shown but is in no mean and no count.
+definition carries `"annulled"` is graded and shown but is in no mean and no count; a cell of it
+that cannot be scored is listed with `(an annulled test: in no count)` and makes the run neither
+INCOMPLETE nor sets the exit code (until 2026-12-11 it did both; external audit, 4.3.e).
 
 Rows whose `meta.num_predict` is another positive budget than the test's `budget_tokens` are
 scored as they stand - unfinished when `eval_count` reached the budget the row names - and listed
@@ -479,12 +484,17 @@ budget of this suite was 32,000 until 2026-12-06, and the tests file of that tim
 20261205: rows generated from a copy of it would carry the seed of the public set, so
 `meta.tests_seed` would not tell them from rows of today's public set. Their budget does.)
 
-Exit code: 0; 1 when something could not be scored - a cell that holds rows with a sample index
-next to rows without one, a sample index that is not a whole number or a damaged row (shown as
-`?`, with the message), or a results file whose rows name another instance set (their number
-is said); 2 for wrong arguments, a tests or results file that cannot be read or is
-not what it should be (a results line that is not a JSON object is named by its number), or
-missing benchmark modules. `--help` prints the usage and exits with 0.
+Exit code - one scheme in the four checkers of coding, long context, reasoning and text since
+2026-12-11 (external audit, 4.3.i; until then this checker said 1 for a cell that could not be
+scored and 2 for a file that could not be read, where the reasoning and text checkers said 3 and
+1): 0 every cell was scored (a run can still be INCOMPLETE - its line says so); 1 nothing was
+scored - a tests or results file that cannot be read or is not what it should be (a results line
+that is not a JSON object is named by its number), a results file whose rows name another
+instance set (their number is said), or missing benchmark modules; 2 a wrong command line; 3 a
+cell of a test that is not annulled could not be scored - it holds rows with a sample index next
+to rows without one, a sample index that is not a whole number, a damaged row or a row whose
+`meta` is not an object (shown as `?`, with the message). `--help` prints the usage and exits
+with 0.
 
 ## Guarantees the generator enforces
 
@@ -616,6 +626,33 @@ that fail on the code as it was:
 | One check depended on the live seed after all: the self-test searched the live set for the seed as a number, and a short seed (7) stands in a listing by chance. | The live set is checked on the two places where a set names a seed; that the generator writes the value nowhere else is checked on fixed seeds of twelve digits, one with a task that is drawn again ("Seeds"). | S |
 | No check made the two stops act that keep the sizes in their corridors: with both taken out of `lc_tasks.Layout` every size check stayed green. | With a corridor that no listing can meet, the build of the public seed must end with the message of the stop - once for each stop. | W |
 | A recorded budget that is an integer too large for a float (10^400) ended `damaged()` in an OverflowError. | A count or a budget of 10^12 or more is "not a whole number": a damaged row ("An unfinished generation fails, whatever it holds"). The two lines of the rule that the five v2 checkers share are unchanged; the other four checkers had the same line when this was written, and whether they get the same limit is the coordinator's decision. | K, L |
+
+The external audit of the public repository (2026-12-11) found these defects in `checker.py`.
+None of them changes a verdict on a row the v2 runners write (every such row names its budget,
+records `ok_http` true for an answer and has an object for `meta`), and no reply of the pilot or
+of the running season holds the form of 4.2.j that changed; the tests files are not touched.
+Each repair has checks in section L of `selftest.py` (`check_audit_1211`).
+
+| finding | repair | self-test |
+|---|---|---|
+| 4.2.j `_bindings` took every name anywhere in an assignment target as rebound: after a bug fix, a usage example `seen[quote] = quote("A")` or `CACHE[target] = 1` was read as the last rewrite of `quote` / `target`, and that block was run instead of the fix. | A name is bound only where it is stored to (also in a tuple, a list or a starred target); an item or an attribute assignment (`RATES["A"] = 5`, `o.x = 1`) changes the container it names; a name in the index or in front of the dot is read, not bound. | L |
+| 4.3.a A row whose `meta` is not an object ended `score()` in an `AttributeError` of `bench/scoring.py`. | The cell is not scored, by name (`?`, exit code 3); `grade_one` raises `UnreadableRow`, so `bench\v2\aggregate.py` stops with the message instead of counting a sample nobody graded. `damaged()` is unchanged (it is the same in the five checkers). | L |
+| 4.3.b `grade_one` passed a row with `ok_http` false that carried the right answer (a direct call only). | Such a row holds no answer, first of all questions. | L |
+| 4.3.c `stop_kind` named such a row `cap` or `length`; `aggregate.py` counted it as "no answer" and as an unfinished generation. | `stop_kind` is None for it, in the four single-turn checkers. | L |
+| 4.3 A finished row that names no token budget and carries a v1 tier was read here under the test's budget and by `bench/scoring.py` (through `bench/grader.py`) under the tier's budget. | `bench/grader.py` gets such a row with the budget this file used. | L |
+| 4.3.e, 4.3.f, 4.3.i Annulled tests, the order of the questions (transport failure, damaged row, unfinished generation, empty response), the exit codes and the order of the two files differed between the checkers. | One rule in the four single-turn checkers ("The command line"). | L |
+
+Left as they are, for the strict rule of reading (`../README.md`), which removes them by
+construction - a reply is read only in the one form the prompt asks for, and anything else is
+OPEN, not a guess: 4.2.d (`lstrip` takes a leading `-` or `>` off a value line), 4.2.e and
+4.2.f (a value denied with `!=`, `\neq`, the not-equal sign, `(not 16748)`, `16748 is wrong`),
+4.2.g (`16748 thousand`, `16748k`, `16748%`), 4.2.h (`\boxed{16748}` followed by a sentence that
+takes it back) and 4.2.i (of two markers on one line the first is taken). 4.2.h and a part of
+4.2.f are under "Known limits" already. A repair of the reader now would change it while
+Benchmark v2.0 is being run with it.
+
+`python -B selftest.py` after these repairs, run on 2026-12-11 in a copy of the repository that
+holds the public set only (no live set): 1126 of 1126 checks passed, exit code 0.
 
 ## Sizes
 
