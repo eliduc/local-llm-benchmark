@@ -29,6 +29,29 @@ REASONING DIALECTS HANDLED (each has a case in selftest_norm.py - add the case w
   <|content_thinking|> ... <|end_message|>   Inkling 2
   <|channel>thought ... <channel|>           Gemma 4 family, also close-only        (added 2026-12-05)
   <seed:think> ... </seed:think>             Seed-OSS                               (added 2026-12-05)
+  <thinking> ... </thinking>                 the coding grader and the agentic harness knew it; one
+                                             stored coding row (Darwin-28B-Coder t12) (added 2026-12-11)
+
+EXTERNAL AUDIT OF 2026-12-11 (section 3.1). Four corrections, none of which moves a stored verdict,
+a reason or even the text normalize() returns (measured over the 4,806 stored text and reasoning
+rows, tables and study):
+  * Gemma-4 <channel|> and Inkling-2 <|end_message|> end EVERY block of their dialect, not only the
+    reasoning block (bench/grader.py says the same of Inkling). Each was folded onto </think>, so a
+    reply with a second block - "<|channel>thought ..<channel|><|channel>final\nFinal answer: 96
+    <channel|>\nHope this helps!" - lost its answer: everything up to the LAST closing tag counted
+    as reasoning. Now a terminator closes reasoning only when it closes an open reasoning block of
+    its dialect, or when it is the first marker of its dialect (the close-only form of a template
+    that prefills the opening marker); any other terminator ends a block that is not reasoning and
+    becomes a line break, and the header of such a Gemma block ("<|channel>final") is dropped with
+    it (_fold_paired). The coding grader keeps its own rule 1 (every <channel|> closes reasoning,
+    bench/grader.py answer_text) - see METHODOLOGY.md, known issues of the frozen graders.
+  * A harmony analysis block (or a to=self block) that runs, unterminated, to the end of the text
+    is reasoning the model never left: final_channel hands it over as an open <think> block, so
+    reasoning_unclosed() and delivered_text() treat it like any other unclosed reasoning. It was
+    handed over as plain text and could pass as the answer.
+  * The harmony channel is looked for OUTSIDE closed reasoning only: a "<|message|>...<|end|>" a
+    model quotes inside <think>...</think> used to replace the whole reply (normalize).
+  * <thinking> ... </thinking> is folded onto <think> like the other dialects.
 
 normalize(text) -> str is the stable contract for both graders. reasoning_unclosed(text) answers
 the companion question "did the response END inside its reasoning?" - see its docstring - and
@@ -47,8 +70,18 @@ import re
 # Every dialect is folded onto this pair first (strip_think), so one pattern finds all reasoning tags.
 _THINK_TAG = re.compile(r"<(/?)think>", re.I)
 
+# The header of a harmony block that is REASONING - the two forms bench/grader.py _REASONING_OPEN
+# knows: the named analysis channel and the addressed to=self form (audit of 2026-12-11, 3.1.2).
+_H_REASONING_HEAD = re.compile(r"(?:<\|channel\|>\s*analysis\b[^<]*|\bto=self\s*)\Z", re.I)
+_H_TERMINATED = re.compile(r"(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>)\Z")
+
+
 def final_channel(r):
-    """Last to=user channel; fall back to the last <|message|> block; else unchanged."""
+    """Last to=user channel; fall back to the last <|message|> block; else unchanged.
+
+    When that last block is a REASONING block (analysis / to=self) that runs to the end of the text
+    without a terminator, it comes back as an open "<think>" block: the model never left its
+    reasoning (audit of 2026-12-11, 3.1.2)."""
     END = r"(?:<\|eot\|>|<\|eom\|>|<\|end\|>|<\|return\|>|$)"
     m = re.findall(r"to=user<\|message\|>(.*?)" + END, r, re.S)
     if m:
@@ -60,8 +93,16 @@ def final_channel(r):
     m = re.findall(r"<\|channel\|>\s*final\s*<\|message\|>(.*?)" + END, r, re.S)
     if m:
         return m[-1].strip()
-    m = re.findall(r"<\|message\|>(.*?)" + END, r, re.S)
-    return m[-1].strip() if m else r
+    blocks = list(re.finditer(r"<\|message\|>(.*?)" + END, r, re.S))
+    if not blocks:
+        return r
+    last = blocks[-1]
+    # ("$" in END also matches in front of a final line break: what follows the block is checked
+    # for blanks, not for being empty)
+    if (not r[last.end():].strip() and not _H_TERMINATED.search(last.group(0))
+            and _H_REASONING_HEAD.search(r, max(0, last.start() - 200), last.start())):
+        return "<think>" + last.group(1).strip()
+    return last.group(1).strip()
 
 def _drop_think_blocks(r):
     """`r` without its <think>...</think> blocks: exactly what
@@ -83,15 +124,89 @@ def _drop_think_blocks(r):
     kept.append(r[pos:])
     return "".join(kept)
 
+# Gemma-4 and Inkling-2 markers, one pattern: (1) Inkling reasoning opener, (2) Inkling terminator,
+# (3) Gemma thought opener, (4) the opener of any other Gemma channel, (5) Gemma terminator.
+_PAIRED = re.compile(r"(<\|content_thinking\|>)|(<\|end_message\|>)|(<\|channel>\s*thought\b)"
+                     r"|(<\|channel>\s*[A-Za-z_][\w-]*)|(<channel\|>)", re.I)
+
+
+def _fold_paired(r):
+    """Gemma-4 and Inkling-2 folded onto <think> ... </think>, in ONE pass over their markers.
+
+    Their terminator ends every block of the dialect. It becomes </think> when it closes an open
+    reasoning block of its dialect, or when it is the first marker of its dialect in the text (the
+    close-only form: a template that prefills the opening marker, TheDrummer_Orion). Any other
+    terminator ends a block that is not reasoning and becomes a line break; the header of that block
+    ("<|channel>final") is dropped when this terminator closes it. A header that nothing closes, and
+    a header inside an open reasoning block, stay as they are - an unknown channel is not guessed at.
+    (Audit of 2026-12-11, 3.1.1: every terminator used to become </think>.)"""
+    out, pos = [], 0
+    ink_open = ink_seen = gem_open = gem_seen = False
+    header = -1                                 # index in `out` of a Gemma header still waiting for its terminator
+    for m in _PAIRED.finditer(r):
+        out.append(r[pos:m.start()])
+        pos = m.end()
+        if m.group(1):
+            out.append("<think>")
+            ink_open = ink_seen = True
+        elif m.group(2):
+            out.append("</think>" if ink_open or not ink_seen else "\n")
+            ink_open, ink_seen = False, True
+        elif m.group(3):
+            out.append("<think>")
+            gem_open = gem_seen = True
+            header = -1
+        elif m.group(4):
+            out.append(m.group(4))
+            if not gem_open:
+                header = len(out) - 1
+            gem_seen = True
+        else:
+            if gem_open:
+                out.append("</think>")
+            elif header >= 0:
+                out[header] = ""
+                out.append("\n")
+            else:
+                out.append("</think>" if not gem_seen else "\n")
+            gem_open, gem_seen, header = False, True, -1
+    if not out:
+        return r
+    out.append(r[pos:])
+    return "".join(out)
+
+
+def _fold(r):
+    """Every reasoning dialect of this module folded onto <think> ... </think>."""
+    # IFM DIALECT (K2-Horizon): reasoning is wrapped in <ifm|think>...</ifm|think> (also _fast/_faster
+    # variants per the GGUF chat template); fold it onto plain <think> so the rules below apply unchanged.
+    r = re.sub(r"<(/?)ifm\|think(?:_fast|_faster)?>", r"<\1think>", r, flags=re.I)
+    # INKLING 2 and GEMMA 4 (see strip_think for the shapes; _fold_paired for the pairing)
+    r = _fold_paired(r)
+    # SEED-OSS DIALECT (ByteDance Seed-OSS-36B): <seed:think> ...cot... </seed:think> ...answer...
+    r = re.sub(r"<(/?)seed:think>", r"<\1think>", r, flags=re.I)
+    # <thinking> ... </thinking> (audit of 2026-12-11, 3.1.4)
+    return re.sub(r"<(/?)thinking>", r"<\1think>", r, flags=re.I)
+
+
+def _outside_reasoning(r):
+    """r folded, without its closed reasoning blocks and - in the close-only form - without
+    everything up to the last closing tag: the text in which a harmony channel is looked for."""
+    f = _drop_think_blocks(_fold(r))
+    if not re.search(r"<think>", f, flags=re.I) and re.search(r"</think>", f, flags=re.I):
+        tail = re.split(r"</think>", f, flags=re.I)[-1]
+        if tail.strip():
+            f = tail
+    return f
+
+
 def strip_think(r):
     """Drop <think>...</think>. BACKEND PARITY: Ollama /api/generate splits reasoning into `.thinking`
     and leaves `.response` clean, but llama.cpp with --reasoning-format none keeps <think> INLINE.
     Format-strict text graders then judge the reasoning too - e.g. Qwen3.8 wrote the banned word "May"
     while thinking and lost a cell whose actual answer was correct (text 5/10 vs a true 10/10).
     Falls back to the original when stripping would leave nothing."""
-    # IFM DIALECT (K2-Horizon): reasoning is wrapped in <ifm|think>...</ifm|think> (also _fast/_faster
-    # variants per the GGUF chat template); fold it onto plain <think> so the rules below apply unchanged.
-    r = re.sub(r"<(/?)ifm\|think(?:_fast|_faster)?>", r"<\1think>", r, flags=re.I)
+    # Every dialect is folded onto <think> ... </think> by _fold(); what the dialects look like:
     # INKLING DIALECT (Thinking Machines Inkling 2): a model message is a sequence of content blocks;
     # the reasoning block opens with <|content_thinking|> and is terminated by <|end_message|>, after
     # which the answer follows. Measured on Inkling-2-Mini UD-Q4_K_M, llama.cpp b12720, 2026-11-25:
@@ -105,8 +220,6 @@ def strip_think(r):
     # have measured 200+ words instead of 31. Fold onto plain <think> so the rules below apply
     # unchanged. Note <|end_message|> cannot collide with the harmony <|message|> pattern above - that
     # regex needs the literal "<|message|>", which "<|end_message|>" does not contain.
-    r = re.sub(r"<\|content_thinking\|>", "<think>", r, flags=re.I)
-    r = re.sub(r"<\|end_message\|>", "</think>", r, flags=re.I)
     # GEMMA-4 DIALECT (gemma-4 finetunes: Artemis, Orion, Goetia, Split, scotoma, Winnow, Gemory,
     # shisa-de, Nemotron-3.5-Bolt ...): the reasoning is a "thought" channel,
     #     <|channel>thought ...cot... <channel|> ...answer...
@@ -116,11 +229,11 @@ def strip_think(r):
     # of thought (a correct three-bullet answer failed "17 bullets != 3" on the drafts above it).
     # Some templates prefill the opening marker, so TheDrummer_Orion rows carry "<channel|>" only;
     # folding onto <think> hands that close-only form to the PREFILLED-OPEN rule below for free.
-    # Only the "thought" channel is folded: an unknown channel name is left alone, not guessed at.
-    r = re.sub(r"<\|channel>\s*thought\b", "<think>", r, flags=re.I)
-    r = re.sub(r"<channel\|>", "</think>", r, flags=re.I)
-    # SEED-OSS DIALECT (ByteDance Seed-OSS-36B): <seed:think> ...cot... </seed:think> ...answer...
-    r = re.sub(r"<(/?)seed:think>", r"<\1think>", r, flags=re.I)
+    # Only the "thought" channel is reasoning: a block of any other channel is not guessed at - its
+    # header is dropped only when a terminator closes it, and its text stays (audit of 2026-12-11,
+    # see _fold_paired).
+    # IFM (K2-Horizon, <ifm|think>), SEED-OSS (<seed:think>) and <thinking>: plain renamings of the pair.
+    r = _fold(r)
     s = _drop_think_blocks(r).strip()
     # PREFILLED-OPEN VARIANT: when the GGUF template prefills the opening <think>, the model never
     # emits it and the row carries a CLOSING tag only - so the pair regex above matches nothing and
@@ -139,7 +252,14 @@ def normalize(r):
     # straight through; the graders handle emptiness themselves.
     if not isinstance(r, str) or not r:
         return r
-    return strip_think(final_channel(r))
+    if "<|message|>" not in r:
+        return strip_think(r)               # no harmony channel: final_channel would return r itself
+    # The harmony channel is looked for outside closed reasoning only: a "<|message|>" the model
+    # quotes while thinking is not a channel of its reply (audit of 2026-12-11, 3.1.3).
+    outside = _outside_reasoning(r)
+    if "<|message|>" not in outside:
+        return strip_think(r)
+    return strip_think(final_channel(outside))
 
 
 def split_unclosed(n):
