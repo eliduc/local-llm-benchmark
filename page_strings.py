@@ -116,7 +116,7 @@ STRINGS = {
 
     # ---- the folds
     "folds_h": ("Полные таблицы и пояснения", "Full tables and notes"),
-    "mx_i_t": ("Общий балл: все модели", "Overall score: all models"),
+    "mx_i_t": ("Общий балл: все помещающиеся модели", "Overall score: all models that fit"),
     "mx_i_sub": ("при равных весах и свёрнутых семействах — те же места, что в списке наверху в режиме «Общий балл»; веса "
                  "настраиваются",
                  "at equal weights with families collapsed, the same places as the list above in its Overall mode; the weights "
@@ -138,15 +138,19 @@ STRINGS = {
 
     # ---- the toolbar of the tables
     "mxbar_aria": ("Фильтры таблиц", "Table filters"),
-    "mxstat": ("Показаны помещающиеся в {gb}\u00a0ГБ: {fit} из {total} моделей страницы. Места — среди всех моделей таблицы, "
-               "и не помещающихся тоже{fam}.",
-               "Showing those that fit in {gb}\u00a0GB: {fit} of the page's {total} models. Places are counted among all models "
-               "of the table, including those that do not fit{fam}."),
-    "mxstat_all": ("Показаны все {total} моделей страницы, не помещающиеся в {gb}\u00a0ГБ — серым курсивом{fam}.",
-                   "Showing all {total} models of the page; those that do not fit in {gb}\u00a0GB are in grey italics{fam}."),
+    # The button and the line act on the three matrices; the overall table always ranks and shows only the models that
+    # fit (external audit 5.4, 2026-12-11: the line said "places among all models" right above that table)
+    "mxstat": ("Показаны помещающиеся в {gb}\u00a0ГБ: {fit} из {total} моделей страницы. В трёх матрицах места — среди всех "
+               "моделей таблицы, и не помещающихся тоже{fam}; общий балл ранжирует только помещающиеся.",
+               "Showing those that fit in {gb}\u00a0GB: {fit} of the page's {total} models. In the three matrices places are "
+               "counted among all models of the table, including those that do not fit{fam}; the overall score ranks only those "
+               "that fit."),
+    "mxstat_all": ("Показаны все {total} моделей страницы, не помещающиеся в {gb}\u00a0ГБ — серым курсивом{fam}. Это — в трёх "
+                   "матрицах: общий балл и сейчас ранжирует и показывает только помещающиеся.",
+                   "Showing all {total} models of the page; those that do not fit in {gb}\u00a0GB are in grey italics{fam}. "
+                   "This is the three matrices: the overall score still ranks and shows only those that fit."),
     "mxstat_fam": ("; каждое семейство — один раз", "; each family counts once"),
     "mxall": ("Показать и не помещающиеся", "Also show models that do not fit"),
-    "mxall_on": ("Только помещающиеся", "Only those that fit"),
     "mxgo": ("изменить память", "change memory"),
     "fam_sw": ("свернуть семейства", "collapse families"),
     "info_aria": ("Что это", "What is this"),
@@ -201,6 +205,11 @@ STRINGS = {
     "i_fam": (" · ещё {n} в свёрнутых семействах (+N)", " · {n} more folded into families (+N)"),
     "i_shown": (" · показано {n}", " · {n} shown"),
     "nores": ("Ничего не найдено под текущие фильтры.", "Nothing matches the current filters."),
+    # the overall table is empty, but the search matches models that do not fit (external audit 5.4, 2026-12-11)
+    "nores_mem": ("Поиск находит только модели, которые не помещаются в {gb}\u00a0ГБ: общий балл ранжирует только "
+                  "помещающиеся. Они есть в трёх матрицах, если нажать «Показать и не помещающиеся».",
+                  "The search finds only models that do not fit in {gb}\u00a0GB: the overall score ranks only those that fit. "
+                  "They are in the three matrices with \"Also show models that do not fit\"."),
     "miss_title": ("эту сюиту модель не проходила (или прошла не полностью)", "the model did not run this suite (or not in full)"),
     "nr_badge": ("вне зачёта", "off the record"),
     "no_place": ("нет одной из сюит с ненулевым весом — без места", "missing a suite with a non-zero weight — no place"),
@@ -434,9 +443,9 @@ JS_KEYS = (
     "a_pos", "a_model", "a_score", "a_ci", "rank_c", "rank_t", "rank_r", "s_c", "s_t", "s_r", "tied", "a_caption",
     "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
     "read_i", "read_c", "read_t", "read_r", "allfit",
-    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "found_more", "found_mem", "found_fam", "n_hid",
+    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "found", "found_more", "found_mem", "found_fam", "n_hid",
     "tiemore", "tieopen", "xr_tip", "fam_title", "fam_title_w", "n_famrow", "fam_weaker",
-    "fam_mark", "fam_own", "fam_weaker0", "lab_task", "lab_answer", "lab_check", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
+    "fam_mark", "fam_own", "fam_weaker0", "lab_task", "lab_answer", "lab_check", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "nores_mem", "miss_title", "nr_badge", "no_place", "title",
 )
 
 # words the privacy gate reads as the name of a secret when they stand in a key
