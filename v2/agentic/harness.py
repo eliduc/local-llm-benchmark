@@ -54,6 +54,7 @@ See README.md for engine notes (tool-call formats, context size, reasoning field
 """
 import argparse
 import ast
+import bisect
 import datetime
 import hashlib
 import json
@@ -100,7 +101,40 @@ import uuid
 #      docker did not create or could not start carries docker's OWN line (1.7 quoted the last
 #      line of the output, the client's "Run 'docker run --help' for more information") and, for
 #      "Access is denied.", a sentence on the probable cause.  No rule of scoring changed
-HARNESS_VERSION = "agentic-harness/1.8"
+# 1.8.1: (external audit of 2026-12-11, sections 3.2 and 3.3 of its report) the hidden battery runs
+#      on EVERY file the run changed; the row still stores at most SNAPSHOT_MAX_BYTES of them
+#      (meta.final_files_truncated), and checker.py --trust refuses a truncated row of an older
+#      harness, whose recorded verdict was computed on the cut snapshot.  A file is written to disk
+#      only under a plain relative name (canonical_rel) that stays inside its directory; a file of
+#      the run whose first directory is the battery's in any letter case is discarded (on NTFS
+#      "_ACCEPTANCE/unittest.py" lands in "_acceptance/"), and a battery directory that holds
+#      anything but the battery's own files is no pass.  The tool calls of a turn whose token
+#      count reached the budget are not executed; the estimated count of an aborted turn is kept
+#      apart (meta.aborted_turn_est_tokens); finish_reason is read in lower case, and "max_tokens" /
+#      "max_output_tokens" are "length".  --body may not set a field the harness sends itself,
+#      --max-tool-calls must be a positive whole number, and a results file that holds rows of
+#      another tests_seed is refused like one of another instance.  Text calls: the Gemma-4 and
+#      Inkling-2 terminators close reasoning only after their opener (or as the first marker), in
+#      one linear pass; harmony's to=self / to=user; a tag inside a call's argument is file content;
+#      a broken call next to a good one is a failed call; a call to an unknown tool inside an
+#      explicit call tag is a failed call ("unknown tool"), as in native mode; CRLF.  Every
+#      container command runs under `timeout -s KILL` (CONTAINER_KILL_GRACE_S after its limit), a
+#      container is removed when the harness is interrupted, and the probe reads the read-only root
+#      from /proc/self/mountinfo.  meta.calls[].path is the path the tool used, alias included.
+#      No rule of scoring changed
+HARNESS_VERSION = "agentic-harness/1.8.1"
+# The first harness whose recorded verdict (meta.hidden) is the battery's verdict on the WHOLE tree
+# the run left, also when the stored snapshot is truncated (1.8.1 above).
+FULL_TREE_VERDICT_SINCE = (1, 8, 1)
+
+
+def harness_version(word):
+    """The version a row's meta.harness names, as a tuple of whole numbers ("agentic-harness/1.8.1" ->
+    (1, 8, 1)), or None for anything else."""
+    m = re.fullmatch(r"agentic-harness/(\d{1,4}(?:\.\d{1,4}){0,3})", word.strip()) if isinstance(word, str) else None
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
 SUITE = "agentic"
 # The stamp a row carries in meta.protocol_version: the name of the RUNNER SET that generated it
 # (the same word the other v2 runners write).  It is not the version of the scoring rules - that
@@ -370,13 +404,26 @@ def run_process(cmd, cwd, timeout, env=None):
         return {"exit": None, "timed_out": False, "output": "could not start: %s" % e,
                 "seconds": 0.0, "pid": None, "cpu_s": None}
     job.assign(proc)
-    cap = _Capture(proc.stdout)
-    cap.start()
     timed_out = False
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        cap = _Capture(proc.stdout)
+        cap.start()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    except BaseException:
+        # Ctrl-C (KeyboardInterrupt) or any other exception of THIS process while the command runs:
+        # the command must not outlive it.  On Windows the job object would kill the tree when this
+        # process exits; on a POSIX host the command is in a session of its own and nothing else
+        # would (external audit 2026-12-11, 3.3.d).
+        _kill_tree(proc, job)
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            pass
+        job.close()
+        raise
     # Kill the tree in every case: on timeout it is the point; after a normal exit it reaps
     # grandchildren that would keep the pipe (and the reader thread) open.
     _kill_tree(proc, job)
@@ -471,6 +518,20 @@ CONTAINER_REPO = "/repo"                # where the working directory of a comma
 CONTAINER_ENV = ("PYTHONIOENCODING=utf-8", "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1",
                  "PYTHONHASHSEED=0", "HOME=/tmp")
 DOCKER_ADMIN_TIMEOUT_S = 60             # docker version / image inspect / exec / inspect / rm
+# Every container command runs under coreutils' `timeout -s KILL <its limit + this>` INSIDE the
+# container (external audit 2026-12-11, 3.3.d): a harness that dies - Ctrl-C, a dropped ssh session
+# - cannot leave behind a container whose code blocks for ever.  While the harness lives it ends
+# the command itself at the limit and removes the container; the grace leaves room for what it
+# asks the container after the limit (its CPU time, whether it runs: two admin commands).  The
+# image needs `timeout` - python:3.12-slim has it (coreutils); the probe container goes the same
+# way, so an image without it is refused at the start-up check.
+CONTAINER_KILL_GRACE_S = 2 * DOCKER_ADMIN_TIMEOUT_S + 30
+
+
+def container_argv(argv, limit):
+    """`argv` as it runs in a container whose command the harness ends at `limit` seconds: under
+    `timeout -s KILL`, CONTAINER_KILL_GRACE_S later, in case the harness is no longer there to end it."""
+    return ["timeout", "-s", "KILL", "%d" % (int(limit) + 1 + CONTAINER_KILL_GRACE_S)] + list(argv)
 # An image reference: [registry[:port]/]name[:tag][@digest].  --docker-image stands in the docker
 # command line where docker still reads options, so a value that begins with "-" would be one.
 _IMAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
@@ -552,6 +613,18 @@ def size_of(directory):
         return None
 
 
+def mounted_ro(point):
+    """Is the mount at `point` read-only, as /proc/self/mountinfo says (field 5: the mount point, field 6:
+    its own options)?  The last line for that point is the mount a process sees.  None if unreadable.
+    A test of the OPTIONS, not of a write: under --user no write to "/" succeeds anyway."""
+    last = None
+    for line in (read("/proc/self/mountinfo") or "").splitlines():
+        f = line.split()
+        if len(f) > 5 and f[4] == point:
+            last = "ro" in f[5].split(",")
+    return last
+
+
 root, tmp, nonce, mark = sys.argv[1:5]
 try:
     nets = sorted(name for _, name in socket.if_nameindex())
@@ -567,6 +640,7 @@ print(mark + " " + json.dumps({
     "python": list(sys.version_info[:3]),
     "repo_writable": wrote and can_write("."),
     "root_writable": can_write(root),
+    "root_ro": mounted_ro(root),
     "tmp_writable": can_write(tmp),
     "tmp_bytes": size_of(tmp),
     "no_new_privs": status("NoNewPrivs"),
@@ -903,7 +977,7 @@ def _mount_advice(said, host_dir):
                      "harness.mount_dir.")
 
 
-def judge_probe(res, nonce, host_dir):
+def judge_probe(res, nonce, host_dir, as_user=None):
     """What the isolation probe found.  -> (problems, verified, unverified), three lists of text.
 
     `res` is the run_process result of the probe container, `host_dir` the directory that was
@@ -911,7 +985,15 @@ def judge_probe(res, nonce, host_dir):
     that a property this suite depends on could not be established at all (network, read-only
     root, the mount).  `unverified` names limits whose kernel files were not readable inside
     the container: the flag was passed, its effect was not seen.
+    `as_user`: the container ran with --user (default: as docker_run_cmd decides - on a host that
+    is not Windows).  The read-only root is then established from /proc/self/mountinfo only: a
+    process that is not root cannot write "/" whether or not --read-only is in force, so the
+    failed write proves nothing (external audit 2026-12-11, 3.3.e).  Without --user the failed
+    write is still enough when mountinfo cannot be read; mountinfo that says read-write is a
+    refusal in both cases.
     """
+    if as_user is None:
+        as_user = os.name != "nt"
     if res.get("timed_out"):
         return ["the probe container did not finish within %d s" % PROBE_TIMEOUT_S], [], []
     out = res.get("output") or ""
@@ -940,10 +1022,18 @@ def judge_probe(res, nonce, host_dir):
     else:
         problems.append("the working copy is not writable from inside the container, or what the container "
                         "wrote did not arrive in the mounted directory")
-    if info.get("root_writable") is False:
+    root_ro = info.get("root_ro")
+    if info.get("root_writable") is not False:
+        problems.append("the container's root file system is writable (--read-only is not in force)")
+    elif root_ro is False:
+        problems.append("/proc/self/mountinfo shows the container's root file system mounted read-write (--read-only is "
+                        "not in force)")
+    elif root_ro is True or not as_user:
         verified.append("read-only root file system")
     else:
-        problems.append("the container's root file system is writable (--read-only is not in force)")
+        problems.append("whether the container's root file system is read-only cannot be established: the container "
+                        "runs with --user, under which no write to / succeeds anyway, and /proc/self/mountinfo could not "
+                        "be read")
     if info.get("tmp_writable") is True:
         verified.append("tmpfs /tmp")
     else:
@@ -1195,10 +1285,20 @@ class Isolation:
         process (see "the directories docker is asked to mount").
         """
         name = name or "agentic_" + uuid.uuid4().hex[:16]
+        argv = container_argv(argv, timeout)
         cid_dir = os.path.realpath(tempfile.mkdtemp(prefix="agentic_cid_"))
         try:
             cid_file = os.path.join(cid_dir, "cid")
-            res = run_process(self.docker_run_cmd(host_dir, argv, name, cid_file), host_dir, timeout, env=dict(os.environ))
+            try:
+                res = run_process(self.docker_run_cmd(host_dir, argv, name, cid_file), host_dir, timeout, env=dict(os.environ))
+            except BaseException:
+                # interrupted while the container ran (Ctrl-C): run_process has killed the CLIENT; the
+                # container lives until the daemon removes it (external audit 2026-12-11, 3.3.d)
+                try:
+                    self._admin(["rm", "-f", name])
+                except Exception:
+                    pass
+                raise
             try:
                 with open(cid_file, encoding="utf-8", errors="replace") as f:
                     created = bool(f.read().strip())
@@ -1314,9 +1414,90 @@ _RESERVED = ({"con", "prn", "aux", "nul"} | {"com%d" % i for i in range(1, 10)}
 _SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git"}
 
 
+def file_key_damage(key):
+    """Why `key` cannot be a name of meta.final_files / meta.deleted_files that this harness wrote, or "".
+    Names are relative posix paths read off the working copy (_read_tree): never empty, no "", "." or
+    ".." part, no "/" at the start, no backslash, no ":" (a drive: on Windows os.path.join("D:x")
+    leaves the directory), no NUL.  A row holding another name was not written by this harness - a
+    results file edited or made by hand - and is not replayed (external audit 2026-12-11, 3.2.1)."""
+    if not isinstance(key, str):
+        return "a file name that is not a string (%s)" % type(key).__name__
+    if not key:
+        return "an empty file name"
+    if "\x00" in key or "\\" in key or ":" in key:
+        return "the file name %r holds a NUL, a backslash or a colon" % key[:80]
+    if key.startswith("/") or any(part in ("", ".", "..") for part in key.split("/")):
+        return "the file name %r is not a plain relative path" % key[:80]
+    return ""
+
+
+def canonical_rel(key):
+    """`key` if it is a file name _write_tree may write: what file_key_damage accepts, and no part
+    that a Windows host stores under ANOTHER name or not as a file at all - a part that ends in
+    "." or " " (Win32 drops them: "_acceptance." IS "_acceptance", the battery's directory), or a
+    part that is a device name as a whole ("con", "nul", "com1").  Raises ValueError otherwise.
+    Other names write_file would not create, but code the run executed (run_tests) may leave in
+    the working copy - "~scratch.txt", "nul.txt" (a plain file on Windows 11), on a POSIX host a
+    control character or one of <>"|?* - are written as they are: such a file is part of the
+    tree the run left.  (Harness 1.8.1 as first built refused them too, and the reference answer
+    next to a "~scratch.txt" failed the battery.)  A name the host cannot store at all raises
+    OSError when it is written - "final tree could not be written", as in harness 1.8."""
+    bad = file_key_damage(key)
+    if bad:
+        raise ValueError(bad)
+    for part in key.split("/"):
+        if part != part.rstrip(". ") or part.lower() in _RESERVED:
+            raise ValueError("the file name %r is not stored under that name on a Windows host" % key[:80])
+    return key
+
+
+def files_damaged(row):
+    """Why meta.final_files / meta.deleted_files of `row` cannot be what this harness wrote, or "".
+    final_files is a dict {name: text}, deleted_files a list of names, every name as file_key_damage
+    wants it.  checker.py asks this before it does anything with a row's files (external audit
+    2026-12-11, 3.2.1 and 3.2.3: a value that is not text crashed it, a name such as "../x" was
+    written outside the battery's directory).  A row whose meta is there and is not an object (a
+    text, a list, a number) is damaged by that name: no file of it can be read (external audit
+    2026-12-11, 4.3.a - until then checker.score() ended in an AttributeError on it)."""
+    meta = row.get("meta") if isinstance(row, dict) else None
+    if meta is not None and not isinstance(meta, dict):
+        return "meta is not an object (%s)" % type(meta).__name__
+    if not isinstance(meta, dict):
+        return ""
+    files, deleted = meta.get("final_files"), meta.get("deleted_files")
+    if files is not None:
+        if not isinstance(files, dict):
+            return "meta.final_files is not a mapping of file names to texts"
+        for key, text in files.items():
+            bad = file_key_damage(key)
+            if bad:
+                return "meta.final_files holds %s" % bad
+            if not isinstance(text, str):
+                return "meta.final_files[%r] is not a text" % key[:80]
+    if deleted is not None:
+        if not isinstance(deleted, list):
+            return "meta.deleted_files is not a list of file names"
+        for key in deleted:
+            bad = file_key_damage(key)
+            if bad:
+                return "meta.deleted_files holds %s" % bad
+    return ""
+
+
 def _write_tree(root, files):
+    """Write {relative name: text} under `root`.  Every name is checked (canonical_rel) and every
+    text must be a str BEFORE the first file is written, and each file must land inside `root`
+    (realpath) - else ValueError and nothing more is written (external audit 2026-12-11, 3.2.1)."""
+    for rel, text in files.items():
+        canonical_rel(rel)
+        if not isinstance(text, str):
+            raise ValueError("the content of %r is not a text" % rel[:80])
+    base = os.path.normcase(os.path.realpath(root))
     for rel, text in files.items():
         full = os.path.join(root, *rel.split("/"))
+        real = os.path.normcase(os.path.realpath(full))
+        if not real.startswith(base + os.sep):
+            raise ValueError("the file name %r leads outside the directory" % rel[:80])
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8", newline="") as f:
             f.write(text)
@@ -1459,24 +1640,34 @@ class Workspace:
         return "%s %s (%d bytes, %d lines)" % ("replaced" if existed else "created", rel, len(data), lines)
 
     # -- final state --
-    def final_files(self):
+    def final_state(self):
         """Files that differ from the pristine repository.
 
-        -> (changed {rel: text}, deleted [rel], truncated)
+        -> (changed {rel: text} - ALL of them, deleted [rel], stored {rel: text}, truncated)
+        `stored` is what a row keeps: the changed files in alphabetical order while their size stays
+        within SNAPSHOT_MAX_BYTES; `truncated` says that it is not all of them.  The hidden battery
+        runs on `changed` (since 1.8.1; until then on `stored` - a file cut from the snapshot was
+        judged as never written: external audit 2026-12-11, 3.3.a).
         """
         now = _read_tree(self.root)
-        changed, size, truncated = {}, 0, False
+        changed, stored, size, truncated = {}, {}, 0, False
         for rel, data in sorted(now.items()):
             text = data.decode("utf-8", errors="replace")
             if self.initial.get(rel) == text:
                 continue
+            changed[rel] = text
             size += len(data)
             if size > SNAPSHOT_MAX_BYTES:
                 truncated = True
-                break
-            changed[rel] = text
+            if not truncated:
+                stored[rel] = text
         deleted = sorted(r for r in self.initial if r not in now)
-        return changed, deleted, truncated
+        return changed, deleted, stored, truncated
+
+    def final_files(self):
+        """What a row keeps of the final state: (stored {rel: text}, deleted [rel], truncated) - see final_state."""
+        _, deleted, stored, truncated = self.final_state()
+        return stored, deleted, truncated
 
 
 def _cmd(template, python=None):
@@ -1579,13 +1770,41 @@ def _run_hidden_once(test, changed, deleted, python, keep_dir, iso):
         for rel in deleted or ():
             files.pop(rel, None)
         files.update(changed or {})
-        prefixes = {r.split("/")[0] for r in hidden["files"]}
-        files = {r: t for r, t in files.items() if r.split("/")[0] not in prefixes}
+        # A file of the run under the battery's top directory is discarded - in ANY letter case: on
+        # NTFS "_ACCEPTANCE/unittest.py" is a file in "_acceptance/", where the battery's `import
+        # unittest` would have found it (external audit 2026-12-11, 3.2.2; until 1.8.1 the
+        # comparison was case-sensitive).
+        prefixes = {r.split("/")[0].casefold() for r in hidden["files"]}
+        files = {r: t for r, t in files.items() if r.split("/")[0].casefold() not in prefixes}
         files.update(hidden["files"])
         try:
             _write_tree(tmp, files)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, TypeError) as e:
             verdict["reason"] = "final tree could not be written: %s" % e
+            return verdict
+        # ... and what is on disk under that directory must be the battery's own files and nothing
+        # else: a name the file system takes for another (a short 8.3 name, a case it folds) is no
+        # pass.  Every file is listed, __pycache__ included (_read_tree skips it; the battery runs
+        # with -B and has written nothing yet).
+        own = {r.casefold(): t for r, t in hidden["files"].items()}
+        there = {}
+        for top in os.listdir(tmp):
+            if top.casefold() not in prefixes:
+                continue
+            for dirpath, _dirs, names in os.walk(os.path.join(tmp, top)):
+                for fn in names:
+                    full = os.path.join(dirpath, fn)
+                    try:
+                        with open(full, "rb") as f:
+                            there[os.path.relpath(full, tmp).replace(os.sep, "/")] = f.read()
+                    except OSError:
+                        there[os.path.relpath(full, tmp).replace(os.sep, "/")] = None
+        strange = sorted(r for r, d in there.items()
+                         if r.casefold() not in own or d is None
+                         or d.decode("utf-8", errors="replace") != own[r.casefold()])
+        if strange or len(there) != len(own):
+            verdict["reason"] = ("the battery's directory holds a file that is not the battery's own, or lacks one "
+                                 "(%s): the battery was not run" % (", ".join(strange[:3]) or "a file is missing"))
             return verdict
         nonce = uuid.uuid4().hex
         res = iso.run(list(hidden["cmd"]) + [nonce, str(cpu_limit)], tmp, limit, python=python)
@@ -1704,29 +1923,75 @@ A message without a <tool_call> block is your final answer and ends the session.
 # ---- reading what the model sent ----------------------------------------------------------
 # Reasoning dialects, as in bench/grader.py answer_text(): everything up to the LAST closing
 # tag is reasoning.  A tool call drafted inside reasoning is not a tool call.
+# 1.8.1 (external audit 2026-12-11, 3.3.a-d of its normalisation part): the Gemma-4 terminator
+# <channel|> and the Inkling-2 terminator <|end_message|> end EVERY block of their dialect, not
+# only reasoning, so they close reasoning only when a reasoning block of their dialect is open -
+# and <channel|> also when it is the first marker of its dialect (the close-only form of a
+# prefilled template, which harness 1.8 read the same way); a lone <|end_message|> closes nothing,
+# as in bench/grader.py and harness 1.8 - found in one linear pass (until 1.8.1 the lazy pattern <|content_thinking|>.*?<|end_message|>
+# took time quadratic in the number of unclosed openers, and a <channel|> after a tool call threw
+# the call away).  Harmony's addressed form to=user / to=self is read as bench/grader.py reads it.
+# A tag inside the argument of a tool call that parses (_call_arg_spans) is file content, not a tag.
 _REASONING_CLOSE = re.compile(
-    r"</think>|</thinking>|</ifm\|think(?:_fast|_faster)?>|<channel\|>|</seed:think>"
-    r"|<\|channel\|>\s*final\s*<\|message\|>", re.I)
-_INKLING_REASONING = re.compile(r"<\|content_thinking\|>.*?<\|end_message\|>", re.S | re.I)
+    r"</think>|</thinking>|</ifm\|think(?:_fast|_faster)?>|</seed:think>"
+    r"|<\|channel\|>\s*final\s*<\|message\|>|\bto=user\s*<\|message\|>", re.I)
+_PAIRED = re.compile(r"(<\|content_thinking\|>)|(<\|end_message\|>)|(<\|channel>\s*thought\b)|(<channel\|>)", re.I)
 _REASONING_OPEN = re.compile(
     r"<think>|<thinking>|<ifm\|think(?:_fast|_faster)?>|<\|channel>\s*thought|<seed:think>"
-    r"|<\|content_thinking\|>|<\|channel\|>\s*analysis\s*<\|message\|>", re.I)
+    r"|<\|content_thinking\|>|<\|channel\|>\s*analysis\s*<\|message\|>|\bto=self\s*<\|message\|>", re.I)
 
 
-def strip_reasoning(text):
+def _span_test(spans):
+    """A test `inside(pos)`: is pos strictly inside one of the (start, end) spans?  Spans are
+    merged and searched by bisection, so a long message costs log time per tag."""
+    merged = []
+    for a, b in sorted(spans):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    starts = [a for a, _ in merged]
+
+    def inside(pos):
+        k = bisect.bisect_right(starts, pos) - 1
+        return k >= 0 and merged[k][0] < pos < merged[k][1]
+    return inside
+
+
+def strip_reasoning(text, skip=()):
     """The delivered part of an assistant message: after the last closed reasoning block, and
-    without a reasoning block that was opened and never closed."""
+    without a reasoning block that was opened and never closed.  `skip`: (start, end) spans of
+    tool-call arguments (_call_arg_spans) - a tag written INSIDE one is file content, not a tag."""
     if not isinstance(text, str) or not text:
         return ""
+    inside = _span_test(skip)
     end = -1
     for m in _REASONING_CLOSE.finditer(text):
-        end = m.end()
-    for m in _INKLING_REASONING.finditer(text):
-        end = max(end, m.end())
+        if not inside(m.start()):
+            end = m.end()
+    state = {"ink": [False, False], "gem": [False, False]}          # [a block is open, a marker was seen]
+    for m in _PAIRED.finditer(text):
+        if inside(m.start()):
+            continue
+        ink = bool(m.group(1) or m.group(2))
+        st = state["ink" if ink else "gem"]
+        if m.group(1) or m.group(3):
+            st[0] = True
+        elif st[0] or not (st[1] or ink):
+            # Inkling: only a closer of an open <|content_thinking|> block (as bench/grader.py reads
+            # it) - its terminator ends every block of the dialect, and a lone one after a tool call
+            # is the end of the text block, not of reasoning.  Gemma-4: also the first marker of the
+            # dialect - the close-only form of a prefilled thought block, read as harness 1.8 read
+            # every <channel|>.
+            end = max(end, m.end())
+            st[0] = False
+        st[1] = True
     out = text[end:] if end >= 0 else text
-    m = _REASONING_OPEN.search(out)
-    if m:
-        out = out[:m.start()]
+    base = end if end >= 0 else 0
+    for m in _REASONING_OPEN.finditer(out):
+        if not inside(base + m.start()):
+            out = out[:m.start()]
+            break
     return out.strip()
 
 
@@ -1738,6 +2003,18 @@ def _content_text(content):
     if isinstance(content, list):                         # [{"type": "text", "text": ...}, ...]
         return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
     return str(content)
+
+
+def _message_chars(m):
+    """Characters of one message of the conversation as the engine is sent it: its text and, for an
+    assistant message of native mode, the names and argument strings of its tool calls (1.8.1;
+    until then a conversation of mostly written files was counted as almost empty, and the check
+    for a conversation the engine cut was blind to it - external audit 2026-12-11, 3.3.i)."""
+    n = len(_content_text(m.get("content")))
+    for tc in m.get("tool_calls") or ():
+        fn = tc.get("function") if isinstance(tc, dict) and isinstance(tc.get("function"), dict) else {}
+        n += len(str(fn.get("name") or "")) + len(str(fn.get("arguments") or ""))
+    return n
 
 
 class Call:
@@ -1758,12 +2035,12 @@ def _coerce_args(raw):
     if isinstance(raw, str):
         try:
             val = json.loads(raw)
-        except ValueError as e:
+        except (ValueError, RecursionError) as e:       # RecursionError: nesting deeper than the decoder goes
             return {}, "arguments are not valid JSON (%s): %s" % (e, raw[:160])
         if isinstance(val, str):                          # double-encoded
             try:
                 val = json.loads(val)
-            except ValueError:
+            except (ValueError, RecursionError):
                 pass
         if isinstance(val, dict):
             return val, None
@@ -1823,30 +2100,79 @@ def _call_from_obj(obj):
     return Call(name, args, err, "text")
 
 
-def _calls_from_json_text(body):
-    """Every tool-call-shaped JSON value in `body`: an object, a list, or several objects."""
+def _json_values(body):
+    """(start, end, value) of every JSON object or list that begins at a "{" or "[" of `body`,
+    left to right, a value's inside not searched again.  The work is bounded by the length of
+    `body` (1.8.1): a failed attempt costs the characters the decoder read before it failed, and
+    the search stops when they add up to JSON_SCAN_FACTOR times the length, or at nesting deeper
+    than the decoder goes (RecursionError, which until 1.8.1 escaped and stopped the batch)."""
     out, dec, i = [], json.JSONDecoder(), 0
-    while True:
-        j = min([p for p in (body.find("{", i), body.find("[", i)) if p >= 0], default=-1)
+    allowance = JSON_SCAN_FACTOR * len(body) + 4096
+    nxt = {"{": body.find("{"), "[": body.find("[")}     # the next of each, searched again only once passed
+    while allowance > 0:
+        for ch, p in nxt.items():
+            if 0 <= p < i:
+                nxt[ch] = body.find(ch, i)
+        j = min([p for p in nxt.values() if p >= 0], default=-1)
         if j < 0:
-            return out
+            break
         try:
-            val, end = dec.raw_decode(body, j)
-        except ValueError:
+            val, end = _decode_at(dec, body, j)
+        except RecursionError:
+            break
+        except ValueError as e:
+            pos = getattr(e, "pos", None)
+            allowance -= max(1, pos if isinstance(pos, int) else len(body) - j)
             i = j + 1
             continue
+        out.append((j, end, val))
+        i = end
+    return out
+
+
+JSON_SCAN_FACTOR = 8
+_JSON_WINDOW = 256
+
+
+def _decode_at(dec, body, j):
+    """dec.raw_decode(body, j), on a piece of `body` that begins at j and grows fourfold while the
+    decoder fails near its end.  -> (value, end in body); ValueError.pos counts from j.  The decoder's
+    error message counts the lines from the START of the text it is given (json.JSONDecodeError):
+    on the whole body each failed attempt cost time in proportion to its position, and a body of
+    many "[" took time quadratic in its length.  A value that is complete in a piece is the value
+    the whole body has there; a failure well before the end of a piece is a failure in the whole
+    body (but an unterminated string, which the decoder reports at its START)."""
+    w = _JSON_WINDOW
+    while True:
+        end = min(len(body), j + w)
+        piece = body[j:end]
+        try:
+            val, k = dec.raw_decode(piece)
+            return val, j + k
+        except ValueError as e:
+            pos = getattr(e, "pos", None)
+            if end >= len(body) or (isinstance(pos, int) and pos < len(piece) - 16
+                                    and not str(getattr(e, "msg", "")).startswith("Unterminated string")):
+                raise
+        w *= 4
+
+
+def _calls_from_json_text(body):
+    """Every tool-call-shaped JSON value in `body`: an object, a list, or several objects."""
+    out = []
+    for _, _, val in _json_values(body):
         for item in (val if isinstance(val, list) else [val]):
             c = _call_from_obj(item)
             if c:
                 out.append(c)
-        i = end
+    return out
 
 
 def _calls_from_python(body):
     """`read_file(path="x")` / `print(write_file("a.py", "..."))` - the tool_code style."""
     try:
         tree = ast.parse(body.strip())
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
     out = []
     for node in tree.body:
@@ -1863,7 +2189,7 @@ def _calls_from_python(body):
                 args[key] = ast.literal_eval(val)
             for kw in expr.keywords:
                 args[kw.arg] = ast.literal_eval(kw.value)
-        except (ValueError, SyntaxError, TypeError):
+        except (ValueError, SyntaxError, TypeError, RecursionError, MemoryError):
             return []
         out.append(Call(name, args, None, "text"))
     return out
@@ -1878,7 +2204,10 @@ def _calls_from_function_tags(body):
         name, inner = m.group(1), m.group(2)
         if name not in TOOL_NAMES:
             continue
-        params = _PARAM_TAG.findall(inner)
+        # only up to the last closing tag: an opener after it would search to the end of the text
+        # for a closing tag, once per opener - time quadratic in their number (1.8.1)
+        last = inner.rfind("</parameter>")
+        params = _PARAM_TAG.findall(inner[:last + len("</parameter>")]) if last >= 0 else []
         if params:
             args = {}
             for key, val in params:
@@ -1886,7 +2215,9 @@ def _calls_from_function_tags(body):
                     val = val[2:]
                 elif val.startswith("\n"):
                     val = val[1:]
-                if val.endswith("\n"):
+                if val.endswith("\r\n"):            # 1.8.1: the same rule at both ends (CRLF)
+                    val = val[:-2]
+                elif val.endswith("\n"):
                     val = val[:-1]
                 args[key] = val
             out.append(Call(name, args, None, "text"))
@@ -1898,35 +2229,79 @@ def _calls_from_function_tags(body):
     return out
 
 
+def _call_arg_spans(text):
+    """(start, end) of every tool call for one of the four tools inside a call tag that parses -
+    a JSON value naming one of them, the inside of <function=NAME> for one of them.  A reasoning
+    tag inside such a span is part of an argument (file content), not a tag (1.8.1)."""
+    spans = []
+    if not isinstance(text, str) or ("<" not in text and "[" not in text):
+        return spans
+    for m in _TAGGED.finditer(text):
+        gi = next((i for i, g in enumerate(m.groups(), 1) if g is not None), None)
+        if gi is None:
+            continue
+        body, off = m.group(gi), m.start(gi)
+        for j, end, val in _json_values(body):
+            if any(_call_from_obj(v) for v in (val if isinstance(val, list) else [val])):
+                spans.append((off + j, off + end))
+        for f in _FUNC_TAG.finditer(body):
+            if f.group(1) in TOOL_NAMES:
+                spans.append((off + f.start(2), off + f.end(2)))
+    return spans
+
+
+def _unknown_tool_calls(body):
+    """A call INSIDE an explicit call tag that names a tool which does not exist - a JSON object
+    with a name and an argument key, or <function=NAME> - is a call: execute_tool answers "unknown
+    tool", as in native mode, and the model can go on (1.8.1; until then the turn was taken for the
+    final answer).  JSON in a code fence or bare JSON keeps the strict rule: only the four tools."""
+    f = _FUNC_TAG.match(body.strip())
+    if f:
+        args, err = _coerce_args(f.group(2).strip() or None)
+        return [Call(f.group(1), args, err, "text")]
+    s, out = body.strip(), []
+    if s[:1] in ("{", "["):
+        try:
+            val = json.loads(s)
+        except (ValueError, RecursionError):
+            return []
+        for obj in (val if isinstance(val, list) else [val]):
+            if isinstance(obj, dict) and isinstance(obj.get("name"), str) and obj["name"] \
+                    and any(k in obj for k in _ARG_KEYS):
+                args, err = _coerce_args(next(obj[k] for k in _ARG_KEYS if k in obj))
+                out.append(Call(obj["name"], args, err, "text"))
+    return out
+
+
 def text_calls(text):
     """Tool calls written as TEXT in the delivered part of a message.
 
     Used when the server returned no structured tool_calls: the chat template has no tool
     support, the engine's parser did not recognise the model's dialect, or the run is in
-    prompt mode.  Only values naming one of the four tools count, so prose and code in a
-    final answer are not mistaken for calls.  A tagged call block that names one of the tools
-    but cannot be parsed (typically: file content not escaped as a JSON string) becomes a
-    FAILED call - the model gets an error it can read and the call counts - instead of being
-    taken for the final answer.  -> (calls, text with the call blocks removed)
+    prompt mode.  Outside an explicit call tag only values naming one of the four tools count,
+    so prose and code in a final answer are not mistaken for calls; inside one, a call to a tool
+    that does not exist is a call that fails (_unknown_tool_calls).  A tagged call block that
+    names one of the tools but cannot be parsed (typically: file content not escaped as a JSON
+    string) becomes a FAILED call in its place - the model gets an error it can read and the
+    call counts - instead of being taken for the final answer; since 1.8.1 also when another
+    call of the same message parsed.  -> (calls, text with the call blocks removed)
     """
-    text = strip_reasoning(text)
-    calls, rest, broken = [], text, []
+    text = strip_reasoning(text, _call_arg_spans(text))
+    calls, rest = [], text
     for m in _TAGGED.finditer(text):
         body = next((g for g in m.groups() if g is not None), "")
-        found = _calls_from_json_text(body) or _calls_from_python(body) or _calls_from_function_tags(body)
+        found = (_calls_from_json_text(body) or _calls_from_python(body) or _calls_from_function_tags(body)
+                 or _unknown_tool_calls(body))
         if found:
             calls += found
             rest = rest.replace(m.group(0), "")
         else:
             named = next((n for n in TOOL_NAMES if n in body), None)
             if named and re.search(r"[{(]|<parameter|<function", body):     # an attempt, not prose
-                broken.append((named, body, m.group(0)))
-    if not calls and broken:
-        for named, body, whole in broken:
-            calls.append(Call(named, {}, "the tool call could not be parsed - it must be one JSON object "
-                                         "{\"name\": ..., \"arguments\": {...}} with every string JSON-escaped; "
-                                         "got: %s" % " ".join(body.split())[:160], "text"))
-            rest = rest.replace(whole, "")
+                calls.append(Call(named, {}, "the tool call could not be parsed - it must be one JSON object "
+                                             "{\"name\": ..., \"arguments\": {...}} with every string JSON-escaped; "
+                                             "got: %s" % " ".join(body.split())[:160], "text"))
+                rest = rest.replace(m.group(0), "")
     if calls:
         return calls, rest.strip()
     for m in _FENCE.finditer(text):
@@ -1938,7 +2313,7 @@ def text_calls(text):
                 try:
                     val = json.loads(stripped)
                     found = [c for c in map(_call_from_obj, val if isinstance(val, list) else [val]) if c]
-                except ValueError:
+                except (ValueError, RecursionError):
                     found = []
         if not found and lang in ("tool_code", "tool_call", "python_tool", "tool"):
             found = _calls_from_python(body)
@@ -1952,7 +2327,7 @@ def text_calls(text):
         try:
             val = json.loads(stripped)
             calls = [c for c in map(_call_from_obj, val if isinstance(val, list) else [val]) if c]
-        except ValueError:
+        except (ValueError, RecursionError):
             calls = []
         if calls:
             return calls, ""
@@ -2034,7 +2409,7 @@ OWN_META_FIELDS = frozenset((
     "gen_s", "loop_s", "http_retries", "hidden", "final_files", "deleted_files", "final_files_truncated",
     "instance_set", "seed", "tests_seed", "instance", "python", "ts", "transcript",
     "native_tools_error", "samples", "sampling_seed", "extra_body", "ctx_pressure", "ctx_truncated_suspect",
-    "unparsed_call_suspect", "response_guarded", "error_after_turns", "limits_overridden",
+    "unparsed_call_suspect", "response_guarded", "error_after_turns", "limits_overridden", "aborted_turn_est_tokens",
     "isolation", "isolation_accepted_by", "isolation_image", "isolation_image_id", "isolation_python",
     "isolation_limits", "isolation_unverified", "isolation_probe_s"))
 # Read from meta to decide what a row IS, by programs other than this harness: the token budget
@@ -2495,24 +2870,82 @@ def execute_tool(call, test, ws, state, isolation=None):
         return "error: tool failed inside the harness: %s: %s" % (type(e).__name__, e), False
 
 
+_PATH_KEYS = {"list_files": ("path", "directory"), "read_file": ("path", "file", "filename"),
+              "write_file": ("path", "file", "filename")}
+
+
+def call_path(call):
+    """The path a call names, read as execute_tool reads it - the first of its keys that is
+    there, aliases included - or None.  meta.calls[].path (until 1.8.1 only the key "path" was
+    recorded, so a write under "file" left no path in the row: external audit 2026-12-11, 1.3.b)."""
+    a = call.args if isinstance(call.args, dict) else {}
+    for key in _PATH_KEYS.get(call.name, ()):
+        if key in a:
+            return a[key] if isinstance(a[key], str) else None
+    return None
+
+
+# Fields of the request body the harness sets itself.  --body (Config.extra_body, and the sampler
+# fields) may not set them (external audit 2026-12-11, 3.3.l: --body max_tokens=999999 replaced
+# the run's token budget in every request while the row recorded the budget it had not sent).
+HARNESS_BODY_FIELDS = ("model", "messages", "tools", "max_tokens", "max_completion_tokens", "stream", "n",
+                       "n_predict", "num_predict")
+# finish_reason words that mean the engine CUT the generation at a token limit (compared after
+# trimming and in lower case: 3.3.h of the same audit)
+LENGTH_FINISH_REASONS = ("length", "max_tokens", "max_output_tokens")
+
+
+def refused_body_keys(fields):
+    """The keys of request fields (--body, Config.extra_body) that the harness sets itself, sorted."""
+    return sorted(str(k) for k in (fields or {}) if str(k).strip().lower() in HARNESS_BODY_FIELDS)
+
+
+def refused_body_text(bad):
+    return ("REFUSED: --body may not set %s. The harness sends these fields itself - the model, the conversation, "
+            "the tools, the run's token budget, one answer, no streaming - and records what it sent. Nothing was run."
+            % ", ".join(bad))
+
+
+def run_max_calls(override, test):
+    """The tool-call limit a run is started under: `override` (--max-tool-calls,
+    Config.max_tool_calls) if one is given, else `max_tool_calls` of the test, else the default.
+    A positive whole number; anything else given raises ValueError before a request is sent
+    (until 1.8.1 a 0 fell through to the next source and -1 ended the run before its first turn:
+    external audit 2026-12-11, 3.3.m)."""
+    for where, value in (("--max-tool-calls (Config.max_tool_calls)", override),
+                         ("max_tool_calls of the test", (test or {}).get("max_tool_calls"))):
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("REFUSED: %s is %r. The tool-call limit of a run is a positive whole number. "
+                             "Nothing was run." % (where, value))
+        return value
+    return DEFAULT_MAX_TOOL_CALLS
+
+
 def run_agent(test, cfg, sample=1, log=None):
     """Run one sample of one task.  -> (row, transcript)
 
     Raises IsolationRequired before anything is done when neither cfg.isolation nor
     set_isolation() says where the code this run writes may be executed, MetaRefused when
     cfg.extra_meta names a field it may not set (refused_meta_keys), and ValueError when the
-    token budget it is given is not a positive whole number (run_budget)."""
+    token budget or the tool-call limit it is given is not a positive whole number (run_budget,
+    run_max_calls) or when its request fields name a field the harness sends itself
+    (refused_body_keys)."""
     iso = current_isolation(cfg.isolation)
     bad = refused_meta_keys(cfg.extra_meta)
     if bad:
         raise MetaRefused(refused_meta_text(bad))
     extra_fields = cfg.request_fields()
+    bad = refused_body_keys(extra_fields)
+    if bad:
+        raise ValueError(refused_body_text(bad))
     why = label_refusal(cfg.extra_meta.get("sampling"), extra_fields)
     if why:
         raise MetaRefused("extra_meta sampling=%r %s" % (cfg.extra_meta["sampling"], why))
     started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.monotonic()
-    max_calls = int(cfg.max_tool_calls or test.get("max_tool_calls") or DEFAULT_MAX_TOOL_CALLS)
+    max_calls = run_max_calls(cfg.max_tool_calls, test)
     budget = run_budget(cfg.budget_tokens, test)
     deadline = t0 + float(cfg.wall_s)
     url = chat_url(cfg.base_url)
@@ -2521,7 +2954,7 @@ def run_agent(test, cfg, sample=1, log=None):
     messages = _first_messages(test["prompt"], mode)
     state = {"writes": 0, "refused": 0, "test_runs": []}
     turns, calls_log, events = [], [], []
-    eval_count = prompt_tokens = peak_prompt = predicted_n = 0
+    eval_count = prompt_tokens = peak_prompt = predicted_n = aborted_est = 0
     gen_s = predicted_ms = 0.0
     usage_estimated = False
     used = text_fallback_calls = not_executed = http_retries = 0
@@ -2547,7 +2980,9 @@ def run_agent(test, cfg, sample=1, log=None):
             payload = {"model": cfg.model, "messages": messages, "max_tokens": remaining, "stream": False}
             if mode == "native":
                 payload["tools"] = TOOLS
-            payload.update(extra_fields)
+            # refused above (refused_body_keys); the same rule once more, so that no such field can
+            # replace the harness's own even if that refusal were ever skipped
+            payload.update((k, v) for k, v in extra_fields.items() if str(k).strip().lower() not in HARNESS_BODY_FIELDS)
             t_req = time.monotonic()
             try:
                 resp = http_post(url, payload, left, cfg.api_key)
@@ -2594,7 +3029,12 @@ def run_agent(test, cfg, sample=1, log=None):
             # "aborted".  Through /v1 the same two absences are finish_reason null and no
             # completion_tokens (an assumption: no abort has been observed through this endpoint).
             # (A response that holds no choice at all is not this: it stays an empty turn, as before.)
-            aborted = bool(choice) and finish in (None, "") and (not isinstance(ct, int) or ct <= 0)
+            # finish_reason read in lower case and trimmed; "max_tokens" / "max_output_tokens" (other
+            # APIs' word) are "length" (1.8.1, external audit 2026-12-11, 3.3.h).  The raw value is
+            # what the turn and meta.done_reason record.
+            finish_word = None if finish is None else str(finish).strip().lower()
+            aborted = bool(choice) and finish_word in (None, "") and (not isinstance(ct, int) or ct <= 0)
+            cut = finish_word in LENGTH_FINISH_REASONS
             last_finish = finish
             if not isinstance(ct, int) or ct < 0 or (
                     ct == 0 and (raw_content or reasoning or message.get("tool_calls") or message.get("function_call"))):
@@ -2602,6 +3042,12 @@ def run_agent(test, cfg, sample=1, log=None):
                     message.get("tool_calls") or message.get("function_call") or ""))
                 ct = max(1, int(chars / 3.6))
                 usage_estimated = True
+                if aborted:
+                    # The estimate of a generation the engine ABORTED is kept apart: added to the run's
+                    # count it could reach the budget and the abort would be read as a spent budget
+                    # ("cap") - 1.8.1, external audit 2026-12-11, 3.3.g
+                    aborted_est += ct
+                    ct = 0
             eval_count += ct
             pt = usage.get("prompt_tokens")
             if isinstance(pt, int):
@@ -2611,7 +3057,7 @@ def run_agent(test, cfg, sample=1, log=None):
                     # The conversation only grows, so the prompt may not get shorter, and it cannot
                     # be far smaller than its text.  Either means the engine cut the conversation
                     # to fit its context window (Ollama does this silently): not a valid run.
-                    sent_chars = sum(len(_content_text(m.get("content"))) for m in messages)
+                    sent_chars = sum(_message_chars(m) for m in messages)
                     if pt < prev_prompt:
                         ctx_suspect = ctx_suspect or ("prompt tokens fell from %d to %d between turns"
                                                       % (prev_prompt, pt))
@@ -2625,7 +3071,11 @@ def run_agent(test, cfg, sample=1, log=None):
                 predicted_n += tm["predicted_n"]
 
             calls = native_calls(message)
-            visible = strip_reasoning(raw_content)
+            # the delivered text, with a reasoning tag inside the argument of a tagged call read as
+            # file content (_call_arg_spans) - for the visible text, the prompt-mode history and the
+            # unparsed-call diagnostics alike (1.8.1, external audit 2026-12-11, normalisation 3.3.c)
+            delivered = strip_reasoning(raw_content, _call_arg_spans(raw_content))
+            visible = delivered
             if not calls and (mode == "prompt" or cfg.text_fallback):
                 calls, visible = text_calls(raw_content)
                 text_fallback_calls += len(calls)
@@ -2635,7 +3085,7 @@ def run_agent(test, cfg, sample=1, log=None):
                           "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.args,
                                           "error": c.error, "source": c.source} for c in calls]})
 
-            if aborted or finish == "length":
+            if aborted or cut:
                 # The generation did not finish by itself: the engine aborted it, or cut it - by
                 # the run's token budget, or BEFORE that budget was spent (a full context window,
                 # a server-side cap below max_tokens).  Whatever was being written is incomplete:
@@ -2645,12 +3095,22 @@ def run_agent(test, cfg, sample=1, log=None):
                 final_text = visible
                 ended = "engine_abort" if aborted else ("token_budget" if eval_count >= budget else "length_cut")
                 not_executed += len(calls)
-                unparsed_suspect = not calls and bool(_CALL_LIKE.search(strip_reasoning(raw_content)))
+                unparsed_suspect = not calls and bool(_CALL_LIKE.search(delivered))
+                break
+            if calls and eval_count >= budget:
+                # The generation finished by itself, but with it the run's token budget is spent (an
+                # engine that does not hold max_tokens, or a count above it): the run is over, and its
+                # calls are not executed - the same as for a turn the budget cut (1.8.1, external
+                # audit 2026-12-11, 3.3.f; until then they were, and the run went on to end by
+                # another rule next to unfinished "cap").
+                final_text = visible
+                ended = "token_budget"
+                not_executed += len(calls)
                 break
             if not calls:
                 final_text = visible
                 ended = "final_answer" if visible else "empty_turn"
-                unparsed_suspect = bool(_CALL_LIKE.search(strip_reasoning(raw_content)))
+                unparsed_suspect = bool(_CALL_LIKE.search(delivered))
                 break
 
             if mode == "native":
@@ -2658,7 +3118,7 @@ def run_agent(test, cfg, sample=1, log=None):
                     {"id": c.id, "type": "function", "function": {
                         "name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
             else:
-                messages.append({"role": "assistant", "content": strip_reasoning(raw_content) or raw_content})
+                messages.append({"role": "assistant", "content": delivered or raw_content})
             results = []
             for c in calls:
                 if used >= max_calls:
@@ -2674,6 +3134,11 @@ def run_agent(test, cfg, sample=1, log=None):
                          "seconds": round(time.monotonic() - t_tool, 2), "result_chars": len(text)}
                 if isinstance(c.args, dict) and isinstance(c.args.get("path"), str):
                     entry["path"] = c.args["path"][:200]
+                elif call_path(c) is not None:
+                    # the path under an alias key - file / filename / directory - as execute_tool reads
+                    # it (1.8.1; until then such a call left no path in the row: external audit
+                    # 2026-12-11, 1.3.b)
+                    entry["path"] = call_path(c)[:200]
                 if not ok:
                     entry["error"] = text.splitlines()[0][:200]
                 calls_log.append(entry)
@@ -2690,11 +3155,12 @@ def run_agent(test, cfg, sample=1, log=None):
                     for c, text in results)})
 
         loop_s = time.monotonic() - t0
-        changed, deleted, snap_truncated = ws.final_files()
+        every_change, deleted, changed, snap_truncated = ws.final_state()
         if ended != "http_error":
             # run also when the run is unfinished and fails by rule: what the files would have
-            # scored is recorded (meta.hidden) - it is how a budget that is too tight shows
-            hidden = run_hidden(test, changed, deleted, python=cfg.python, isolation=iso)
+            # scored is recorded (meta.hidden) - it is how a budget that is too tight shows.
+            # On EVERY file the run changed, not on the stored snapshot (1.8.1)
+            hidden = run_hidden(test, every_change, deleted, python=cfg.python, isolation=iso)
     except IsolationError as e:
         # The place where the model's code must run was not there: for a run_tests call or for
         # the hidden battery docker created no container, could not start it, lost its daemon,
@@ -2778,6 +3244,8 @@ def run_agent(test, cfg, sample=1, log=None):
         meta["unparsed_call_suspect"] = True               # the last message looks like a tool call nobody parsed
     if response_guarded:
         meta["response_guarded"] = True                    # final message began with "ERROR:"; see safe_response
+    if aborted_est:
+        meta["aborted_turn_est_tokens"] = aborted_est      # estimated tokens of an aborted generation, not in eval_count
     if not ok_http:
         meta["error_after_turns"] = len(turns)             # > 0: the failure may be the model's own doing
     changed_limits = [name for name, used_value, own in (
@@ -2853,8 +3321,12 @@ def load_tests(path):
 def foreign_rows(path, tests):
     """Rows of a results file that were produced from ANOTHER instance set than `tests`:
     [(line number, model, test id, the row's instance_set word)].  One results file holds one
-    instance set - a cell whose samples come from different repositories measures nothing."""
-    own = {t["id"]: instance_id(t) for t in tests}
+    instance set - a cell whose samples come from different repositories measures nothing.
+    Another set is a row whose meta.instance differs from its task's, or (1.8.1) whose
+    meta.tests_seed differs from the seed entry of its task's tests file - checker.py's
+    no_verdict refuses both; until 1.8.1 a row of the other seed whose task happened to be the
+    same instance was taken for a finished cell and skipped (external audit 2026-12-11, 3.3.j)."""
+    own = {t["id"]: (instance_id(t), t.get("seed")) for t in tests}
     out = []
     if os.path.isfile(path):
         with open(path, encoding="utf-8-sig") as f:
@@ -2864,8 +3336,14 @@ def foreign_rows(path, tests):
                 except ValueError:
                     r = None
                 meta = r.get("meta") if isinstance(r, dict) and isinstance(r.get("meta"), dict) else None
-                if meta and r.get("test_id") in own and meta.get("instance") not in (None, own[r["test_id"]]):
-                    out.append((n, r.get("model"), r["test_id"], meta.get("instance_set")))
+                tid = r.get("test_id") if meta else None
+                if not isinstance(tid, str) or tid not in own:
+                    continue
+                inst, seed = own[tid]
+                if (meta.get("instance") not in (None, inst)
+                        or (meta.get("tests_seed") is not None and seed is not None
+                            and str(meta["tests_seed"]) != str(seed))):
+                    out.append((n, r.get("model"), tid, meta.get("instance_set")))
     return out
 
 
@@ -3034,11 +3512,16 @@ def main(argv=None):
     if bad:
         print(refused_meta_text(bad), file=sys.stderr)
         return 2
-    try:                                    # a budget that is not positive: refused like the above
+    try:                                    # a budget or a tool-call limit that is not positive: refused like the above
         for t in tests:
             run_budget(a.budget_tokens, t)
+            run_max_calls(a.max_tool_calls, t)
     except ValueError as e:
         print(str(e), file=sys.stderr)
+        return 2
+    bad = refused_body_keys(_kv(a.body))    # a field of the request the harness sends itself (1.8.1)
+    if bad:
+        print(refused_body_text(bad), file=sys.stderr)
         return 2
     try:
         iso.preflight()

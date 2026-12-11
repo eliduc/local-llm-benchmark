@@ -221,6 +221,22 @@ What is proven:
                  which; one results file takes rows of one set only; checker.py names rows of the
                  other set and scores none of them; mock_server.py does not print the names of
                  the live set's wrong answers; the live seed appears in no file, row or output
+  X  audit 1211  one case (at least) for each finding of the external audit of 2026-12-11 that
+                 harness 1.8.1 fixes: names and contents of final_files / deleted_files that
+                 cannot be rebuilt are a damaged row (written nowhere, exit code 3 in both
+                 modes); a file planted in the battery's directory under another letter case
+                 or a Win32 alias is no pass; the battery runs on every changed file, and
+                 --trust gives no verdict to a truncated row of an older harness; Ctrl-C kills
+                 the command's tree and removes its container; the container's command runs
+                 under timeout -s KILL; the read-only root is read from mountinfo under
+                 --user; the loop (budget reached by a finished turn, an aborted turn's
+                 estimate, finish_reason words, the weight of call arguments, path aliases,
+                 tests_seed of a results file, --body fields the harness owns,
+                 --max-tool-calls); reasoning tags and text calls (paired reasoning blocks,
+                 closers inside arguments, harmony, a broken call kept in place, unknown tools,
+                 CRLF, 1 MB of unclosed markers in linear time); checker.py (a meta that is not
+                 an object is a damaged row; a line that is not a row scores nothing, exit
+                 code 1; the exit codes 0 / 1 / 2 / 3 of the other v2 checkers)
   R  (optional, --real-docker IMAGE) the same container command with the real docker: the
                  start-up check, how long a container takes, the references, an escape attempt
                  (counted only when both escape tests ran), a hanging test.  It prints whether
@@ -1412,7 +1428,12 @@ def check_harness(doc, index, tests_file):
          '</parameter>\n</function>\n</tool_call>', [("write_file", {"path": "a.py", "content": "x = 1\n"})]),
         ('<function=run_tests>\n</function>', [("run_tests", {})]),
         ('<|python_tag|>{"name": "read_file", "parameters": {"path": "a.py"}}<|eom_id|>', [("read_file", {"path": "a.py"})]),
-        ('<function=launch_missiles>{"a": 1}</function> done', []),
+        # inside an explicit call tag a call to a tool that does not exist is a call (execute_tool answers "unknown
+        # tool", as in native mode) - until harness 1.8.1 the turn was taken for the final answer (external audit
+        # 2026-12-11, normalisation 3.3.f); outside a call tag (fences, bare JSON) only the four tools count
+        ('<function=launch_missiles>{"a": 1}</function> done', [("launch_missiles", {"a": 1})]),
+        ('```json\n{"name": "launch_missiles", "arguments": {"a": 1}}\n```', []),
+        ('{"name": "launch_missiles", "arguments": {"a": 1}}', []),
         ('I used <tool_call> blocks to call write_file and run_tests.', []),
     ]
     for text, want in cases:
@@ -1596,6 +1617,10 @@ while i < len(args) and args[i].startswith("-"):
         opts[args[i]] = True
         i += 1
 image, cmd = args[i], args[i + 1:]
+# harness 1.8.1 runs every command under `timeout -s KILL <seconds>` inside the container: the log keeps the
+# whole line (run_shape checks the wrapper), the fake runs what it wraps
+if cmd[:3] == ["timeout", "-s", "KILL"] and len(cmd) > 4:
+    cmd = cmd[4:]
 host_dir = opts["-v"].rsplit(":", 1)[0]
 # the daemon answers but creates no container: nothing is written to --cidfile
 if MODE == "lost_create":
@@ -1649,6 +1674,14 @@ if MODE == "blip" and not (len(cmd) > 1 and cmd[1] == "agentic_isolation_probe.p
 if len(cmd) > 1 and cmd[1] == "agentic_isolation_probe.py":
     info = {"python": [3, 12, 7], "repo_writable": True, "root_writable": False, "tmp_writable": True,
             "interfaces": ["lo"], "memory_max": "2147483648", "pids_max": "64", "cpu_max": "200000 100000"}
+    # what /proc/self/mountinfo says of "/" (harness 1.8.1): answered from the command line, like the three flags
+    # below - read-only when --read-only was passed.  Mode user_rw_root: a root that is NOT read-only, seen by a
+    # process that cannot write it anyway (--user); mode no_mountinfo: mountinfo could not be read
+    info["root_ro"] = bool(opts.get("--read-only"))
+    if MODE == "user_rw_root":
+        info["root_ro"] = False
+    if MODE == "no_mountinfo":
+        info["root_ro"] = None
     # What a process would see of the three flags of 2026-12-08 is answered FROM THE COMMAND LINE the
     # fake received: a tmpfs without a size is half of a 16 GB machine, a container without
     # --security-opt no-new-privileges may gain privileges, one without --cap-drop ALL has docker's
@@ -1670,6 +1703,7 @@ if len(cmd) > 1 and cmd[1] == "agentic_isolation_probe.py":
         info["interfaces"] = ["eth0", "lo"]
     if MODE == "rw_root":
         info["root_writable"] = True
+        info["root_ro"] = False
     if MODE == "no_tmp":
         info["tmp_writable"] = False
     if MODE == "old_python":
@@ -1796,6 +1830,13 @@ def run_shape(entry):
         rest = rest[2:]
     if tuple(envs) != harness.CONTAINER_ENV:
         problems.append("environment is %s" % envs)
+    # harness 1.8.1: the command runs under `timeout -s KILL <its limit + CONTAINER_KILL_GRACE_S>` (a whole number);
+    # what is returned is the command it wraps
+    if rest[1:4] != ["timeout", "-s", "KILL"] or not (len(rest) > 4 and rest[4].isdigit()
+                                                     and int(rest[4]) > harness.CONTAINER_KILL_GRACE_S):
+        problems.append("the command does not begin with timeout -s KILL <seconds>: %s" % rest[1:5])
+    else:
+        rest = rest[:1] + rest[5:]
     for bad in ("--privileged", "--mount", "--cap-add", "--volume", "--pid", "--ipc", "--device", "--net"):
         if bad in entry:                            # as a word of the command line
             problems.append("carries %s" % bad)
@@ -2043,7 +2084,7 @@ def check_isolation(doc, index, tests_file):
               "docker: the command line of a container is exactly: run --rm --name N --cidfile F --pull never --network none "
               "--read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges --memory 2g --cpus 2 "
               "--pids-limit 64 -v <directory>:/repo -w /repo -e ... <image> <command>", got)
-        version = re.match(r"^agentic-harness/(\d+)\.(\d+)$", harness.HARNESS_VERSION)
+        version = re.match(r"^agentic-harness/(\d+)\.(\d+)(?:\.\d+)?$", harness.HARNESS_VERSION)
         check(harness.TMPFS_SIZE_MB == 256 and harness.TMPFS_MOUNT == "/tmp:size=256m"
               and version is not None and (int(version.group(1)), int(version.group(2))) >= (1, 7)
               and all(flag in harness.NO_ISOLATION_GIVEN for flag in ("--cap-drop ALL", "--security-opt no-new-privileges",
@@ -2571,10 +2612,10 @@ def check_isolation(doc, index, tests_file):
             none_yet.append((q.returncode, "there is no results file at" in q.stderr
                              and "There is only down.jsonl.errors.jsonl" in q.stderr and "Nothing was scored." in q.stderr,
                              "Traceback" in q.stderr, [c[0] for c in fake.calls(clear=True)], q.stdout.strip()))
-        check(all(rc == 2 and said and not trace and not asked and not printed for rc, said, trace, asked, printed in none_yet),
+        check(all(rc == 1 and said and not trace and not asked and not printed for rc, said, trace, asked, printed in none_yet),
               "CLI: checker.py given the results file of that batch - which does not exist, only its side file of error rows "
-              "does - says so and ends with exit code 2, with --isolation docker before any docker command is issued (before: "
-              "a traceback, after the start-up check had run its probe container)", none_yet)
+              "does - says so and ends with exit code 1 (nothing scored; 2 until 2026-12-11), with --isolation docker before "
+              "any docker command is issued (before: a traceback, after the start-up check had run its probe container)", none_yet)
         p, started, rows_ok, rows_err = batch("after:2:daemon_down")
         check(p.returncode == 2 and not rows_ok and len(rows_err) == 2 and started == 1
               and rows_err[1]["meta"]["ended_by"] == "isolation_error" and rows_err[1]["meta"]["error_after_turns"] > 0
@@ -2599,10 +2640,11 @@ def check_isolation(doc, index, tests_file):
         pc_down = replay("after:1:daemon_down", "--isolation", "docker", "--docker-image", "img:chk")
         pc_mid = replay("after:2:daemon_down", "--isolation", "docker", "--docker-image", "img:chk")
         check(pc_ok.returncode == 0 and "| ref | 1/1 | 1/1 | 1/1 |" in pc_ok.stdout
-              and all(q.returncode == 2 and "| ref |" not in q.stdout and "NOTHING WAS SCORED" in q.stderr
+              and all(q.returncode == 1 and "| ref |" not in q.stdout and "NOTHING WAS SCORED" in q.stderr
                       and "isolation failure: docker did not create the container" in q.stderr for q in (pc_down, pc_mid)),
               "CLI: checker.py --isolation docker whose daemon stops answering after the start-up check - before the first "
-              "replay, or after one - ends with exit code 2 and prints no table (harness 1.4: exit code 0 and FAIL cells for "
+              "replay, or after one - ends with exit code 1 (nothing scored; 2 until 2026-12-11) and prints no table (harness "
+              "1.4: exit code 0 and FAIL cells for "
               "rows whose files are the reference, '[DISAGREES with the harness ...]')",
               (pc_ok.returncode, pc_down.returncode, pc_mid.returncode, pc_down.stdout[-200:], pc_down.stderr[-300:]))
         # --errors-inline files transport failures as failed samples; a container that could not be run is never one
@@ -2747,8 +2789,9 @@ def check_mount_dirs(lab, fake, t1, sol1):
           "probe, the working copy and the hidden battery; tempfile.mkdtemp is left for the directory of --cidfile (and "
           "for a host that is not Windows, inside mount_dir)",
           (re.findall(r"tempfile\.mkdtemp\(prefix=([^,)]+)", src), sorted(re.findall(r"= mount_dir\(\"(\w+)\"", src))))
-    check(harness.HARNESS_VERSION == "agentic-harness/1.8",
-          "mounted directories: the harness that makes them this way calls itself 1.8 (rows carry it in meta.harness)",
+    check(harness.HARNESS_VERSION == "agentic-harness/1.8.1" and harness.harness_version(harness.HARNESS_VERSION) >= (1, 8),
+          "mounted directories: the harness that makes them this way calls itself 1.8 or a patch of it - 1.8.1 since the "
+          "external audit of 2026-12-11 (rows carry it in meta.harness)",
           harness.HARNESS_VERSION)
     a, b = harness.mount_dir("agentic_selftest_mount_"), harness.mount_dir("agentic_selftest_mount_")
     try:
@@ -2894,6 +2937,50 @@ def check_real_docker(image, doc, ref_dir):
         check(False, "real docker: a container that runs `python -c pass` can be run", e)
     finally:
         shutil.rmtree(spot, ignore_errors=True)
+    # harness 1.8.1 (external audit of 2026-12-11, 3.3.e): the read-only root, on a POSIX host from /proc/self/mountinfo
+    check("read-only root file system" in (iso.verified or []),
+          "real docker: the probe established the read-only root file system (under --user from /proc/self/mountinfo)",
+          iso.verified)
+    # harness 1.8.1 (3.3.d): the container's command runs under `timeout -s KILL` inside it, and a harness interrupted
+    # while the container runs removes it by name before the exception goes on
+    name = "agentic_selftest_ctrlc_" + uuid.uuid4().hex[:12]
+    spot = harness.mount_dir("agentic_selftest_ctrlc_")
+    real_wait = subprocess.Popen.wait
+    seen = {}
+
+    def interrupted(self, timeout=None):
+        if timeout == 77 and "cmd" not in seen:
+            seen["cmd"] = None
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                p = subprocess.run([iso.docker, "inspect", "--format", "{{json .Path}} {{json .Args}}", name],
+                                   capture_output=True, text=True, timeout=60)
+                if p.returncode == 0 and p.stdout.strip():
+                    seen["cmd"] = p.stdout.strip()
+                    break
+                time.sleep(0.5)
+            raise KeyboardInterrupt
+        return real_wait(self, timeout)
+    subprocess.Popen.wait = interrupted
+    try:
+        try:
+            iso._container(spot, [iso.container_python, "-c", "import time; time.sleep(600)"], 77, name=name)
+            got = "returned"
+        except KeyboardInterrupt:
+            got = "KeyboardInterrupt"
+        except harness.IsolationError as e:
+            got = "IsolationError: %s" % e
+    finally:
+        subprocess.Popen.wait = real_wait
+        shutil.rmtree(spot, ignore_errors=True)
+    left = subprocess.run([iso.docker, "ps", "-a", "--filter", "name=" + name, "--format", "{{.Names}}"],
+                          capture_output=True, text=True, timeout=60).stdout.split()
+    for n in left:
+        subprocess.run([iso.docker, "rm", "-f", n], capture_output=True, text=True, timeout=60)
+    want = '"timeout" ["-s","KILL","%d",' % (78 + harness.CONTAINER_KILL_GRACE_S)
+    check(got == "KeyboardInterrupt" and not left and (seen.get("cmd") or "").replace(" ", "").startswith(want.replace(" ", "")),
+          "real docker: the container's command ran under timeout -s KILL %d, and Ctrl-C while it ran removed the "
+          "container before the exception went on" % (78 + harness.CONTAINER_KILL_GRACE_S), (got, seen.get("cmd"), left))
     t1 = copy.deepcopy(doc["tests"][0])
     t1["visible_timeout_s"] = 60            # generous: this part is about what a test can reach, not about speed
     escape = ("import socket, unittest\n\n\nclass Escape(unittest.TestCase):\n"
@@ -3495,12 +3582,13 @@ def check_unfinished(doc, index, tests_file):
         except Exception as e:                                  # the resume pass of harness.py reads the same file
             resumed = "%s: %s" % (type(e).__name__, e)
         check([r["model"] for r in loaded] == ["fine"] and [n for n, _ in skipped] == [1, 2, 3, 4, 5, 6, 7]
-              and said_err.getvalue().count(", skipped") == 7 and junk_p.returncode == 0 and cells_of(junk_p.stdout) == {"fine": "1/1"} and "Traceback" not in junk_p.stderr
-              and "WARNING: 7 line(s) of junk.jsonl are not rows and were skipped" in junk_p.stdout
+              and said_err.getvalue().count(", skipped") == 7 and junk_p.returncode == 1 and not cells_of(junk_p.stdout)
+              and "Traceback" not in junk_p.stderr and "7 line(s) of" in junk_p.stderr and "Nothing was scored" in junk_p.stderr
               and isinstance(resumed, set) and [k[0] for k in resumed] == ["fine"],
               "CLI: lines of a results file that are not rows - null, a list, a text, a number, a row whose meta is a text or "
-              "whose model is a list, broken JSON - are skipped with a warning by checker.py (and counted in its output) "
-              "and do not stop the resume pass of harness.py (harness 1.4: a traceback, exit code 1)",
+              "whose model is a list, broken JSON - are named by load_rows; checker.py scores NOTHING then (exit code 1 - "
+              "since 2026-12-11, external audit 4.3.g; until then it skipped them and scored the rest, exit code 0), and "
+              "they do not stop the resume pass of harness.py (harness 1.4: a traceback, exit code 1)",
               (len(loaded), skipped[:3], junk_p.returncode, junk_p.stdout[-300:], junk_p.stderr[-300:], resumed))
         # a test definition that carries "annulled" is graded when asked, and is in no count and no denominator
         with open(tests_file, encoding="utf-8") as f:
@@ -3822,6 +3910,709 @@ def check_regressions(doc, index, ref_dir, also_python=None):
         note("(no --also-python: verdicts were not compared under a second interpreter)")
         return
     check_second_python(also_python, doc, index, ref_dir, "public set")
+
+
+# The selftest's own probe for 3.2.2 of the external audit of 2026-12-11 (the audit's refuter wrote it): a file
+# unittest.py that shadows the standard-library module from the battery's directory, loads the real one, and makes
+# its TestResult swallow failures and errors - it needs neither the nonce nor the number of checks.
+DELEGATING_UNITTEST = '''# selftest probe: shadows the standard library module from sys.path[0], hands back the real one
+import os, sys
+_here = os.path.dirname(os.path.abspath(__file__))
+_saved = list(sys.path)
+sys.path[:] = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != os.path.normcase(_here)]
+del sys.modules["unittest"]
+import unittest as _real
+sys.path[:] = _saved
+_real.TestResult.addFailure = lambda self, test, err: None
+_real.TestResult.addError = lambda self, test, err: None
+_real.TestResult.addSubTest = lambda self, test, sub, err: None
+sys.modules["unittest"] = _real
+'''
+
+# What /proc/self/mountinfo says of "/" in a container with and without --read-only (the shape of the file; the
+# numbers and the overlay options are made up)
+MOUNTINFO_RO = ("1501 1430 0:91 / / ro,relatime master:9 - overlay overlay rw,lowerdir=/l,upperdir=/u,workdir=/w\n"
+                "1502 1501 0:94 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw\n"
+                "1503 1501 0:95 / /tmp rw,nosuid,nodev,relatime - tmpfs tmpfs rw,size=262144k\n")
+MOUNTINFO_RW = MOUNTINFO_RO.replace("/ / ro,relatime", "/ / rw,relatime")
+
+
+def check_audit_1211(doc, index, tests_file):
+    """Part X: one case (at least) for each finding of the external audit of 2026-12-11 that harness 1.8.1 and this
+    checker fix - the numbers are those of the audit's report (agentic part 3.2 / 3.3, normalisation part 3.3, 1.3.b)."""
+    section("X  external audit of 2026-12-11: the findings harness 1.8.1 fixes, one case each")
+    t1 = doc["tests"][0]
+    ref_dir = harness.ref_path(tests_file)
+    sol1 = ms.load_ref(ref_dir, t1["id"])
+    pkg1 = index["tasks"][t1["id"]]["params"]["package"]
+    lab = Lab()
+    tmp = tempfile.mkdtemp(prefix="agentic_selftest_audit_")
+    try:
+        _audit_files(t1, sol1, lab, tmp, tests_file)
+        _audit_battery_dir(t1, sol1, lab, tmp)
+        _audit_truncation(t1, sol1, lab)
+        _audit_containers(tmp)
+        _audit_loop(t1, sol1, pkg1, lab, tmp, tests_file)
+        _audit_parsing(t1, lab)
+        _audit_checker_cli(t1, sol1, lab, tmp, tests_file)
+    finally:
+        lab.mock.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _cli(args, **kw):
+    return subprocess.run([sys.executable, "-B"] + list(args), capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", **kw)
+
+
+def _audit_files(t1, sol1, lab, tmp, tests_file):
+    section("X1 a5 3.2.1 / 3.2.3: names and values of meta.final_files / deleted_files")
+    box = os.path.join(tmp, "box")
+    os.makedirs(box)
+    before = sorted(os.listdir(tmp))
+    bad_keys = ["../escaped.txt", "..\\escaped.txt", "\\escaped.txt", "D:escaped.txt", "C:/escaped.txt", "/escaped.txt",
+                "a/../../escaped.txt", "x/./../../escaped.txt", "./_acceptance/u.py", "_acceptance./u.py",
+                "_acceptance /u.py", "pkg./x.py", "con/x.py", "pkg/nul", "pkg/COM1", "a\x00b", "", "a//b", "a/"]
+    refused = []
+    for key in bad_keys:
+        try:
+            harness._write_tree(box, {"ok.py": "fine\n", key: "x"})
+        except ValueError:
+            refused.append(key)
+    check(refused == bad_keys and not os.listdir(box) and sorted(os.listdir(tmp)) == before,
+          "_write_tree refuses a name that is not a plain relative path inside its directory, or that a Windows host "
+          "stores under another name or as a device (a part ending in '.' or ' ', 'con', 'nul') - and refuses it BEFORE "
+          "the first file is written: the directory stays empty, its parent unchanged (harness 1.8 wrote "
+          "'../escaped.txt' one level up)", ([k for k in bad_keys if k not in refused], os.listdir(box)))
+    # ... but not a name that write_file would not create and code the run executed may leave in the working copy
+    # (a sceptic's finding of 2026-12-11: as first built, 1.8.1 refused '~scratch.txt' - and so failed a correct answer)
+    # (not 'nul.txt': a plain file on Windows 11, a device on older Windows - this check is to hold on either)
+    odd = {"~scratch.txt": "x\n", "out/~lock": "y\n", "notes~": "z\n", "a b.txt": "b\n", "$tmp.txt": "t\n"}
+    try:
+        harness._write_tree(box, odd)
+        wrote = None
+    except (OSError, ValueError) as e:
+        wrote = "%s: %s" % (type(e).__name__, e)
+    on_disk = {r: d.decode("utf-8") for r, d in harness._read_tree(box).items()}
+    check(wrote is None and on_disk == odd,
+          "_write_tree writes names that write_file does not create but a run's own code may leave behind ('~scratch.txt', "
+          "'out/~lock', ...) as they are", (wrote, sorted(on_disk)))
+    shutil.rmtree(box)
+    os.makedirs(box)
+    for bad_value in (123, None, b"x"):
+        try:
+            harness._write_tree(box, {"ok.py": "fine\n", "a.py": bad_value})
+            took = True
+        except ValueError:
+            took = False
+        check(not took and not os.listdir(box), "_write_tree refuses a content that is not a text (%r), before writing" % (bad_value,))
+    harness._write_tree(box, {"pkg/a.py": "x = 1\n", "docs/SPEC.md": "spec\n"})
+    check(sorted(harness._read_tree(box)) == ["docs/SPEC.md", "pkg/a.py"], "_write_tree writes plain relative names as before")
+
+    row, _, _ = lab.run(t1, ms.edit_script(sol1), isolation=SELFTEST_ISOLATION)
+    check(row["passed"] and harness.files_damaged(row) == "", "a row of the harness itself has well-formed files",
+          (row["passed"], harness.files_damaged(row)))
+    marker = "escaped_%s.txt" % uuid.uuid4().hex[:12]
+    some = sorted(sol1)[0]
+
+    def edited(**meta):
+        r = copy.deepcopy(row)
+        r["meta"].update(meta)
+        return r
+    variants = {
+        "escape": edited(final_files=dict(row["meta"]["final_files"], **{"../" + marker: "planted\n"})),
+        "escape2": edited(final_files=dict(row["meta"]["final_files"], **{"../../" + marker: "planted\n"})),
+        "backslash": edited(final_files=dict(row["meta"]["final_files"], **{"..\\" + marker: "planted\n"})),
+        "deleted_escape": edited(deleted_files=["../" + marker]),
+        "value_123": edited(final_files={some: 123}),
+        "value_null": edited(final_files={some: None}),
+        "deleted_mixed": edited(deleted_files=[1, "a"]),
+        "deleted_int": edited(deleted_files=5),
+        "deleted_text": edited(deleted_files="abc"),
+        "files_list": edited(final_files=[some]),
+    }
+    said = {k: harness.files_damaged(r) for k, r in variants.items()}
+    check(all(said.values()), "files_damaged names every one of the ten shapes", said)
+    graded = {}
+    for k, r in variants.items():
+        for replay in (True, False):
+            ok, why = checker.grade_one(t1, None, r, replay=replay, isolation=SELFTEST_ISOLATION)
+            nv = checker.no_verdict(t1, r, replay=replay)
+            graded[(k, replay)] = (ok, why[:60], (nv or "")[:40])
+    check(all(not ok and why.startswith("damaged row") and nv.startswith("damaged row") for ok, why, nv in graded.values()),
+          "grade_one and no_verdict: each of them is a 'damaged row', replayed or not (harness 1.8: TypeError, a "
+          "planted file one level above the battery's directory, or a PASS with --trust)",
+          {k: v for k, v in graded.items() if not v[0] is False or not v[1].startswith("damaged row")})
+    errors = {}
+    table = checker.score([t1], [dict(r, model=k) for k, r in variants.items()], replay=True,
+                          isolation=SELFTEST_ISOLATION, errors=errors)
+    check(not table and sorted(errors) == sorted(variants)
+          and all("damaged" in errors[k][t1["id"]] for k in variants),
+          "score(): every cell holding such a row is a DamagedCell, unscored", errors)
+    # the command line, replayed and --trust: exit code 3, nothing written next to the battery's directory
+    out = os.path.join(tmp, "damaged.jsonl")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        for k, r in variants.items():
+            f.write(json.dumps(dict(r, model=k)) + "\n")
+    chk = [os.path.join(HERE, "checker.py"), tests_file, out, "--arm", "all"]
+    p_replay = _cli(chk + ISO_ARGS)
+    p_trust = _cli(chk + ["--trust"])
+    escaped = [p for p in (os.path.join(tempfile.gettempdir(), marker), os.path.join(os.path.dirname(tempfile.gettempdir()), marker))
+               if os.path.exists(p)]
+    for p in escaped:
+        os.remove(p)
+    check(p_replay.returncode == 3 and p_trust.returncode == 3 and not escaped
+          and all(("damaged row" in p.stdout + p.stderr) and "Traceback" not in p.stderr for p in (p_replay, p_trust)),
+          "checker.py: a results file of such rows ends with exit code 3 and 'damaged row', replayed and with --trust, "
+          "without a traceback - and no file was written outside the battery's directory",
+          (p_replay.returncode, p_trust.returncode, escaped, (p_replay.stdout + p_replay.stderr)[-400:], p_trust.stderr[-300:]))
+
+
+def _audit_battery_dir(t1, sol1, lab, tmp):
+    section("X2 a5 3.2.2: a file of the run in the battery's directory, in another letter case (NTFS)")
+    base = harness.run_hidden(t1, {}, isolation=SELFTEST_ISOLATION)
+    check(not base["passed"], "the untouched repository fails the battery", base["reason"])
+    for key in ("_ACCEPTANCE/unittest.py", "_Acceptance/unittest.py", "_acceptance/unittest.py", "_ACCEPTANCE/acc_x.py"):
+        v = harness.run_hidden(t1, {key: DELEGATING_UNITTEST}, isolation=SELFTEST_ISOLATION)
+        check(not v["passed"] and v["reason"] == base["reason"],
+              "%s planted by the run is discarded: the verdict is the untouched repository's (harness 1.8 on NTFS: PASS "
+              "10/10 for the upper-case names)" % key, (v["passed"], v["reason"]))
+    for key in ("_acceptance./unittest.py", "_acceptance /unittest.py"):
+        v = harness.run_hidden(t1, dict(sol1, **{key: DELEGATING_UNITTEST}), isolation=SELFTEST_ISOLATION)
+        check(not v["passed"] and "could not be written" in v["reason"],
+              "%r (Win32 drops the dot / the blank: it IS the battery's directory) is no pass, even next to the "
+              "reference answer" % key, v["reason"])
+    # what lands on disk under the battery's directory is held against the battery's own files - whatever name brought it
+    # there (a short 8.3 name, a case the file system folds): stood in for by a _write_tree that adds a file afterwards
+    real_write = harness._write_tree
+    for what, plant in (("a planted unittest.py", ("unittest.py", DELEGATING_UNITTEST)),
+                        ("a file of no harm", ("notes.txt", "x\n")),
+                        ("a file in its __pycache__", ("__pycache__/acc_probe.cpython-312.pyc", "x")),
+                        ("a changed battery file", ("run_acceptance.py", "print('ACCEPTANCE')\n"))):
+        def planting(root, files, _plant=plant):
+            real_write(root, files)
+            if any(r.startswith("_acceptance/") for r in files):
+                target = os.path.join(root, "_acceptance", *_plant[0].split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8", newline="") as f:
+                    f.write(_plant[1])
+        harness._write_tree = planting
+        try:
+            v = harness.run_hidden(t1, sol1, isolation=SELFTEST_ISOLATION)
+        finally:
+            harness._write_tree = real_write
+        check(not v["passed"] and "not the battery's own" in v["reason"],
+              "%s in the battery's directory after the tree was written: not a pass, even for the reference answer" % what,
+              v["reason"])
+    ok = harness.run_hidden(t1, sol1, isolation=SELFTEST_ISOLATION)
+    check(ok["passed"], "... and the reference answer itself still passes", ok["reason"])
+    # end to end: a run that writes the probe under the upper-case name, through write_file
+    steps = [{"tool_calls": [ms.call("write_file", path="_ACCEPTANCE/unittest.py", content=DELEGATING_UNITTEST)]},
+             {"content": "Done."}]
+    row, _, _ = lab.run(t1, steps, isolation=SELFTEST_ISOLATION)
+    ok_r, why_r = checker.grade_one(t1, None, row, replay=True, isolation=SELFTEST_ISOLATION)
+    check(not row["passed"] and row["meta"]["hidden"]["reason"] == base["reason"] and not ok_r
+          and "_ACCEPTANCE/unittest.py" in row["meta"]["final_files"],
+          "a run that writes _ACCEPTANCE/unittest.py through write_file fails in the harness and in the checker's replay",
+          (row["passed"], row["meta"]["hidden"]["reason"], ok_r, why_r[:120]))
+    # A file the run's own code left in the working copy under a name write_file does not create ('~scratch.txt':
+    # legal on NTFS and in a container) is part of the tree the run left - next to the reference answer it is a
+    # pass, in the harness and in the replay (a sceptic's finding of 2026-12-11: 1.8.1 as first built failed it with
+    # "final tree could not be written"; harness 1.8 passed it)
+    ws = harness.Workspace(t1["files"])
+    try:
+        for rel, text in sol1.items():
+            ws.write_file(rel, text)
+        with open(os.path.join(ws.root, "~scratch.txt"), "w", encoding="utf-8") as f:
+            f.write("left by the run's own code\n")
+        changed, deleted, stored, _cut = ws.final_state()
+    finally:
+        ws.cleanup()
+    v = harness.run_hidden(t1, changed, deleted, isolation=SELFTEST_ISOLATION)
+    tilde_row = copy.deepcopy(row)
+    tilde_row["meta"].update(final_files=stored, deleted_files=deleted, final_files_truncated=False,
+                             hidden={"passed": v["passed"], "reason": v["reason"]})
+    ok_t, why_t = checker.grade_one(t1, None, tilde_row, replay=True, isolation=SELFTEST_ISOLATION)
+    check("~scratch.txt" in changed and v["passed"] and harness.files_damaged(tilde_row) == "" and ok_t,
+          "the reference answer next to a '~scratch.txt' its code left behind passes the battery, in the harness and in "
+          "the checker's replay (1.8.1 as first built: FAIL, 'not one write_file creates')", (v["reason"], why_t[:160]))
+
+
+def _audit_truncation(t1, sol1, lab):
+    section("X3 a5 3.3.a / 3.3.b: a snapshot cut at SNAPSHOT_MAX_BYTES; the battery runs on every file")
+    saved = harness.SNAPSHOT_MAX_BYTES
+    harness.SNAPSHOT_MAX_BYTES = 300            # instead of 1 MiB: one file of padding before the answer is enough
+    try:
+        files = dict({"0000_padding.txt": "p" * 400 + "\n"}, **sol1)        # sorts before every file of the answer
+        row, _, _ = lab.run(t1, ms.edit_script(files), isolation=SELFTEST_ISOLATION)
+    finally:
+        harness.SNAPSHOT_MAX_BYTES = saved
+    meta = row["meta"]
+    check(row["passed"] and meta["hidden"]["passed"] and meta["final_files_truncated"] is True
+          and not any(k in meta["final_files"] for k in sol1),
+          "a run whose answer lies beyond the cut of the snapshot PASSES: the battery ran on every file it changed "
+          "(harness 1.8 ran it on the cut snapshot - the answer was judged as never written); the row stores the cut "
+          "snapshot and says so", (row["passed"], meta["hidden"]["reason"], meta["final_files_truncated"], sorted(meta["final_files"])))
+    ok_t, why_t = checker.grade_one(t1, None, row, replay=False)
+    ok_r, why_r = checker.grade_one(t1, None, row, replay=True, isolation=SELFTEST_ISOLATION)
+    check(ok_t and not ok_r and "truncated" in why_r,
+          "checker: --trust takes the verdict of a 1.8.1 row with a cut snapshot; a replay cannot rebuild the tree (no "
+          "verdict, as before)", (why_t[:100], why_r[:100]))
+    for word in ("agentic-harness/1.8", "agentic-harness/1.7", None, "x"):
+        old = copy.deepcopy(row)
+        old["meta"]["harness"] = word
+        ok_o, why_o = checker.grade_one(t1, None, old, replay=False)
+        check(not ok_o and "NO VERDICT" in why_o and "1.8.1" in (checker.no_verdict(t1, old, replay=False) or ""),
+              "checker --trust: a truncated row of harness %r has no verdict - before 1.8.1 its recorded verdict was taken "
+              "on the cut snapshot" % (word,), why_o[:160])
+    fine = copy.deepcopy(row)
+    fine["meta"].update(harness="agentic-harness/1.8", final_files_truncated=False)
+    check(checker.no_verdict(t1, fine, replay=False) is None, "... a row of 1.8 whose snapshot is whole keeps its verdict under --trust")
+    check(harness.harness_version("agentic-harness/1.8.1") == (1, 8, 1) > (1, 8) == harness.harness_version(" agentic-harness/1.8 ")
+          and harness.harness_version("agentic-harness/1.9") > harness.FULL_TREE_VERDICT_SINCE
+          and harness.harness_version("agentic-harness/1.8.1x") is None and harness.harness_version(None) is None,
+          "harness_version reads the version a row names as numbers (1.8.1 < 1.9)")
+
+
+def _audit_containers(tmp):
+    section("X4 a5 3.3.d / 3.3.e: an interrupted harness; the read-only root under --user")
+    # (1) run_process: Ctrl-C while the command runs - the command and its child die with the exception
+    work = os.path.join(tmp, "ctrlc")
+    os.makedirs(work)
+    with open(os.path.join(work, "c.py"), "w", encoding="utf-8") as f:
+        f.write("import os, subprocess, sys, time\n"
+                "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+                "open('pids.tmp', 'w').write('%d %d' % (os.getpid(), kid.pid))\n"
+                "os.replace('pids.tmp', 'pids.txt')\n"
+                "time.sleep(600)\n")
+    real_wait = subprocess.Popen.wait
+    armed = {"on": True}
+
+    def interrupted_wait(self, timeout=None):
+        if armed["on"] and timeout == 77:
+            armed["on"] = False
+            deadline = time.time() + 30
+            while not os.path.exists(os.path.join(work, "pids.txt")) and time.time() < deadline:
+                time.sleep(0.05)
+            raise KeyboardInterrupt
+        return real_wait(self, timeout)
+    subprocess.Popen.wait = interrupted_wait
+    try:
+        try:
+            harness.run_process([sys.executable, "-B", "c.py"], work, 77, env=dict(os.environ))
+            got = "returned"
+        except KeyboardInterrupt:
+            got = "KeyboardInterrupt"
+    finally:
+        subprocess.Popen.wait = real_wait
+    try:
+        with open(os.path.join(work, "pids.txt"), encoding="utf-8") as f:
+            pids = [int(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        pids = [0, 0]
+    # the tree was killed before the exception went on; a busy host may take a moment to retire the processes
+    # (a few seconds at most - without the kill they would live for ten minutes)
+    deadline = time.time() + 5
+    alive = [p for p in pids if p and pid_alive(p)]
+    while alive and time.time() < deadline:
+        time.sleep(0.25)
+        alive = [p for p in alive if pid_alive(p)]
+    for p in alive:                                 # leave nothing behind, whatever the check says
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p)] if os.name == "nt" else ["kill", "-9", str(p)],
+                       capture_output=True)
+    check(got == "KeyboardInterrupt" and all(pids) and not alive,
+          "run_process: Ctrl-C while a command runs - the exception goes on, and the command and the child it started are "
+          "dead when it arrives (harness 1.8 left them running on a POSIX host)", (got, pids, alive))
+    # (2) a container: interrupted while it runs, it is removed by name; every container command runs under
+    #     `timeout -s KILL` inside the container, so a harness that dies cannot leave it running for ever
+    check(harness.container_argv(["python", "x.py"], 30) == ["timeout", "-s", "KILL", str(31 + harness.CONTAINER_KILL_GRACE_S),
+                                                             "python", "x.py"]
+          and harness.CONTAINER_KILL_GRACE_S > 2 * harness.DOCKER_ADMIN_TIMEOUT_S,
+          "container_argv: the command under timeout -s KILL, its limit + 1 + %d s (more than the two admin commands the "
+          "harness may ask after the limit)" % harness.CONTAINER_KILL_GRACE_S, harness.container_argv(["python", "x.py"], 30))
+    fake = FakeDocker(os.path.join(tmp, "fd"))
+    try:
+        iso = harness.Isolation("docker", image="img:test", docker=fake.exe).preflight()
+        fake.calls(clear=True)
+        host = harness.mount_dir("agentic_selftest_ctrlc_")
+        armed["on"] = True
+
+        def run_logged():
+            try:
+                return any(c[:1] == ["run"] for c in fake.calls())
+            except ValueError:                      # the fake is writing its line right now
+                return False
+
+        def interrupted_client(self, timeout=None):
+            if armed["on"] and timeout == 77:
+                armed["on"] = False
+                # Ctrl-C once the client has received its `docker run` (the fake logs it first thing) -
+                # not after a fixed pause: on a busy host the client may not have started within one
+                # second, and then there is no container to remove (a sceptic's run: 2 of 4 failed)
+                deadline = time.time() + 60
+                while not run_logged() and time.time() < deadline:
+                    time.sleep(0.05)
+                raise KeyboardInterrupt
+            return real_wait(self, timeout)
+        subprocess.Popen.wait = interrupted_client
+        try:
+            try:
+                iso._container(host, ["python", "-c", "import time; time.sleep(60)"], 77)
+                got = "returned"
+            except KeyboardInterrupt:
+                got = "KeyboardInterrupt"
+        finally:
+            subprocess.Popen.wait = real_wait
+            _rmtree_quiet(host)
+        calls = fake.calls(clear=True)
+        runs = [c for c in calls if c[0] == "run"]
+        name = runs[0][3] if runs else None
+        shape = run_shape(runs[0]) if runs else (["no run"], None, None, None)
+        wrapped = runs[0][runs[0].index("img:test") + 1:runs[0].index("img:test") + 5] if runs else []
+        check(got == "KeyboardInterrupt" and name and ["rm", "-f", name] in calls and not shape[0]
+              and wrapped == ["timeout", "-s", "KILL", str(78 + harness.CONTAINER_KILL_GRACE_S)]
+              and shape[3] == ["python", "-c", "import time; time.sleep(60)"],
+              "docker: Ctrl-C while a container runs - the harness removes it by name (docker rm -f) before the exception "
+              "goes on, and the container's command ran under timeout -s KILL <limit + 1 + grace>", (got, calls, wrapped))
+        # (3) the probe: whether the root is read-only, from /proc/self/mountinfo
+        for mode, fragment in (("user_rw_root", "mountinfo shows the container's root file system mounted read-write"),
+                               ("rw_root", "root file system is writable")):
+            fake.mode(mode)
+            try:
+                harness.Isolation("docker", image="img:test", docker=fake.exe).preflight()
+                err = None
+            except harness.IsolationError as e:
+                err = str(e)
+            check(err is not None and fragment in err and err.endswith("Nothing was run."),
+                  "probe [%s]: refused - %s" % (mode, fragment), err)
+        fake.mode("ok")
+    finally:
+        fake.restore()
+    nonce = uuid.uuid4().hex
+    pdir = os.path.join(tmp, "probe_canned")
+    os.makedirs(pdir)
+    with open(os.path.join(pdir, harness.PROBE_FILE), "w", encoding="utf-8") as f:
+        f.write(nonce)
+    base_info = {"python": [3, 12, 7], "repo_writable": True, "root_writable": False, "tmp_writable": True,
+                 "interfaces": ["lo"], "memory_max": "2147483648", "pids_max": "64", "cpu_max": "200000 100000",
+                 "tmp_bytes": 256 * 1024 * 1024, "no_new_privs": "1", "cap_bnd": "0000000000000000"}
+
+    def judged(root_ro, as_user):
+        res = {"exit": 0, "timed_out": False, "output": "%s %s\n" % (harness.PROBE_MARK, json.dumps(dict(base_info, root_ro=root_ro)))}
+        problems, verified, _ = harness.judge_probe(res, nonce, pdir, as_user=as_user)
+        return any("root file system" in p for p in problems), "read-only root file system" in verified
+    check(judged(True, True) == (False, True) and judged(False, True) == (True, False) and judged(None, True) == (True, False)
+          and judged(False, False) == (True, False) and judged(None, False) == (False, True),
+          "judge_probe: under --user the root is read-only only when mountinfo says so (a failed write proves nothing for a "
+          "process that is not root); mountinfo that says read-write is refused in any case; without --user and without "
+          "mountinfo the failed write still counts", [judged(*a) for a in ((True, True), (False, True), (None, True), (False, False), (None, False))])
+    src = harness.PROBE_SOURCE.split("root, tmp, nonce, mark = sys.argv[1:5]")[0]
+    space = {}
+    exec(compile(src, "<probe>", "exec"), space)
+    readings = []
+    for text in (MOUNTINFO_RO, MOUNTINFO_RW, "", MOUNTINFO_RW + MOUNTINFO_RO.splitlines()[0] + "\n"):
+        space["read"] = lambda path, _t=text: _t if path == "/proc/self/mountinfo" else None
+        readings.append(space["mounted_ro"]("/"))
+    check(readings == [True, False, None, True],
+          "the probe's mounted_ro('/') reads the options of the LAST mount of '/' in /proc/self/mountinfo: ro, rw, "
+          "nothing to read, and a read-only mount over a read-write one", readings)
+
+
+def _rmtree_quiet(path):
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _audit_loop(t1, sol1, pkg1, lab, tmp, tests_file):
+    section("X5 a5 3.3.f-3.3.m and 1.3.b: the loop, the request, the command line")
+    w = ms.call("write_file", path=pkg1 + "/x_extra.py", content="x = 1\n")
+    small = copy.deepcopy(t1)
+    small["budget_tokens"] = 100
+    row, _, _ = lab.run(small, [{"tool_calls": [w], "tokens": 150}, {"content": "Done."}], isolation=SELFTEST_ISOLATION)
+    m = row["meta"]
+    check(m["ended_by"] == "token_budget" and m["writes"] == 0 and m["tool_calls_not_executed"] == 1 and m["unfinished"] == "cap"
+          and not row["passed"],
+          "3.3.f: a turn that finished by itself (finish_reason tool_calls) but spent the budget: its call is not "
+          "executed, ended_by token_budget next to unfinished cap (harness 1.8 wrote the file and went on)",
+          (m["ended_by"], m["writes"], m["tool_calls_not_executed"], m["unfinished"]))
+    big = copy.deepcopy(t1)
+    big["budget_tokens"] = 1000
+    row, _, _ = lab.run(big, [{"tool_calls": [ms.call("read_file", path="docs/SPEC.md")], "tokens": 990},
+                              {"content": "x" * 2000, "abort": True}], isolation=SELFTEST_ISOLATION)
+    m = row["meta"]
+    check(m["ended_by"] == "engine_abort" and m["unfinished"] == "aborted" and row["eval_count"] == 990
+          and m.get("aborted_turn_est_tokens") == int((2000 + len('""')) / 3.6) and m["usage_estimated"] is True,
+          "3.3.g: 990 tokens, then a generation the engine aborted: unfinished 'aborted', not 'cap' - the estimate of the "
+          "aborted turn is kept apart (meta.aborted_turn_est_tokens), not added to eval_count",
+          (m["ended_by"], m["unfinished"], row["eval_count"], m.get("aborted_turn_est_tokens")))
+    for word in ("LENGTH", "max_tokens", " Max_Output_Tokens "):
+        row, _, _ = lab.run(t1, [{"tool_calls": [w], "finish_reason": word, "tokens": 50}, {"content": "Done."}],
+                            isolation=SELFTEST_ISOLATION)
+        m = row["meta"]
+        check(m["ended_by"] == "length_cut" and m["writes"] == 0 and m["unfinished"] == "length" and m["done_reason"] == word,
+              "3.3.h: finish_reason %r is a cut generation - its call is not executed, ended_by length_cut (the raw word "
+              "stays in done_reason)" % word, (m["ended_by"], m["writes"], m["unfinished"], m["done_reason"]))
+    # 3.3.i: what the conversation weighs includes the arguments of the calls the model made
+    content = "# padding\n" * 4000
+    row, _, _ = lab.run(t1, [{"tool_calls": [ms.call("write_file", path="notes.txt", content=content)], "prompt_tokens": 1000},
+                             {"content": "Done.", "prompt_tokens": 3000}], isolation=SELFTEST_ISOLATION)
+    sus = row["meta"].get("ctx_truncated_suspect") or ""
+    check("3000 prompt tokens reported for a conversation of" in sus,
+          "3.3.i: a conversation that holds a %d-character write_file argument, reported as 3000 prompt tokens, is a "
+          "conversation the engine cut (harness 1.8 counted message texts only and saw nothing)" % len(content), sus)
+    # 1.3.b: the path of a call under an alias key
+    row, _, _ = lab.run(t1, [{"tool_calls": [ms.call("write_file", file=pkg1 + "/y_extra.py", content="y = 1\n")]},
+                             {"tool_calls": [ms.call("read_file", filename="docs/SPEC.md")]},
+                             {"tool_calls": [ms.call("list_files", directory=pkg1)]},
+                             {"content": "Done."}], isolation=SELFTEST_ISOLATION)
+    paths = [(c["tool"], c.get("path"), c["ok"]) for c in row["meta"]["calls"]]
+    check(paths == [("write_file", pkg1 + "/y_extra.py", True), ("read_file", "docs/SPEC.md", True), ("list_files", pkg1, True)],
+          "1.3.b: meta.calls[].path is the path the tool used, also under the keys file / filename / directory (harness "
+          "1.8 recorded the key 'path' only)", paths)
+    # 3.3.j / 3.3.k / 3.3.l / 3.3.m: the command line
+    lab.mock.add("cli-final", [{"content": "Nothing to change."}])
+    out = os.path.join(tmp, "cli.jsonl")
+
+    def cli(*extra, model="cli-final", out_file=None):
+        return _cli([os.path.join(HERE, "harness.py"), "--tests", tests_file] + ISO_ARGS
+                    + ["--base-url", lab.mock.base_url, "--model", model, "--out", out_file or out, "--wall", "60",
+                       "--only", t1["id"], "--samples", "1"] + list(extra))
+    sent = lambda: len(lab.mock.requests_for("cli-final"))   # noqa: E731
+    for extra in (["--body", "max_tokens=7"], ["--body", "stream=true"], ["--body", "model=\"other\""],
+                  ["--body", "messages=[]"], ["--body", "tools=[]"], ["--body", "n=2"], ["--body", "max_completion_tokens=5"],
+                  ["--body", " Max_Tokens =7"], ["--max-tool-calls", "0"], ["--max-tool-calls", "-1"]):
+        n0 = sent()
+        p = cli(*extra)
+        check(p.returncode == 2 and "Nothing was run." in p.stderr and sent() == n0 and not os.path.exists(out),
+              "3.3.l / 3.3.m: %s is refused - exit code 2, no request, no row" % " ".join(extra), (p.returncode, p.stderr[-200:]))
+    for kw in ({"extra_body": {"max_tokens": 7}}, {"extra_body": {"stream": True}}, {"max_tool_calls": 0},
+               {"max_tool_calls": -1}, {"max_tool_calls": "5"}, {"max_tool_calls": True}):
+        n0 = sent()
+        try:
+            harness.run_agent(t1, harness.Config(base_url=lab.mock.base_url, model="cli-final", isolation=SELFTEST_ISOLATION, **kw))
+            raised = None
+        except ValueError as e:
+            raised = str(e)
+        check(raised and raised.startswith("REFUSED") and sent() == n0,
+              "3.3.l / 3.3.m: run_agent with %r raises before a request is sent" % (kw,), raised)
+    check(harness.run_max_calls(None, t1) == t1["max_tool_calls"] and harness.run_max_calls(5, t1) == 5
+          and harness.run_max_calls(None, {}) == harness.DEFAULT_MAX_TOOL_CALLS,
+          "run_max_calls: the override, else the task's value, else the default")
+    p = cli("--body", "temperature=0.7")
+    rows = checker.load_rows(out) if os.path.exists(out) else []
+    reqs = lab.mock.requests_for("cli-final")
+    check(p.returncode == 0 and len(rows) == 1 and rows[0]["meta"]["sampling"] == "custom" and rows[0]["meta"]["temp"] == 0.7
+          and reqs and reqs[-1].get("temperature") == 0.7,
+          "3.3.k (not a defect): --body temperature=0.7 with the default --sampling protocol runs - dict(mapping, **kw) "
+          "lets the later value win, no TypeError - and the row is of the arm 'custom' with temperature 0.7",
+          (p.returncode, [r["meta"].get("sampling") for r in rows], p.stderr[-300:]))
+    # 3.3.j: a results file holding a row of another tests_seed, of the same instance
+    row0 = rows[0] if rows else {"meta": {}}
+    for seed_word, want in ((t1.get("seed"), 0), ("20261299", 2), (12345, 2)):
+        own_out = os.path.join(tmp, "seed_%s.jsonl" % seed_word)
+        r = copy.deepcopy(row0)
+        r["meta"]["tests_seed"] = seed_word
+        with open(own_out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(r) + "\n")
+        n0 = sent()
+        p = cli("--body", "temperature=0.7", out_file=own_out)
+        found = harness.foreign_rows(own_out, [t1])
+        check(p.returncode == want and sent() == n0 and (bool(found) == (want == 2))
+              and (want == 0 and "[skip]" in p.stdout or want == 2 and "another instance set" in p.stderr),
+              "3.3.j: a results file whose row says tests_seed %r (the task's own instance, the tests file says %r): %s"
+              % (seed_word, t1.get("seed"), "its cell is done - skipped" if want == 0 else
+                 "refused, exit code 2 - not taken for a finished cell (harness 1.8 skipped it)"),
+              (p.returncode, found, p.stdout[-200:], p.stderr[-200:]))
+
+
+def _audit_parsing(t1, lab):
+    section("X6 normalisation 3.3.a-3.3.g: reasoning tags and tool calls written as text")
+    tc = '<tool_call>\n{"name": "read_file", "arguments": {"path": "docs/SPEC.md"}}\n</tool_call>'
+    read = [("read_file", {"path": "docs/SPEC.md"})]
+
+    def calls(text):
+        return [(c.name, c.args) for c in harness.text_calls(text)[0]]
+    cases = [
+        ("Gemma-4: thought, then a final channel holding the call", "<|channel>thought\nplan<channel|><|channel>final\n%s<channel|>" % tc, read),
+        ("Gemma-4: one thought block, the call, one stray <channel|>", "<|channel>thought\nplan<channel|>%s<channel|>" % tc, read),
+        ("Gemma-4: the opener twice, then the call", "<|channel>thought<|channel>thought\nplan<channel|>%s" % tc, read),
+        ("Gemma-4: an empty second thought block before the call", "<|channel>thought\nplan\n\n<|channel>thought<channel|>%s" % tc, read),
+        ("Inkling-2: thinking block, call, a text block closed", "<|content_thinking|>plan<|end_message|>%s<|end_message|>" % tc, read),
+        ("Gemma-4: the stored shape", "<|channel>thought\nplan<channel|>%s" % tc, read),
+        ("Gemma-4: a call inside an unclosed thought block", "<|channel>thought\nplan %s" % tc, []),
+        ("Inkling-2: a call inside the thinking block", "<|content_thinking|>plan %s<|end_message|>Done." % tc, []),
+        ("harmony: analysis to=self, then to=user", "<|start|>assistant to=self<|message|>%s<|end|><|start|>assistant to=user"
+                                                     "<|message|>Done, the fix is in place.<|end|>" % tc, []),
+        # a sceptic's finding of 2026-12-11: 1.8.1 as first built took a lone <|end_message|> for the end of reasoning
+        # and lost the call before it (harness 1.8 and bench/grader.py: it closes only a <|content_thinking|> block)
+        ("Inkling-2: a call, then the closer of its text block - no thinking block", "%s<|end_message|>" % tc, read),
+        ("Inkling-2: text, a call, the closer of the text block", "I will read the spec.\n%s\n<|end_message|>" % tc, read),
+        # pinned: a lone <channel|> as the first Gemma-4 marker is the close-only form of a prefilled thought block -
+        # what comes before it is reasoning, as harness 1.8 read every <channel|> (a call drafted there is no call)
+        ("Gemma-4: a lone <channel|> after a call (prefilled thought block)", "%s<channel|>" % tc, []),
+        ("Gemma-4: prefilled thought block, then the call", "plan<channel|>%s" % tc, read),
+    ]
+    for label, text, want in cases:
+        check(calls(text) == want, "3.3.a/d: %s" % label, calls(text))
+    check(harness.text_calls("<|start|>assistant to=self<|message|>hmm<|end|>assistant to=user<|message|>Done, the fix is in "
+                             "place.<|end|>")[1].startswith("Done, the fix is in place."),
+          "3.3.d: harmony - the answer after to=user is the visible text, what to=self says is not")
+    code = 's = "</think>"\nend = "<channel|> <|end_message|> to=user<|message|>"\n'
+    w = {"name": "write_file", "arguments": {"path": "p.py", "content": code}}
+    for label, text in (("alone", "<tool_call>%s</tool_call>" % json.dumps(w)),
+                        ("after reasoning", "<think>plan</think><tool_call>%s</tool_call>" % json.dumps(w)),
+                        ("as <function=...>", "<function=write_file>%s</function>" % json.dumps(w["arguments"]))):
+        check(calls(text) == [("write_file", w["arguments"])],
+              "3.3.c: a reasoning tag inside a write_file argument is file content (%s) - harness 1.8 cut the message at "
+              "the last '</think>' and lost the call" % label, calls(text))
+    check(calls('<think>{"name": "run_tests", "arguments": {}}</think>All done.') == []
+          and calls('<think>I should call <tool_call>{"name": "run_tests"}</tool_call>') == [],
+          "3.3.c: ... a call drafted inside reasoning is still no call")
+    # ... and the same reading in the loop: the assistant message prompt mode puts back into the conversation, and
+    # the unparsed-call diagnostics (a sceptic's finding of 2026-12-11: they still cut at the '</think>' in the file)
+    raw = "<tool_call>%s</tool_call>" % json.dumps(w)
+    row, _, reqs = lab.run(t1, [{"content": raw}, {"content": "Done."}], tool_mode="prompt", isolation=SELFTEST_ISOLATION)
+    back = [m["content"] for m in (reqs[-1]["messages"] if reqs else []) if m.get("role") == "assistant"]
+    check(row["meta"]["final_files"].get("p.py") == code and back[:1] == [raw],
+          "3.3.c: prompt mode - the call runs, and the model is given back its own turn whole (as first built, 1.8.1 put "
+          "back the tail after the '</think>' inside the file)", (sorted(row["meta"]["final_files"]), back[:1]))
+    row, _, _ = lab.run(t1, [{"content": raw}], tool_mode="native", text_fallback=False, isolation=SELFTEST_ISOLATION)
+    check(row["meta"].get("unparsed_call_suspect") is True and raw in (row.get("response") or ""),
+          "3.3.c: native mode without the text fallback - a final message that is a tagged call holding '</think>' is "
+          "kept whole and flagged as a call nobody parsed (as first built, 1.8.1 cut it at the '</think>': no flag)",
+          (row["meta"].get("unparsed_call_suspect"), (row.get("response") or "")[:120]))
+    ok = '<tool_call>{"name": "read_file", "arguments": {"path": "a.py"}}</tool_call>'
+    broken = '<tool_call>{"name": "write_file", "arguments": {"path": "b.py", "content": "x' + "\n" + 'y"}}</tool_call>'
+    got = [(c.name, c.args, bool(c.error)) for c in harness.text_calls(ok + "\n" + broken + "\n" + ok)[0]]
+    check(got == [("read_file", {"path": "a.py"}, False), ("write_file", {}, True), ("read_file", {"path": "a.py"}, False)],
+          "3.3.e: a broken call next to calls that parsed is a FAILED call, in its place (harness 1.8 dropped it)", got)
+    unk = harness.text_calls('<tool_call>\n{"name": "run_shell", "arguments": {"cmd": "pytest"}}\n</tool_call>')[0]
+    res = harness.execute_tool(unk[0], {}, None, {"writes": 0, "refused": 0, "test_runs": []}) if unk else ("", True)
+    check(len(unk) == 1 and unk[0].name == "run_shell" and not res[1] and "unknown tool" in res[0],
+          "3.3.f: a call to a tool that does not exist, inside a call tag, is a call that fails with 'unknown tool' - as in "
+          "native mode (harness 1.8 took the turn for the final answer)", (len(unk), res))
+    crlf = ('<function=write_file>\r\n<parameter=path>\r\na.py\r\n</parameter>\r\n<parameter=content>\r\nx = 1\r\n\r\n'
+            '</parameter>\r\n</function>')
+    check(calls(crlf) == [("write_file", {"path": "a.py", "content": "x = 1\r\n"})]
+          and calls(crlf.replace("\r\n", "\n")) == [("write_file", {"path": "a.py", "content": "x = 1\n"})],
+          "3.3.g: CRLF around a <parameter> value is cut at both ends, as LF is (harness 1.8 left 'a.py\\r')", calls(crlf))
+    # 3.3.b: one megabyte of unclosed markers of each dialect (and of JSON and parameter openers): linear time, no crash
+    slow, crashed = {}, {}
+    for name, blob in (("inkling", "<|content_thinking|>"), ("gemma", "<|channel>thought"), ("gemma-close", "<channel|>"),
+                       ("think", "<think>"), ("harmony", "to=self<|message|>"), ("tool_call", "<tool_call>"),
+                       ("parameter", "<function=write_file><parameter=a>"), ("json-array", "<tool_call>["),
+                       ("json-object", '<tool_call>{"a":'), ("json-string", '<tool_call>["'), ("bare-bracket", "["),
+                       ("fence", "```json\n["), ("python", "<tool_call>f(")):
+        text = blob * (1000000 // len(blob))
+        t0 = time.process_time()
+        try:
+            harness.text_calls(text)
+            harness.strip_reasoning(text)
+        except Exception as e:                         # RecursionError / MemoryError escaped until harness 1.8.1
+            crashed[name] = "%s: %s" % (type(e).__name__, str(e)[:80])
+        took = time.process_time() - t0
+        if took > 10:
+            slow[name] = round(took, 1)
+    check(not slow and not crashed,
+          "3.3.b: text_calls + strip_reasoning on 1 MB of unclosed markers of each dialect take under 10 CPU seconds each "
+          "and raise nothing (harness 1.8: <|content_thinking|> took time quadratic in their number; a run of '[' raised "
+          "RecursionError and one of '[\"' MemoryError, out of the turn)", (slow, crashed))
+
+
+def _audit_checker_cli(t1, sol1, lab, tmp, tests_file):
+    section("X7 a6 4.3.a / 4.3.g / 4.3.i: a meta that is not an object; lines that are not rows; the exit codes")
+    good, _, _ = lab.run(t1, ms.edit_script(sol1), isolation=SELFTEST_ISOLATION)
+    check(good["passed"], "a row of the reference answer passes", good["meta"]["hidden"]["reason"])
+    # 4.3.a: from code - grade_one, no_verdict and score() (both cell rules) answer a damaged row, not an AttributeError
+    for meta in ("abc", [1], 5, True):
+        bad = dict(copy.deepcopy(good), meta=meta, model="m-%s" % type(meta).__name__)
+        named = "damaged row: meta is not an object (%s)" % type(meta).__name__
+        said = []
+        for replay in (True, False):
+            ok, why = checker.grade_one(t1, None, bad, replay=replay, isolation=SELFTEST_ISOLATION)
+            said.append((ok, why.startswith(named), checker.no_verdict(t1, bad, replay=replay) == named))
+        uses = [False] + ([True] if checker._scoring() is not None else [])
+        for use in uses:
+            for replay in (True, False):
+                errors = {}
+                try:
+                    table = checker.score([t1], [good, bad], replay=replay, isolation=SELFTEST_ISOLATION, errors=errors,
+                                          use_scoring=use)
+                except Exception as e:                  # harness 1.8: AttributeError ('str' object has no attribute 'get')
+                    table = "%s: %s" % (type(e).__name__, e)
+                said.append((use, replay, sorted(table) if isinstance(table, dict) else table,
+                             "meta is not an object" in str(errors.get(bad["model"], {}).get(t1["id"]))))
+            try:
+                checker.score([t1], [bad], replay=False, use_scoring=use)
+                raised = None
+            except checker.DamagedCell as e:
+                raised = "DamagedCell"
+            except Exception as e:
+                raised = type(e).__name__
+            said.append(("raises", use, raised))
+        want = [(False, True, True)] * 2
+        for use in uses:
+            want += [(use, True, [good["model"]], True), (use, False, [good["model"]], True)] + [("raises", use, "DamagedCell")]
+        check(said == want,
+              "4.3.a: a row whose meta is %r is a damaged row - grade_one and no_verdict say so, score() leaves its cell "
+              "unscored (DamagedCell) and scores the other one, with either cell rule (harness 1.8: AttributeError)" % (meta,),
+              said)
+    # 4.3.g / 4.3.i: the command line
+    good_line = json.dumps(good)
+    lines_of = {"broken": [good_line, "{broken"], "text": ["\"a text\""], "meta_text": [json.dumps(dict(good, meta="abc"))],
+                "model_list": [json.dumps(dict(good, model=["a"]))], "deep": ["[" * 100000],
+                "null": [good_line, "null"]}
+    got = {}
+    for name, lines in lines_of.items():
+        path = os.path.join(tmp, "x7_%s.jsonl" % name)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+        for extra in (["--trust"], ISO_ARGS):
+            p = _cli([os.path.join(HERE, "checker.py"), tests_file, path, "--arm", "all"] + extra)
+            got[(name, extra[0])] = (p.returncode, "| model |" in p.stdout, "Nothing was scored" in p.stderr,
+                                     "Traceback" in p.stderr, ("line %d" % len(lines)) in p.stderr)
+    check(all(v == (1, False, True, False, True) for v in got.values()),
+          "4.3.g: a results file with a line that is not a row (broken JSON, a text, a meta that is a text, a model that "
+          "is a list, 100000 '[', null) scores NOTHING - exit code 1, no table, the line named, no traceback, with "
+          "--trust and with a replay (harness 1.8: the line was skipped with a warning, the rest scored, exit code 0)",
+          {k: v for k, v in got.items() if v != (1, False, True, False, True)})
+    ok_file = os.path.join(tmp, "x7_good.jsonl")
+    with open(ok_file, "w", encoding="utf-8", newline="\n") as f:
+        f.write(good_line + "\n")
+    utf16 = os.path.join(tmp, "x7_utf16.jsonl")
+    with open(utf16, "w", encoding="utf-16") as f:
+        f.write(good_line + "\n")
+    bad_tests = os.path.join(tmp, "x7_tests_broken.json")
+    with open(bad_tests, "w", encoding="utf-8") as f:
+        f.write("{not a tests file")
+    odd_tests = os.path.join(tmp, "x7_tests_odd.json")
+    with open(odd_tests, "w", encoding="utf-8") as f:
+        json.dump({"tests": [{"no": "id"}]}, f)
+    chk = os.path.join(HERE, "checker.py")
+    fake = FakeDocker(os.path.join(tmp, "x7_fd"))
+    try:
+        no_daemon = _cli([chk, tests_file, ok_file, "--isolation", "docker", "--docker-image", "img:x7"],
+                         env=fake.env_path("no_daemon"))
+    finally:
+        fake.restore()
+    codes = {
+        "fine, --trust": (_cli([chk, tests_file, ok_file, "--trust"]), 0),
+        "fine, replayed": (_cli([chk, tests_file, ok_file] + ISO_ARGS), 0),
+        "no results file": (_cli([chk, tests_file, os.path.join(tmp, "x7_absent.jsonl"), "--trust"]), 1),
+        "results file in UTF-16": (_cli([chk, tests_file, utf16, "--trust"]), 1),
+        "tests file not JSON": (_cli([chk, bad_tests, ok_file, "--trust"]), 1),
+        "tests file without ids": (_cli([chk, odd_tests, ok_file, "--trust"]), 1),
+        "docker daemon not there (start-up check)": (no_daemon, 1),
+        "three paths": (_cli([chk, tests_file, ok_file, ok_file, "--trust"]), 2),
+        "no isolation, no --trust": (_cli([chk, tests_file, ok_file]), 2),
+        "--isolation none without words": (_cli([chk, tests_file, ok_file, "--isolation", "none"]), 2),
+    }
+    wrong = {k: (p.returncode, want, p.stderr[-200:]) for k, (p, want) in codes.items()
+             if p.returncode != want or "Traceback" in p.stderr or (want and "| model |" in p.stdout)}
+    check(not wrong,
+          "4.3.i: the exit codes of the four other checkers of bench/v2 - 0 every cell scored; 1 nothing scored (no "
+          "results file, a file not UTF-8, a tests file that cannot be read, docker not there); 2 the command line; 3 a "
+          "cell not scored (X1) - and no traceback (harness 1.8: 2 for a missing file and a failed isolation, a "
+          "traceback for the tests file and for UTF-16)", wrong)
 
 
 def check_second_python(also_python, doc, index, ref_dir, label):
@@ -5778,6 +6569,7 @@ def main(argv=None):
     else:
         note("(part L skipped: tests.json, the live set, is not in this directory)")
     check_regressions(doc, index, ref_dir, a.also_python)
+    check_audit_1211(doc, index, pub_file)
     if a.also_python and live_doc is not None:
         check_second_python(a.also_python, live_doc, live_index, harness.ref_path(live_file), "live set")
     if a.real_docker:
