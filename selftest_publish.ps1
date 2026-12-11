@@ -232,6 +232,11 @@ $PrivateStandIn = '<html><head>' + $MarkerPrivate + '</head><body>stub page of t
 #   SleepB       the second selftest writes its process id to st_b.pid and then sleeps so many seconds
 #   Mutate       the second selftest appends to tests_x.json, a tracked file
 #   MutateHelper the second selftest appends to wtf_tools\cpu_child.py, a helper of the coding grader
+#   MutateRead   the second selftest appends to a file a selftest reads and no build step does: "vendor" =
+#                vendor_cards.json, "staged" = _staging_runners_v2\runbench_stub.ps1 (external audit 5.4)
+#   StalePdf     a valid PDF of an earlier build lies in the stub directory before the run, last written a day
+#                ago ("past") or a day ahead ("future"); with NoPdf the stub build leaves it as it is (as
+#                build_combined.py did until 2026-12-11 with a PDF held open by a viewer: a warning, exit code 0)
 #   BuildMutates the stub build appends to tests_x.json (a tracked file changes DURING the build)
 #   SummaryExit  exit code of the stub summary_table.py
 #   BuildExit    exit code of the stub build_combined.py
@@ -270,6 +275,10 @@ function New-Bench([string]$Name, [hashtable]$Opt = @{}) {
   $buildExit = 0; if ($Opt.ContainsKey("BuildExit")) { $buildExit = [int]$Opt["BuildExit"] }
   $mut = ""; if ($Opt.ContainsKey("Mutate")) { $mut = "open(os.path.join(HERE, 'tests_x.json'), 'a', encoding='utf-8').write(' ')`n" }
   if ($Opt.ContainsKey("MutateHelper")) { $mut += "open(os.path.join(HERE, 'wtf_tools', 'cpu_child.py'), 'a', encoding='utf-8').write('# edited while the tests ran\n')`n" }
+  if ($Opt.ContainsKey("MutateRead")) {
+    $readRel = $(if ($Opt["MutateRead"] -eq "staged") { "_staging_runners_v2\runbench_stub.ps1" } else { "vendor_cards.json" })
+    $mut += ("open(os.path.join(HERE, r'{0}'), 'a', encoding='utf-8').write(' ')`n" -f $readRel)
+  }
   $sleep = ""; if ($Opt.ContainsKey("SleepB")) { $sleep = "open(os.path.join(HERE, 'st_b.pid'), 'w').write(str(os.getpid()))`ntime.sleep($([int]$Opt['SleepB']))`nran('st_b_woke_up')`n" }
   $pdf = "open(os.path.join(out, 'benchmark_combined_report.pdf'), 'wb').write(make_pdf('stub report' + plant('plant_pdf.txt')))`n"
   if ($Opt.ContainsKey("BadPdf")) { $pdf = "open(os.path.join(out, 'benchmark_combined_report.pdf'), 'wb').write(b'%PDF-1.4 stub')`n" }
@@ -293,6 +302,15 @@ function New-Bench([string]$Name, [hashtable]$Opt = @{}) {
   # the page of the local bundle, as an earlier run with a notes folder left it: private, never copied
   Write-Text (Join-Path $d "knowledge\knowledge_private.html") $PrivateStandIn
   Write-Text (Join-Path $d "stub_files.py") $StubFilesPy
+  if ($Opt.ContainsKey("MutateRead")) {
+    Write-Text (Join-Path $d "vendor_cards.json") '{"cards": []}'
+    Write-Text (Join-Path $d "_staging_runners_v2\runbench_stub.ps1") "# a stub of a staged runner`r`n"
+  }
+  if ($Opt.ContainsKey("StalePdf")) {
+    $stale = Join-Path $d "benchmark_combined_report.pdf"
+    $null = & python -B -c "import sys; sys.path.insert(0, sys.argv[1]); from stub_files import make_pdf; open(sys.argv[2], 'wb').write(make_pdf('the report of an earlier build'))" $d $stale
+    (Get-Item -LiteralPath $stale).LastWriteTime = (Get-Date).AddDays($(if ($Opt["StalePdf"] -eq "future") { 1 } else { -1 }))
+  }
   foreach ($pl in @(@("PlantPage", "plant_page.txt"), @("PlantPdf", "plant_pdf.txt"), @("PlantKnowledge", "plant_knowledge.txt"), @("KnowledgeKind", "knowledge_kind.txt"))) {
     if ($Opt.ContainsKey($pl[0])) { Write-Text (Join-Path $d $pl[1]) ([string]$Opt[$pl[0]]) }
   }
@@ -423,12 +441,26 @@ Check "the build fails: exit code 13; the knowledge bundle is not generated, the
 $b = New-Bench "build_no_pdf" @{ NoPdf = $true }
 $r = Invoke-Publish $b @("-Publish")
 Check "the build ends with 0 but one of the three files is missing: exit code 13, the copy step is not reached" (($r.Code -eq 13) -and ($r.Marker.Count -eq 0) -and ($r.Out -match "the build did not produce .*benchmark_combined_report\.pdf")) $r.Out
+# external audit 5.1 (2026-12-11): a PDF of an earlier build that the build did not replace is not published
+foreach ($case in @(@("past", "last written a day before the run"), @("future", "dated a day ahead, so that only its unchanged time gives it away"))) {
+  $b = New-Bench ("build_stale_pdf_" + $case[0]) @{ NoPdf = $true; StalePdf = $case[0] }
+  $r = Invoke-Publish $b @("-Publish")
+  Check ("the build ends with 0 and leaves the PDF of an earlier build in place ({0}): exit code 13, 'the build did not write' the PDF, the gate and the copy step are not reached (old: the old PDF passed as built and was copied next to the new page)" -f $case[1]) (($r.Code -eq 13) -and ($r.Marker.Count -eq 0) -and ($r.Out -match "the build did not write .*benchmark_combined_report\.pdf: it is the file of an earlier build") -and ($r.Out -notmatch "\[7\] the gate") -and $r.Out.Contains($NothingCopied)) $r.Out
+}
+$b = New-Bench "build_rewrites_old_pdf" @{ StalePdf = "past" }
+$r = Invoke-Publish $b @("-Publish")
+Check "a PDF of an earlier build that the build DOES replace is no obstacle: exit code 0, three COPY lines" (($r.Code -eq 0) -and (@($r.Marker | Where-Object { $_ -like "COPY *" }).Count -eq 3)) (($r.Marker -join "`n") + "`n" + $r.Out)
 $b = New-Bench "mutates" @{ Mutate = $true }
 $r = Invoke-Publish $b @("-Publish")
 Check "a tracked file changes while the selftests run: exit code 11, named; no summary check, no build, no copy" (($r.Code -eq 11) -and ((Steps $r) -eq "st_a,st_b,st_c") -and ($r.Out -match "tests_x\.json \(changed\)") -and (-not (Built $b)) -and ($r.Marker.Count -eq 0) -and $r.Out.Contains($NothingCopied)) ((Steps $r) + "`n" + $r.Out)
 $b = New-Bench "mutates_helper" @{ MutateHelper = $true }
 $r = Invoke-Publish $b @("-Publish")
 Check "a file of a helper folder of the coding grader (wtf_tools) changes while the selftests run: exit code 11 as well (old: those folders were not tracked)" (($r.Code -eq 11) -and ($r.Out -match "wtf_tools\\cpu_child\.py \(changed\)") -and (-not (Built $b)) -and ($r.Marker.Count -eq 0)) ((Steps $r) + "`n" + $r.Out)
+foreach ($case in @(@("vendor", "vendor_cards\.json", "vendor_cards.json"), @("staged", "_staging_runners_v2\\runbench_stub\.ps1", "_staging_runners_v2\runbench_stub.ps1"))) {
+  $b = New-Bench ("mutates_read_" + $case[0]) @{ MutateRead = $case[0] }
+  $r = Invoke-Publish $b @("-Publish")
+  Check ("a file that a selftest reads and no build step does ({0}) changes while the selftests run: exit code 11, named (external audit 5.4, 2026-12-11: such files were not recorded)" -f $case[2]) (($r.Code -eq 11) -and ($r.Out -match ($case[1] + " \(changed\)")) -and (-not (Built $b)) -and ($r.Marker.Count -eq 0)) ((Steps $r) + "`n" + $r.Out)
+}
 $b = New-Bench "build_mutates" @{ BuildMutates = $true }
 $r = Invoke-Publish $b @("-Publish")
 Check "a tracked file changes while the page is BUILT: exit code 11 after the build, before the copy step (old: the state was checked before the build only)" (($r.Code -eq 11) -and ((Steps $r) -eq "st_a,st_b,st_c,summary,build,okf") -and ($r.Out -match "changed while the page was being built") -and ($r.Marker.Count -eq 0) -and $r.Out.Contains($NothingCopied)) ((Steps $r) + "`n" + $r.Out)
@@ -583,6 +615,13 @@ Check "none of these runs started the copy tool" (Never-Copied) ""
 # The gate in the stub directories is the real one. Every value planted below is made up.
 Write-Output "P  the gate: a private item in a file that would be published stops the run with exit code 16, before the copy step"
 Check "publish_gate.py lies next to this script, and its two markers for a knowledge page could be read from it" ((Test-Path -LiteralPath $GateScript -PathType Leaf) -and ($MarkerPublic -like '<meta name=*content="public">') -and ($MarkerPrivate -like '<meta name=*content="private*">') -and ($MarkerPublic -ne $MarkerPrivate)) ($MarkerPublic + "`n" + $MarkerPrivate)
+# The PDF cases of the external audit 5.2 (2026-12-11), read with each installed reader by the gate's own test: a stream of
+# UTF-8 Cyrillic text, a Cyrillic part after 4000 ASCII bytes, XMP metadata (also with pypdf), an incremental update, /Annots
+# as a reference or to null, and reader 'fitz' asked for without PyMuPDF.
+$pt = Invoke-Python @($GateScript, "--pdf-self-test")
+$ptOk = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+ok\s' }).Count
+$ptFail = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+FAIL\s' }).Count
+Check ("the gate's PDF self-test passes with every installed reader ({0} cases ok): a stream of UTF-8 Cyrillic text and a Cyrillic part after 4000 ASCII bytes are read as UTF-8, XMP metadata is read with pypdf too, the old revision of an incremental update is read, /Annots as a reference, to nothing or to null is read with pypdf, and reader 'fitz' without PyMuPDF is an error (old: each of them passed a private item, or stopped the gate with an AttributeError)" -f $ptOk) (($pt.Code -eq 0) -and ($ptFail -eq 0) -and ($ptOk -ge 12) -and ($pt.Out -match "publish gate: PDF self-test OK")) ($pt.Out + "`n" + $pt.Err)
 
 # The lines the gate printed about one file: from its "ok" / "REFUSED" / "CANNOT CHECK" line to the next one.
 function Gate-Block([string]$Text, [string]$FileName) {

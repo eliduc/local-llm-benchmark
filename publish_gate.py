@@ -5,6 +5,7 @@ is about to be copied to the public site?
     python -B publish_gate.py FILE [FILE ...] [--public-knowledge FILE] [--require-private-list]
                                               scan the files; exit code 0 = none holds a private item
     python -B publish_gate.py --list          print the kinds of private item, the reason of each, and the allow-list
+    python -B publish_gate.py --pdf-self-test read made-up PDFs with each installed reader (exit code 0 = all as expected)
     python -B publish_gate.py --help          print this text (also -h); exit code 0
 
 Why it exists (2026-12-09). The selftests check how a published file is built. Until this gate no
@@ -30,7 +31,13 @@ What it reads.
     that is not installed, with pypdf. In addition, and without any library: the bytes of the file
     outside its streams, every stream that inflates to text, and the UTF-16 strings in both. A PDF that
     asks for a password, a PDF with an attached file that is not text, and a PDF when neither library
-    can be imported are not read: exit code 2.
+    can be imported are not read: exit code 2. A stream is read as UTF-8 first, over its whole length (XMP
+    metadata and any text a tool writes in UTF-8), and else as single bytes when its first 4000 bytes are
+    text; pypdf reads the XMP metadata as PyMuPDF does, and pdf_parts(path, reader="fitz") without PyMuPDF
+    is an error, not a quiet change of reader (external audit 5.2, 2026-12-11: a stream with more than one
+    byte in ten outside ASCII - Cyrillic in UTF-8 - was dropped, a later Cyrillic part of a stream was read
+    as Latin-1, and pypdf did not read the XMP). The PDF cases are run by python -B publish_gate.py
+    --pdf-self-test, which selftest_publish.ps1 calls.
 What it does NOT see: text inside an image; a value written in a disguise ("192[.]168[.]1[.]5",
 "name (at) host", blanks between the parts); a value that a line break splits in a text file, or that
 the PDF breaks across two PAGES or two table cells; an id of 32 hex digits that stands more than 160
@@ -902,6 +909,32 @@ def _printable_share(b):
     return sum(1 for c in b if c in (9, 10, 13) or 32 <= c < 127) / float(len(b))
 
 
+def _text_share(u):
+    """The share of characters of a decoded text that are text (the replacement character U+FFFD is not)."""
+    if not u:
+        return 0.0
+    return sum(1 for ch in u if ch in "\t\n\r" or (ch != "\ufffd" and ch.isprintable())) / float(len(u))
+
+
+def _stream_texts(c):
+    """The texts of one inflated stream: [] when it is not text.
+
+    UTF-8 first, measured over the WHOLE stream: XMP metadata is UTF-8, and a stream with Cyrillic in it is
+    mostly bytes above 127, which the single-byte rule below drops; and a stream whose first 4000 bytes are
+    ASCII and whose Cyrillic part comes later was read as Latin-1, where "пароль" is no word (external
+    audit 5.2, 2026-12-11). A stream that is not valid UTF-8 is read with the replacement character too, and
+    in addition by the old rule (single bytes, when the first 4000 are text) - so a stream the old rule read
+    is still read, never less."""
+    try:
+        u, strict = c.decode("utf-8"), True
+    except UnicodeDecodeError:
+        u, strict = c.decode("utf-8", errors="replace"), False
+    out = [u] if _text_share(u) >= 0.9 else []
+    if not (strict and out) and _printable_share(c[:4000]) >= 0.9:
+        out.append(c.decode("latin-1"))
+    return out
+
+
 def pdf_structure_text(data):
     """The bytes of a PDF that are text without any font: everything outside the streams, and every
     stream that inflates to text (object streams, XMP metadata, page content with literal strings).
@@ -922,8 +955,9 @@ def pdf_structure_text(data):
                 c = zlib.decompress(c)
             except zlib.error:
                 pass
-            if _printable_share(c[:4000]) >= 0.9:
-                out.append(c.decode("latin-1"))
+            got = _stream_texts(c)
+            if got:
+                out += got
                 break
     text = "\n".join(out)
     decoded = []
@@ -992,6 +1026,17 @@ def _fitz_parts(fitz, path):
     return parts
 
 
+def _pdf_null(o):
+    """A pypdf object resolved, or None for null: a reference to an object that does not exist or to null."""
+    if o is None:
+        return None
+    if hasattr(o, "get_object"):
+        o = o.get_object()
+    if o is None or type(o).__name__ == "NullObject":
+        return None
+    return o
+
+
 def _pypdf_parts(pypdf, path):
     parts = []
     rd = pypdf.PdfReader(path)
@@ -1005,6 +1050,14 @@ def _pypdf_parts(pypdf, path):
     for k, v in sorted((rd.metadata or {}).items()):
         if v:
             parts.append(Part("document information '%s'" % k, str(v), exact=False))
+    # the XMP metadata, as PyMuPDF gives it (external audit 5.2, 2026-12-11: the pypdf path did not read it)
+    meta = _pdf_null(rd.trailer["/Root"].get("/Metadata"))
+    if meta is not None:
+        if not hasattr(meta, "get_data"):
+            raise GateError("%s: its /Metadata is not a stream" % os.path.basename(path))
+        xmp = meta.get_data()
+        if xmp:
+            parts.append(Part("XMP metadata", xmp.decode("utf-8", errors="replace")))
 
     def walk(items, acc):
         for it in items or []:
@@ -1018,8 +1071,19 @@ def _pypdf_parts(pypdf, path):
         parts.append(Part("outline entry %d (a bookmark)" % n, t, exact=False))
     for i, page in enumerate(rd.pages, 1):
         parts += _page_parts(i, page.extract_text() or "")
-        for ref in (page.get("/Annots") or []):
-            a = ref.get_object()
+        # /Annots is resolved here, not by iterating it: it may be a reference to the array (old pypdf: "'IndirectObject'
+        # object is not iterable"), a reference to nothing or to null (which the PDF reference reads as null: no
+        # annotation), and an element may be such a reference too. Anything else is not read: GateError (external
+        # audit 5.2, 2026-12-11: these legal files stopped the gate with an AttributeError)
+        annots = _pdf_null(page.get("/Annots"))
+        if annots is not None and not isinstance(annots, list):
+            raise GateError("%s: /Annots of page %d is not an array" % (os.path.basename(path), i))
+        for ref in annots or []:
+            a = _pdf_null(ref)
+            if a is None:
+                continue
+            if not isinstance(a, dict):
+                raise GateError("%s: an annotation of page %d is not a dictionary" % (os.path.basename(path), i))
             t = "\n".join(str(a.get(k) or "") for k in ("/Contents", "/T", "/Subj", "/TU", "/V"))
             act = a.get("/A")
             if act is not None:
@@ -1039,7 +1103,11 @@ def _pypdf_parts(pypdf, path):
 
 def pdf_parts(path, reader=None):
     """-> (name of the reader, [Part]). Raises GateError when no library can read the text.
-    `reader`: "fitz" or "pypdf" to take that library (the tests use it); None takes the first installed."""
+    `reader`: "fitz" or "pypdf" to take that library - and only that one: a reader asked for and not installed is a
+    GateError (external audit 5.2, 2026-12-11: "fitz" without PyMuPDF fell back to pypdf without a word); None takes
+    the first installed. pdf_self_test() uses it."""
+    if reader not in (None, "fitz", "pypdf"):
+        raise GateError("unknown PDF reader %r (fitz, pypdf or none)" % (reader,))
     with open(path, "rb") as fh:
         data = fh.read()
     if not data.startswith(b"%PDF-"):
@@ -1055,6 +1123,8 @@ def pdf_parts(path, reader=None):
             import fitz
         except ImportError:
             fitz = None
+        if fitz is None and reader == "fitz":
+            raise GateError("PyMuPDF (fitz) was asked for to read %s and cannot be imported" % os.path.basename(path))
     if fitz is not None:
         try:
             parts = _fitz_parts(fitz, path)
@@ -1242,6 +1312,151 @@ def self_check():
     return problems
 
 
+# ---------------------------------------------------------------------------------------------------
+# The PDF cases of the external audit 5.2 (2026-12-11): made-up PDFs, written here byte by byte, read with each
+# installed reader. Run by  python -B publish_gate.py --pdf-self-test  (selftest_publish.ps1 calls it); not at
+# every start of the gate, because it writes files and needs a reader.
+# ---------------------------------------------------------------------------------------------------
+def _sample_pdf(objs, size=None):
+    """A PDF of the given object bodies (object n = objs[n-1]); -> (bytes, offset of its xref)."""
+    out = b"%PDF-1.4\n"
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size or len(objs) + 1, x)
+    return out, x
+
+
+def _sample_stream(raw, extra=b""):
+    body = zlib.compress(raw)
+    return b"<< /Length %d /Filter /FlateDecode%s >>\nstream\n" % (len(body), extra) + body + b"\nendstream"
+
+
+def _sample_objs(annots=b"", xmp=None, extra=()):
+    content = b"BT /F1 9 Tf 20 800 Td (a clean page) Tj ET"
+    cat = b"<< /Type /Catalog /Pages 2 0 R" + (b" /Metadata 6 0 R" if xmp is not None else b"") + b" >>"
+    page = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>"
+            + annots + b" >>")
+    return [cat, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page,
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            _sample_stream(xmp, b" /Type /Metadata /Subtype /XML") if xmp is not None else b"null",
+            b"null"] + list(extra)
+
+
+def _sample_xmp(desc):
+    return ("<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF "
+            "xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/'>"
+            "<dc:description>" + desc + "</dc:description></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>").encode("utf-8")
+
+
+def pdf_self_test(say=print):
+    """-> list of problems ([] when every PDF case behaves). Made-up values only."""
+    import tempfile
+    import shutil
+    problems = []
+    readers = []
+    for mod, name in (("fitz", "fitz"), ("pypdf", "pypdf")):
+        try:
+            __import__(mod)
+            readers.append(name)
+        except ImportError:
+            say("  SKIP  %s is not installed: the cases are not read with it" % name)
+    cyr = "Отчёт о прогоне моделей. " * 6
+    cred = "пароль" + ": " + "Kx7" + "Secret" + "991"
+    tmp = tempfile.mkdtemp(prefix="publish_gate_pdf_")
+
+    def write(name, data):
+        p = os.path.join(tmp, name)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        return p
+
+    def verdict(path, reader):
+        try:
+            how, parts = pdf_parts(path, reader)
+        except GateError as e:
+            return "cannot", str(e), ""
+        found = scan_parts(parts, _SAMPLE_NAMES)[0]
+        return ("refused" if found else "ok"), sorted({f["kind"] for f in found}), how
+
+    def expect(what, path, want, kind=None):
+        for rd in readers:
+            got, kinds, how = verdict(path, rd)
+            good = got == want and (kind is None or kind in kinds) and how.lower().startswith("pymupdf" if rd == "fitz" else "pypdf")
+            say("  %-4s  %s (%s): %s%s" % ("ok" if good else "FAIL", what, rd, got, (" " + ", ".join(kinds)) if kinds and got == "refused" else ""))
+            if not good:
+                problems.append("%s, read with %s: %s %s (expected %s)" % (what, rd, got, kinds, want))
+
+    try:
+        # 5.2.1: a stream that is mostly Cyrillic UTF-8 (more than one byte in ten above 127), an address in it
+        p = write("utf8_stream.pdf", _sample_pdf(_sample_objs(extra=[_sample_stream((cyr + " host " + _S_LAN).encode("utf-8"))]))[0])
+        expect("a stream of UTF-8 Cyrillic text with a private address in it, which no page shows", p, "refused", "ipv4-address")
+        # 5.2.2: the first 4000 bytes ASCII, the Cyrillic part with a credential later in the stream
+        raw = b"q 1 0 0 1 0 0 cm " * 300 + (cyr + cred + ".").encode("utf-8")
+        p = write("late_cyrillic.pdf", _sample_pdf(_sample_objs(extra=[_sample_stream(raw)]))[0])
+        expect("a stream whose first 4000 bytes are ASCII and whose Cyrillic part holds a credential", p, "refused", "token")
+        # 5.2.3a: XMP metadata with Cyrillic and an address - pypdf reads the XMP as PyMuPDF does
+        p = write("xmp.pdf", _sample_pdf(_sample_objs(xmp=_sample_xmp(cyr + " host " + _S_LAN)))[0])
+        expect("XMP metadata of Cyrillic text with a private address in it", p, "refused", "ipv4-address")
+        # 5.2.1 (refuter R4): an incremental update replaced that XMP with a clean one; the old one stays in the bytes
+        objs = _sample_objs(xmp=_sample_xmp(cyr + " host " + _S_LAN))
+        body, x1 = _sample_pdf(objs)
+        upd = b"6 0 obj\n" + _sample_stream(_sample_xmp("clean"), b" /Type /Metadata /Subtype /XML") + b"\nendobj\n"
+        x2 = len(body) + len(upd)
+        upd += b"xref\n0 1\n0000000000 65535 f \n6 1\n%010d 00000 n \n" % len(body)
+        upd += b"trailer\n<< /Size %d /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x1, x2)
+        p = write("incremental.pdf", body + upd)
+        expect("an incremental update over XMP of Cyrillic text with a private address: the old revision stays in the file", p,
+               "refused", "ipv4-address")
+        # 5.2.3b: /Annots as a reference to the array, to nothing, to null, and an array with a reference to nothing
+        annot = b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (an annotation) >>"
+        for what, an, extra in (("/Annots as a reference to its array", b" /Annots 8 0 R", [b"[9 0 R]", annot]),
+                                ("/Annots as a reference to an object that does not exist (null)", b" /Annots 99 0 R", []),
+                                ("/Annots as a reference to null", b" /Annots 7 0 R", []),
+                                ("/Annots holding a reference to an object that does not exist", b" /Annots [99 0 R]", [])):
+            p = write("annots_%d.pdf" % len(os.listdir(tmp)), _sample_pdf(_sample_objs(annots=an, extra=extra))[0])
+            expect(what + ", a clean file", p, "ok")
+        p = write("annots_text.pdf", _sample_pdf(_sample_objs(annots=b" /Annots 8 0 R", extra=[
+            b"[9 0 R]", b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents <FEFF" +
+            ("note: host " + _S_LAN).encode("utf-16-be").hex().upper().encode() + b"> >>"]))[0])
+        expect("an annotation behind a reference to its array, with a private address in its text", p, "refused", "ipv4-address")
+        p = write("clean.pdf", _sample_pdf(_sample_objs(xmp=_sample_xmp(cyr)))[0])
+        expect("a clean PDF with Cyrillic XMP metadata", p, "ok")
+        # 5.2.3c: a reader that is asked for and cannot be imported is an error, not a quiet change of reader
+        keep = sys.modules.get("fitz", "absent")
+        sys.modules["fitz"] = None
+        try:
+            got = verdict(p, "fitz")
+        finally:
+            if keep == "absent":
+                del sys.modules["fitz"]
+            else:
+                sys.modules["fitz"] = keep
+        good = got[0] == "cannot" and "PyMuPDF" in got[1]
+        say("  %-4s  reader 'fitz' asked for while PyMuPDF cannot be imported: %s" % ("ok" if good else "FAIL", got[0]))
+        if not good:
+            problems.append("reader 'fitz' without PyMuPDF: %s (expected an error, not another reader)" % (got,))
+        # the old rule stays: a stream whose first 4000 bytes are ASCII and the rest binary is still read; binary is not
+        tail = bytes(range(128, 256)) * 40
+        st = _stream_texts(b"BT (" + _S_DOC.encode() + b") Tj ET " * 600 + tail)
+        bi = _stream_texts(bytes(range(256)) * 40)
+        good = len(st) == 1 and _S_DOC in st[0] and bi == []
+        say("  %-4s  a stream of ASCII text followed by binary bytes is still read (single bytes); a binary stream is not" % ("ok" if good else "FAIL"))
+        if not good:
+            problems.append("the single-byte rule for a stream of text followed by binary bytes, or a binary stream")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if not readers:
+        problems.append("neither PyMuPDF (fitz) nor pypdf is installed: no PDF can be read, none is published")
+    return problems
+
+
 # ===================================================================================================
 def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, require_private_list=False):
     """Scan `files`. -> exit code (0 / 1 / 2). Prints the kind and the place of every finding."""
@@ -1329,6 +1544,15 @@ def main(argv):
     args = list(argv)
     if "--help" in args or "-h" in args:
         print(__doc__)
+        return 0
+    if "--pdf-self-test" in args:
+        problems = pdf_self_test()
+        if problems:
+            print("publish gate: PDF self-test FAILED (%d):" % len(problems))
+            for p in problems:
+                print("  - " + p)
+            return 1
+        print("publish gate: PDF self-test OK")
         return 0
     if "--list" in args:
         print("Kinds of private item (RULES):")

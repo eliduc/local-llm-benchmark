@@ -13,7 +13,9 @@
 #      list does not name (folders of kept copies - _backup*, _snapshot*, _bak* - and __pycache__ are not
 #      searched; the few selftest files that are deliberately not run are named below, each with its reason);
 #   2. records the state of the files the result depends on (scripts, test definitions, registry,
-#      methodology, result rows, coding cells, the helper folders of the coding grader);
+#      methodology, result rows, coding cells, the helper folders of the coding grader) and of the files
+#      the selftests read (vendor_cards.json, the staged runner set _staging_runners_v2; external audit 5.4,
+#      2026-12-11: they were not recorded, so an edit to them while the selftests ran went unnoticed);
 #   3. runs every selftest of the set, one after another. The first one that does not end with exit code 0
 #      stops the run: its name and the tail of its output are printed, nothing is built, nothing is copied.
 #      A selftest that has not ended after -SelftestTimeoutMin minutes is stopped and counts as not passed.
@@ -26,7 +28,11 @@
 #      (the workstation is shared; an edit made while the tests ran was not tested);
 #   5. python -B summary_table.py --check-doc : METHODOLOGY.md 4.5 prints what the data gives;
 #   6. builds the page, the PDF and the knowledge pages (build_combined.py, gen_okf.py). build_combined.py
-#      itself refuses coding cells that do not match the corpus, the grader or the protocol version. Then
+#      itself refuses coding cells that do not match the corpus, the grader or the protocol version. Each of
+#      the three files must have been written by this build: a file whose time of last write did not change,
+#      or lies before the start of the build, stops the run with exit code 13 (external audit 5.1, 2026-12-11:
+#      a PDF held open by a viewer was not rewritten, and the PDF of an earlier build was published next to
+#      the new page). Then
 #      the check of step 4 is repeated: what was built must have been built from the files that were tested.
 #      gen_okf.py has two separate products: the PUBLIC knowledge page (knowledge_public\knowledge.html:
 #      models, suites, chronology - the one file of it that is published) and the local bundle (knowledge\,
@@ -368,15 +374,19 @@ if ($Target) { Say ("copy target:         {0}   (from {1})" -f $Target, $TargetF
 
 # ---- the state of the files the result depends on
 # In the benchmark directory: every script, the test definitions, the result rows, the registry, the
-# methodology, the coding cells. Under v2: scripts, test definitions, documents. And every file of the
-# folders the coding grader takes code and fixtures from (wtf_tools, wtf_oracles, tools).
-$GraderFolders = @("wtf_tools", "wtf_oracles", "tools")
+# methodology, the coding cells, and vendor_cards.json, which selftest_aggregate.py checks METHODOLOGY 2.13
+# against. Under v2: scripts, test definitions, documents. And every file of the folders the coding grader
+# takes code and fixtures from (wtf_tools, wtf_oracles, tools), and of the staged runner set that
+# selftest_runner_deploy.py compares with SHA256SUMS.txt (_staging_runners_v2). The last two were added on
+# 2026-12-11 (external audit 5.4): no build step reads them, but "the selftests passed on these files" must
+# hold for every file a selftest reads.
+$GraderFolders = @("wtf_tools", "wtf_oracles", "tools", "_staging_runners_v2")
 function Get-FileState {
   $state = @{}
   $files = @()
   $files += @(Get-ChildItem -LiteralPath $BenchDir -File | Where-Object {
       $_.Name -match '\.(py|ps1)$' -or $_.Name -match '^tests.*\.json$' -or $_.Name -match '^results.*\.jsonl$' -or
-      (@("models_meta.json", "METHODOLOGY.md", "master_cells.json", "known_models.txt", "device_overrides.json") -contains $_.Name) })
+      (@("models_meta.json", "METHODOLOGY.md", "master_cells.json", "known_models.txt", "device_overrides.json", "vendor_cards.json") -contains $_.Name) })
   $v2 = Join-Path $BenchDir "v2"
   if (Test-Path -LiteralPath $v2 -PathType Container) {
     $files += @(Get-ChildItem -LiteralPath $v2 -Recurse -File | Where-Object { $_.Name -match '\.(py|json|md)$' -and $_.FullName -notmatch '\\__pycache__\\' })
@@ -520,6 +530,17 @@ $null = New-Item -ItemType Directory -Force -Path $BuildDir
 $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path.TrimEnd('\')
 Say ""
 Say ("[6] building the page, the PDF and the knowledge pages into {0}" -f $BuildDir)
+# Each of the three files must be written by THIS build (external audit 5.1, 2026-12-11). Until then a file that
+# was already in the build folder passed as built: build_combined.py skipped a PDF held open by a viewer with a
+# warning and exit code 0, and the PDF of an earlier build was copied next to the new page. The time of the last
+# write of each file is taken before the build; after it, a file whose time did not change, or that was last
+# written before the build started (2 seconds of tolerance for the clock of the file system), stops the run.
+$preBuild = @{}
+foreach ($f in $PublishedFiles) {
+  $p0 = Join-Path $BuildDir $f[0]
+  $preBuild[$f[0]] = $(if (Test-Path -LiteralPath $p0 -PathType Leaf) { (Get-Item -LiteralPath $p0).LastWriteTimeUtc.Ticks } else { [long]-1 })
+}
+$buildStart = (Get-Date).ToUniversalTime().AddSeconds(-2)
 $r = Invoke-Step $Python ('-B "{0}" --out-dir "{1}"' -f (Join-Path $BenchDir "build_combined.py"), $BuildDir) "build_combined"
 if ($r.Code -ne 0) {
   Show-Tail $r 40
@@ -548,6 +569,10 @@ foreach ($f in $PublishedFiles) {
   $src = Join-Path $BuildDir $f[0]
   if (-not (Test-Path -LiteralPath $src -PathType Leaf) -or ((Get-Item -LiteralPath $src).Length -eq 0)) {
     Stop-Run 13 ("the build did not produce {0}." -f $src)
+  }
+  $wt = (Get-Item -LiteralPath $src).LastWriteTimeUtc
+  if (($wt.Ticks -eq $preBuild[$f[0]]) -or ($wt -lt $buildStart)) {
+    Stop-Run 13 ("the build did not write {0}: it is the file of an earlier build (last written {1:u} UTC, this build started at {2:u} UTC). A PDF held open by a viewer is not replaced - close it and run the command again." -f $src, $wt, $buildStart)
   }
   $plan += ,@($src, ($dest + "/" + $f[1]), $f[1])
 }
