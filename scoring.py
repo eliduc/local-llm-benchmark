@@ -88,25 +88,19 @@ def tier(row):
     return str((row or {}).get("tier") or "")
 
 
-def _meta(row):
-    """The row's meta object; {} when there is none - and when `meta` is not an object at all (a text,
-    a list): record_problem names that row, and nothing here may end in a traceback on it (external
-    audit of 2026-12-11, 6.3: is_retry, budget and the stop reason read meta with .get() and raised
-    AttributeError, which took the command lines of grader_reason.py and grader_text.py down)."""
-    meta = row.get("meta") if isinstance(row, dict) else None
-    return meta if isinstance(meta, dict) else {}
-
-
 def is_retry(row):
     """A second attempt with a larger token budget. Never part of the score.
 
     meta.retrunc is read as the runners write it, a JSON boolean. Any other value (the text
-    "false", 0, 1) is a record the aggregation refuses (record_problem); read here it counts as
-    set when it is truthy, as it always did."""
+    "false", 0, 1) - and a `meta` that is not an object, on which this raises AttributeError - is
+    a record no runner writes: record_problem names it, and the callers refuse such a row before
+    it gets here (master_table.load_rows, the graders' command lines, per_cell.py, score_tags.py;
+    external audit of 2026-12-11, 6.3)."""
     t = tier(row)
     if t.endswith("_big"):
         return True
-    return bool(_meta(row).get("retrunc"))
+    meta = (row or {}).get("meta") or {}
+    return bool(meta.get("retrunc"))
 
 
 def is_usable(row):
@@ -225,7 +219,7 @@ def budget(row):
     and also when the row's tier has a default. A row that records nothing gets the budget of the
     runner that wrote it: num_ctx - 4096 for a retry row that records num_ctx, else the default
     of its tier; None where neither is known (WTF rows, rows of an unknown tier)."""
-    meta = _meta(row)
+    meta = (row or {}).get("meta") or {}
     named = None
     for key in BUDGET_KEYS:
         v = meta.get(key)
@@ -250,7 +244,7 @@ def budget(row):
 
 
 def _done_reason(row):
-    meta = _meta(row)
+    meta = (row or {}).get("meta") or {}
     v = (row or {}).get("done_reason")
     if v is None:
         v = meta.get("done_reason")
@@ -550,12 +544,11 @@ def _selftest():
     for good in (True, False, None):
         assert record_problem(text_row(50, num_predict=16000, retrunc=good)) is None, good
     assert record_problem(text_row(50)) is None and record_problem({"tier": "text", "meta": None}) is None
-    # (b) a meta that is not an object: named by record_problem, and no traceback anywhere
-    for bad in ("oops", [1], 5, True):
+    # (b) a meta that is not an object: named by record_problem, so that every caller can refuse the
+    # row before is_retry raises on it (the graders' command lines did not: a traceback)
+    for bad in ("oops", [1], 5, True, [], 0, ""):
         r = {"tier": "new", "ok_http": True, "response": "x", "eval_count": 50, "meta": bad}
         assert "not an object" in record_problem(r), bad
-        assert is_retry(r) is False and budget(r) == 20000 and stop_kind(r) is None and _done_reason(r) is None, bad
-        assert score_cell([dict(r, _ok=True)], g)["passed"] is True, bad
     assert record_problem("x") == "the row is not an object"
     # (c) a transport failure has no stop kind, whatever count or stop reason it carries
     for tf in ({"ok_http": False, "response": "", "eval_count": 20000},
