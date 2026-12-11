@@ -89,8 +89,8 @@ STRINGS = {
     "s_r": ("Риз", "Reas."),
     "tied": ("равны", "tied"),
     "a_caption": ("Лучшие модели для {gb} ГБ: {sfx}", "Best models for {gb} GB: {sfx}"),
-    "n_deriv": ("производная|производные|производных", "derivative|derivatives"),
-    "fam_aria": ("Показать производные модели {label}: {n}", "Show {n} derivatives of {label}"),
+    "n_deriv": ("строка семейства|строки семейства|строк семейства", "family row|family rows"),
+    "fam_aria": ("Показать остальные строки семейства {label}: {n}", "Show the {n} other family rows of {label}"),
     "more": ("ещё {n} с тем же баллом", "{n} more with the same score"),
     "less": ("свернуть", "collapse"),
     "nr_line": ("Вне зачёта: <span translate=\"no\">{label}</span>, {suites} — прогон в других условиях, места нет.",
@@ -117,8 +117,8 @@ STRINGS = {
     # ---- the folds
     "folds_h": ("Полные таблицы и пояснения", "Full tables and notes"),
     "mx_i_t": ("Общий балл: все модели", "Overall score: all models"),
-    "mx_i_sub": ("те же места, что в списке наверху, плюс настройка весов",
-                 "the same places as the list above, plus adjustable weights"),
+    "mx_i_sub": ("при равных весах и свёрнутых семействах — те же места, что в списке наверху; веса настраиваются",
+                 "at equal weights with families collapsed, the same places as the list above; the weights can be adjusted"),
     "mx_c_sub": ("{nc} · финал AtCoder (WTF) — отдельный счёт", "{nc} tasks · the AtCoder final (WTF) is scored separately"),
     "mx_t_sub": ("{nt}", "{nt} tests"),
     "mx_r_sub": ("{nr}", "{nr} tasks"),
@@ -136,11 +136,14 @@ STRINGS = {
 
     # ---- the toolbar of the tables
     "mxbar_aria": ("Фильтры таблиц", "Table filters"),
-    "mxstat": ("Показаны модели, которые помещаются в {gb} ГБ: {fit} из {total}. Места считаются среди всех.",
-               "Showing models that fit in {gb} GB: {fit} of {total}. Places count all models."),
-    "mxstat_all": ("Показаны все {total}; не помещающиеся в {gb} ГБ — бледнее.",
-                   "Showing all {total}; those that do not fit in {gb} GB are dimmed."),
-    "mxall": ("Показать все", "Show all"),
+    "mxstat": ("Показаны помещающиеся в {gb} ГБ: {fit} из {total} моделей страницы. Места — среди всех моделей таблицы, "
+               "и не помещающихся тоже{fam}.",
+               "Showing those that fit in {gb} GB: {fit} of the page's {total} models. Places count every model of the table, "
+               "those that do not fit too{fam}."),
+    "mxstat_all": ("Показаны все {total} моделей страницы; не помещающиеся в {gb} ГБ — серым курсивом.",
+                   "Showing all {total} models of the page; those that do not fit in {gb} GB are in grey italics."),
+    "mxstat_fam": ("; каждое семейство — один раз", "; each family once"),
+    "mxall": ("Показать и не помещающиеся", "Also show models that do not fit"),
     "mxall_on": ("Только помещающиеся", "Only those that fit"),
     "mxgo": ("изменить память", "change memory"),
     "fam_sw": ("свернуть семейства", "collapse families"),
@@ -155,10 +158,18 @@ STRINGS = {
     "tiemore": ("Ещё {n} с тем же баллом ({place}) — показать", "{n} more with the same score ({place}) — show"),
     "xr_tip": ("Места в других таблицах: {list}", "Places in the other tables: {list}"),
     "fam_title": ("семейство {f}: ещё {n} строк свёрнуто, показана лучшая", "family {f}: {n} more rows folded, the best one is shown"),
-    "fam_weaker": (". Лучшая строка семейства сейчас скрыта фильтром; эта строка стоит на месте, которое заняла бы, "
-                   "будь она единственной строкой семейства",
-                   ". The family's best row is hidden by a filter now; this row stands where it would stand as the "
-                   "family's only row"),
+    "fam_weaker": (". Лучшая строка семейства сейчас скрыта фильтром (памятью или поиском); эта строка стоит на месте, "
+                   "которое заняла бы, будь она единственной строкой семейства, поэтому её место может отличаться от места "
+                   "соседей с тем же баллом",
+                   ". The family's best row is hidden by a filter now (memory or search); this row stands where it would "
+                   "stand as the family's only row, so its place can differ from that of its neighbours with the same score"),
+    # the mark next to a family's row when its best row is hidden by a filter and no other row of it is shown
+    "fam_mark": ("семейство", "family"),
+    "fam_weaker0": ("семейство {f}: его лучшая строка сейчас скрыта фильтром (памятью или поиском). Эта строка стоит на "
+                    "месте, которое заняла бы, будь она единственной строкой семейства, поэтому её место может отличаться "
+                    "от места соседей с тем же баллом",
+                    "family {f}: its best row is hidden by a filter now (memory or search). This row stands where it would "
+                    "stand as the family's only row, so its place can differ from that of its neighbours with the same score"),
 
     # ---- the overall table
     "wts": ("Настроить веса", "Adjust weights"),
@@ -171,6 +182,7 @@ STRINGS = {
     "w_aria_r": ("Значимость ризонинга, 0-100", "Weight of reasoning, 0-100"),
     "i_ranked": ("{n} с местом", "{n} ranked"),
     "i_unranked": (" · {n} без места", " · {n} without a place"),
+    "i_fam": (" · ещё {n} в свёрнутых семействах (+N)", " · {n} more folded into families (+N)"),
     "i_shown": (" · показано {n}", " · {n} shown"),
     "nores": ("Ничего не найдено под текущие фильтры.", "Nothing matches the current filters."),
     "miss_title": ("эту сюиту модель не проходила (или прошла не полностью)", "the model did not run this suite (or not in full)"),
@@ -240,7 +252,10 @@ STRINGS = {
                 "проходит при повторе, в балл не входит; <code>†</code> — сюита пройдена не полностью: без места",
                 "<code>*3</code> — three lost tasks did not finish by themselves; <code>↑1</code> — one more passes on a "
                 "retry, not counted; <code>†</code> — the suite was not run in full: no place"),
-    "k_fam": ("свёрнутые производные той же модели (семейство)", "folded derivatives of the same model (a family)"),
+    "k_fam": ("свёрнутые строки той же модели (семейство). Пометка «семейство» без числа: лучшая строка семейства скрыта "
+              "фильтром, и место этой строки посчитано так, будто она в семействе одна (подробнее — в подсказке)",
+              "folded rows of the same model (a family). The mark “family” without a number: the family's best row is "
+              "hidden by a filter, and this row's place is counted as if it were the family's only row (details in its tip)"),
     "k_nr": ("строка показана с баллом, но без места и вне групп равных: её условия прогона отличались (в подсказке у пометки)",
              "shown with its score but without a place and outside tie groups: its run conditions differed (see the mark's tip)"),
     "k_gb_t": ("ГБ / ≈", "GB / ≈"),
@@ -388,8 +403,8 @@ JS_KEYS = (
     "a_pos", "a_model", "a_score", "a_ci", "rank_c", "rank_t", "rank_r", "s_c", "s_t", "s_r", "tied", "a_caption",
     "n_deriv", "fam_aria", "more", "less", "nr_line", "why",
     "read_i", "read_c", "read_t", "read_r", "allfit",
-    "mxstat", "mxstat_all", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_weaker",
-    "i_ranked", "i_unranked", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
+    "mxstat", "mxstat_all", "mxstat_fam", "mxall", "mxall_on", "found", "tiemore", "xr_tip", "fam_title", "fam_weaker",
+    "fam_mark", "fam_weaker0", "i_ranked", "i_unranked", "i_fam", "i_shown", "nores", "miss_title", "nr_badge", "no_place", "title",
 )
 
 # words the privacy gate reads as the name of a secret when they stand in a key

@@ -31,7 +31,7 @@
 #
 #   python -B master_table.py                 (grades coding -> master_cells.json; cached, parallel)
 #   python -B build_combined.py [--out-dir DIR] [--no-pdf]
-import argparse, json, os, re, sys
+import argparse, json, os, re, struct, sys
 
 BENCH = os.path.dirname(os.path.abspath(__file__))
 
@@ -1072,6 +1072,7 @@ TESTS_EN = _tests_en()
 #      English page shows that tooltip whole in Russian; the check at the end of the build names it.
 CYR = re.compile("[%s-%s]" % (chr(0x400), chr(0x52F)))          # Cyrillic and its supplement
 TIP_EN = {}
+HEAD_TIP = {}          # the tooltip of a task's column head -> (suite key, test id, annulled): see tip_pack()
 
 def tip2(ru, en):
     """Record the English twin of the Russian tooltip `ru`; returns `ru` unchanged."""
@@ -1079,6 +1080,86 @@ def tip2(ru, en):
         if TIP_EN.setdefault(ru, en) != en:
             die("tooltip %r has two different English twins" % ru[:60])
     return ru
+
+# ---- the twins go into the page packed (TIP_EN itself, keyed by the whole Russian text, was 45 KB):
+#   tipx  {h(title): English}                       a title whose twin cannot be a template
+#   tips  {h(title, numbers as '#'): English with {0}, {1} ...}  one entry for all titles that differ only in their
+#         numbers; {i} is the i-th number of the Russian title ("не закончилось само задач: 13 (...: 12)")
+#   none  the tooltip of a task's column head: the page script makes it from the test id and the English summary
+#         (i18n tests), after the English annulment line (i18n annc) when the column is struck through
+# h() is 32-bit FNV-1a over the UTF-16 code units, base 36 - uiH() of the page script. tip_twin() is the page
+# script's uiTwin(); the build checks it against TIP_EN for every title of the page.
+TIP_NUM = re.compile(r"[0-9]+")
+
+def tip_h(s):
+    h = 0x811C9DC5
+    for (u,) in struct.iter_unpack("<H", s.encode("utf-16-le")):
+        h = ((h ^ u) * 0x01000193) & 0xFFFFFFFF
+    d = ""
+    while True:
+        h, r = divmod(h, 36)
+        d = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + d
+        if not h:
+            return d
+
+def _head_twin(ru, head):
+    key, tid, ann = head
+    te = TESTS_EN.get(key, {}).get(tid)
+    if not te or (tid + " · ") not in ru:
+        return None
+    if ann and (tid not in ANNC_EN or CYR.search(ANNC_EN[tid])):
+        return None                 # the reason of the annulment has no English twin: the head stays Russian
+    return ((ANNC_EN[tid] + " ") if ann else "") + tid + " · " + te["b"]
+
+def _tip_template(inst):
+    """One English template for the [(Russian, English)] that share a Russian skeleton, or None."""
+    rn = [TIP_NUM.findall(r) for r, _ in inst]
+    en_n = [TIP_NUM.findall(e) for _, e in inst]
+    if any(re.search(r"\{\d+\}", e) for _, e in inst) or len({len(x) for x in en_n}) != 1:
+        return None
+    choice = []
+    for j in range(len(en_n[0])):
+        c = [i for i in range(len(rn[0])) if all(rn[k][i] == en_n[k][j] for k in range(len(inst)))]
+        if c:
+            choice.append("{%d}" % c[0])
+        elif len({x[j] for x in en_n}) == 1:
+            choice.append(en_n[0][j])
+        else:
+            return None
+    parts = TIP_NUM.split(inst[0][1])
+    tmpl = parts[0] + "".join(c + p for c, p in zip(choice, parts[1:]))
+    for (_, e), nums in zip(inst, rn):
+        if re.sub(r"\{(\d+)\}", lambda m: nums[int(m.group(1))], tmpl) != e:
+            return None
+    return tmpl
+
+def tip_pack(pairs):
+    groups = {}
+    for ru, en in pairs.items():
+        if not CYR.search(ru) or (ru in HEAD_TIP and _head_twin(ru, HEAD_TIP[ru]) == en):
+            continue                # a title with no Cyrillic stays as it is on the English page
+        groups.setdefault(TIP_NUM.sub("#", ru), []).append((ru, en))
+    tips, tipx = {}, {}
+    for sk, inst in sorted(groups.items()):
+        tmpl = _tip_template(inst)
+        if tmpl is None:
+            for ru, en in inst:
+                tipx[tip_h(ru)] = en
+        elif tips.setdefault(tip_h(sk), tmpl) != tmpl:
+            die("two tooltip templates share the key %s" % tip_h(sk))
+    return tips, tipx
+
+def tip_twin(ru, tips, tipx, head=None):
+    if not ru or not CYR.search(ru):
+        return None
+    h = tip_h(ru)
+    if h in tipx:
+        return tipx[h]
+    k = tip_h(TIP_NUM.sub("#", ru))
+    if k in tips:
+        nums = TIP_NUM.findall(ru)
+        return re.sub(r"\{(\d+)\}", lambda m: nums[int(m.group(1))] if int(m.group(1)) < len(nums) else m.group(0), tips[k])
+    return _head_twin(ru, head) if head else None
 
 E = PSTR.EN_OF
 KIND_EN = {k: E["kind_" + k] for k in KIND_RU}
@@ -1197,6 +1278,8 @@ def html_matrix(letter, lst, base, wtf=()):
                 al = ann_line_en(o)
                 tip_en = "%s %s" % (al, tip_en) if (al and tip_en) else ""
             tip2(tip, tip_en)
+            if d:
+                HEAD_TIP[tip] = (key, o, o in ann)     # the page script can make its twin from the test's summary
             ca = (' class="%s"' % cls) if cls else ""
             if d:
                 ths.append('<th scope="col"%s><a class="hl" href="#d-%s-%s" title="%s">%s</a></th>'
@@ -1301,10 +1384,12 @@ for suite, lst in SUITES:
 for e in _m.values():
     tk = e.pop("_tok")
     e["spd"] = round(sum(tk) / len(tk)) if tk else 0
-    # the conditions that speed was measured under, where recorded: [tag, tooltip] (see dev_tag)
-    dtag, dtip = dev_tag({d: sum(v) / len(v) for d, v in e.pop("_dev").items()})
+    # the conditions that speed was measured under, where recorded: [tag, tooltip] (see dev_tag); the overall
+    # table prints this tooltip, so its English twin goes into the i18n block as well
+    _dv_by = {d: sum(v) / len(v) for d, v in e.pop("_dev").items()}
+    dtag, dtip = dev_tag(_dv_by)
     if dtag:
-        e["dv"] = [dtag, dtip]
+        e["dv"] = [dtag, tip2(dtip, dev_tip_en(_dv_by))]
 models_json = json.dumps(_m, ensure_ascii=False).replace("</", "<\\/")
 fam_json = json.dumps({fid: f.get("label", fid) for fid, f in FAMILY.items()}, ensure_ascii=False).replace("</", "<\\/")
 MDP = json.loads(json.dumps(_m))           # the page data exactly as the page script reads it
@@ -1508,7 +1593,7 @@ HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta name="bench-build" content="__BUILD__">
 <title>@@title@@</title>
 <script id="boot">(function(){var d=document.documentElement,q=null,s=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};try{q=new URLSearchParams(location.search);}catch(e){}var g=function(k){return q?q.get(k):null;};var t=g('theme')||s('bench-theme');if(t==='dark'||t==='light')d.setAttribute('data-theme',t);var l=g('lang')||s('bench-lang');if(l==='en'||l==='ru')d.setAttribute('lang',l);})();</script>
@@ -1516,8 +1601,6 @@ HTML = r"""<!DOCTYPE html>
 :root{--paper:#FFFFFF;--mist:#F4F6F8;--frost:#DDE2E8;--rule:#C3CAD2;--ink:#16202A;--slate:#56626E;--acc:#3B49C9;--on-acc:#FFFFFF;
   --pass:#5F6B77;--failbg:#EFB5B5;--fail:#7A1C1C;color-scheme:light;
   --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--ink:#E6EBF0;
-  --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}}
 :root[data-theme=dark]{--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--ink:#E6EBF0;
   --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}
 *{box-sizing:border-box}
@@ -1527,9 +1610,10 @@ a{color:var(--acc);text-underline-offset:2px}
 button{font:inherit;color:inherit;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 [id]{scroll-margin-top:72px}
+::placeholder{color:var(--slate);opacity:1}
 h1,h2,h3,h4{text-wrap:balance}
 span.sr,caption.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
-.skip{position:absolute;left:8px;top:-60px;z-index:30;background:var(--acc);color:var(--on-acc);padding:8px 12px;border-radius:6px}
+.skip{position:absolute;left:8px;top:-60px;z-index:30;display:inline-flex;align-items:center;min-height:44px;background:var(--acc);color:var(--on-acc);padding:0 12px;border-radius:6px}
 .skip:focus{top:8px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 /* header */
@@ -1549,7 +1633,6 @@ h1{margin:0;font-size:20px;font-weight:650;line-height:1.2}
 .iconbtn .sun{display:none}
 :root[data-theme=dark] .iconbtn .sun{display:block}
 :root[data-theme=dark] .iconbtn .moon{display:none}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .iconbtn .sun{display:block}:root:not([data-theme=light]) .iconbtn .moon{display:none}}
 .pdf{font-size:13px;font-weight:600;text-decoration:none;padding:9px 10px;border:1px solid var(--frost);border-radius:6px;color:var(--slate)}
 .langsw button:hover,.iconbtn:hover,.pdf:hover{color:var(--ink)}
 @media (min-width:900px){header.top{position:sticky;top:0;z-index:5}}
@@ -1639,7 +1722,7 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .banner .n{color:var(--ink);font-weight:600}
 /* folds */
 .folds{margin-top:48px;padding:0 16px}
-.folds>h2,.folds>.control,.folds>details,.mx summary,.mx .fbody>:not(.twwrap){max-width:1072px;margin-left:auto;margin-right:auto}
+.folds>h2,.folds>details,.mx summary,.mx .fbody>:not(.twwrap){max-width:1072px;margin-left:auto;margin-right:auto}
 .fh{margin-bottom:8px;font-size:13px;font-weight:500;color:var(--slate)}
 .folds summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px;padding:12px 0 12px 24px;position:relative;border-top:1px solid var(--rule)}
 .folds summary::-webkit-details-marker{display:none}
@@ -1650,25 +1733,39 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .folds summary:hover h3,.folds summary:hover .ft,.folds details.meth>summary:hover{color:var(--acc)}
 .folds details.meth{border-bottom:1px solid var(--rule)}
 .fbody{padding:16px 0 24px}
-/* the toolbar of the tables: only while a table is open */
-.control{display:none;margin-bottom:12px;padding:8px 0;align-items:center;flex-wrap:wrap;gap:8px 24px;font-size:14px;border-bottom:1px solid var(--frost);background:var(--paper)}
+/* the toolbar of the tables: only while a table is open. It spans the width of the tables (its content keeps the
+   1072px column), so that rows scrolling under it never show at its sides; the page script measures its height
+   (--tbh) and the header's (--hh) for the height of a table's box and for where a fold lands when it is opened */
+.control{display:none;margin-bottom:8px;padding:6px 0;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 24px;font-size:14px;border-bottom:1px solid var(--frost);background:var(--paper)}
 .folds.anyopen .control{display:flex}
-@media (min-width:900px){.control{position:sticky;top:56px;z-index:4}}
+.mxstat{display:none;margin:0 auto 12px;max-width:1072px;font-size:13px;color:var(--slate)}
+.folds.anyopen .mxstat{display:block}
+@media (min-width:900px){.control{position:sticky;top:var(--hh,56px);z-index:4}.folds [id]{scroll-margin-top:calc(var(--hh,56px) + var(--tbh,0px) + 8px)}}
+@media (max-width:899px){.folds [id]{scroll-margin-top:8px}}
 .cg{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
-#mxstat{color:var(--slate);font-size:13px}
-.sbtn{border:1px solid var(--frost);border-radius:6px;background:var(--paper);min-height:36px;padding:0 12px;font-size:13px;font-weight:600;cursor:pointer}
+.sbtn{border:1px solid var(--frost);border-radius:6px;background:var(--paper);min-height:32px;padding:0 12px;font-size:13px;font-weight:600;cursor:pointer}
 .sbtn[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
-.famsw{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer}
+.famsw{display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
 .famsw input,.rex input{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .fambtn{border:0;background:none;padding:6px 0;color:var(--acc);font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .famline{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#q{height:36px;width:240px;padding:0 10px;border:1px solid var(--frost);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+#q{height:32px;width:220px;padding:0 10px;border:1px solid var(--frost);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
 #q.bad{border-color:var(--fail)}
 .rex{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--slate);cursor:pointer}
 .scount{font-size:13px;color:var(--slate);font-variant-numeric:tabular-nums}
 /* the tables */
 .twwrap{position:relative}
-.tw{display:flex;overflow:auto;max-height:calc(100dvh - 120px);overscroll-behavior:contain;border-top:1px solid var(--frost);border-bottom:1px solid var(--frost)}
+/* Vertically only the page scrolls. A table that fits the width (class fit, set by the page script: every table at
+   1440px) has no box at all, and on a wide screen its column heads stick under the header and the toolbar. A table
+   wider than the screen scrolls sideways in its box: on a phone the box is as tall as the table; on a wide screen it is
+   as tall as the space under the header and the toolbar, so that its heads and its sideways scrollbar stay in view,
+   and scrolling past its end goes on to the page (no overscroll-behavior) */
+.tw{display:flex;overflow:auto;border-top:1px solid var(--frost);border-bottom:1px solid var(--frost)}
+@media (min-width:900px){
+  .tw{max-height:calc(100dvh - var(--hh,56px) - var(--tbh,0px) - 8px)}
+  .twwrap.fit>.tw{overflow:visible;max-height:none}
+  .mx .twwrap.fit thead th{top:calc(var(--hh,56px) + var(--tbh,0px))}
+}
 .tw>table{flex:none;margin:0 auto}
 .twwrap::after{content:"";position:absolute;top:0;right:0;bottom:0;width:32px;background:linear-gradient(to right,transparent,var(--paper));pointer-events:none;opacity:0;transition:opacity .12s}
 .twwrap.fr::after{opacity:1}
@@ -1676,7 +1773,7 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .mx th,.mx td{height:28px;padding:0 6px;white-space:nowrap;text-align:center;background-color:var(--paper)}
 .mx thead th{position:sticky;top:0;z-index:2;height:34px;font-size:12px;font-weight:500;color:var(--slate);border-bottom:1px solid var(--frost);vertical-align:bottom;padding-bottom:5px}
 .mx td.pos,.mx th.pos{position:sticky;left:0;z-index:1;width:64px;min-width:64px;max-width:64px;text-align:right;color:var(--slate);font-size:13px;padding:0 8px 0 4px}
-.mx th.ml{position:sticky;left:64px;z-index:1;min-width:206px;max-width:206px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
+.mx th.ml{position:sticky;left:64px;z-index:1;min-width:176px;max-width:176px;text-align:left;font-weight:500;white-space:normal;line-height:1.25;padding:4px 8px;border-right:1px solid var(--frost)}
 .mx thead th.pos,.mx thead th.ml{z-index:3}
 .mx td.num{color:var(--slate);text-align:right;min-width:40px}
 .mx td.sc{text-align:left;min-width:96px;padding:0 8px}
@@ -1684,31 +1781,39 @@ table.ans{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .unf,.rsc{font-size:12px;color:var(--slate);margin-left:3px;cursor:help}
 .rsc{color:var(--acc)}
 .mx a.hl{display:block;min-width:18px;color:var(--slate);text-decoration:none;line-height:24px}
+.mx thead th:has(>a.hl){padding-left:0;padding-right:0}
+.mx thead th.wtfh:has(>a.hl){min-width:26px}
 .mx a.hl:hover{color:var(--acc);text-decoration:underline}
 .mx thead th.wtfh,.mx thead th.wtfh a.hl{color:var(--acc)}
 .mx thead th.annh,.mx thead th.annh a.hl{text-decoration:line-through;color:var(--slate)}
 .mx td.na{color:var(--slate);padding:0}
-.mx td.wsc{min-width:56px}
-.mx td.etk,.mx th.etk{min-width:64px;text-align:right;color:var(--slate);padding-right:10px}
-.cav{display:block;font-size:10px;line-height:1.15;white-space:normal;max-width:84px;margin-left:auto}
+.mx td.wsc{min-width:48px}
+.mx td.etk,.mx th.etk{min-width:48px;text-align:right;color:var(--slate);padding-right:8px}
+.cav{display:block;font-size:12px;line-height:1.15;white-space:normal;max-width:88px;margin-left:auto}
 .star{color:var(--slate)}
-.dv{font-size:11px;color:var(--slate);border:1px solid var(--frost);border-radius:6px;padding:0 4px;margin-left:4px;cursor:help}
+.dv{font-size:12px;color:var(--slate);border:1px solid var(--frost);border-radius:6px;padding:0 4px;margin-left:4px;cursor:help}
 .mx tr.hid,.mx tr.hv,.mx tr.tie-x{display:none}
-.mx tr.dim{opacity:.5}
+/* rows that do not fit the memory, shown on request: grey and the name in italics (colour, not opacity: 4.5:1 holds) */
+.mx tr.dim>*{color:var(--slate)}
+.mx tr.dim th.ml{font-style:italic}
 .mx tbody tr:hover>*{background-color:var(--mist)}
 .mx tr.gs:not(:first-child)>*{border-top:1px solid var(--rule)}
 .mx tr.prep td.pos{color:transparent}
 .xr{display:none;margin-left:6px;font-size:12px;font-weight:400;color:var(--slate)}
 .mx tr:hover .xr,.mx th.ml:focus-within .xr{display:inline}
 .fb:not(:empty){margin-left:6px;font-size:12px;font-weight:500;color:var(--acc);cursor:help}
+.fb.fw{text-decoration:underline dotted;text-underline-offset:2px}
 .nrb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--slate);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--slate);cursor:help;white-space:nowrap}
-.mx tr.tiemore td{text-align:left;height:40px;padding-left:72px}
+.mx tr.tiemore td{text-align:left;height:40px;padding-left:72px;white-space:normal}
+.mx tr.tiemore .lnk{position:sticky;left:8px;max-width:min(560px,calc(100vw - 112px));text-align:left}
 .foot,.keyline,.icount{font-size:13px;color:var(--slate)}
 .foot{margin-top:8px;margin-bottom:0}
 .keyline{margin-top:0;margin-bottom:8px}
 .icount{margin-top:0;margin-bottom:8px}
 /* the task cells: one glyph per state; the fill is the second channel */
-.mx td.ctr{width:22px;min-width:22px;max-width:22px;padding:0;border:1px solid var(--paper);font-size:13px;line-height:1;position:relative}
+/* a task column is 20px with its border (the head's link has no side padding; a WTF column 26px, for its two-letter
+   head), so that the 45 columns of the coding matrix fit a 1440px screen with its scrollbar */
+.mx td.ctr{width:20px;min-width:20px;max-width:20px;padding:0;border:1px solid var(--paper);font-size:13px;line-height:1;position:relative}
 td.ctr.g::before{content:"\2713";content:"\2713" / "решена";color:var(--pass)}
 td.ctr.r{background-color:var(--failbg);color:var(--fail);font-weight:600}
 .mx tbody tr:hover>td.ctr.r{background-color:var(--failbg)}
@@ -1766,13 +1871,15 @@ i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
 .wcell .wk{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .wcell input[type=range]{width:100%}
 .wraw{font-size:13px;color:var(--slate)}
+.wraw sub{font-size:12px}
 .wnote{font-size:13px;color:var(--slate);margin:4px 0 8px;max-width:76ch}
 .mx td.ival{text-align:left;font-weight:650;padding-right:12px}
 .ibar{display:inline-block;vertical-align:middle;width:56px;height:4px;background:var(--frost);margin-left:8px}
 .ibar i{display:block;height:100%;background:var(--acc)}
 .mx td.ci{text-align:left;color:var(--slate)}
 .mx td.miss{color:var(--slate)}
-.mx td.off{opacity:.45}
+/* a suite at weight 0 does not enter I: its column is struck through (not faded: the text keeps its contrast) */
+.mx td.off{text-decoration:line-through;text-decoration-color:var(--rule)}
 .mx tr.unr th.ml,.mx tr.unr td{color:var(--slate)}
 .mx td.nores{padding:12px;color:var(--slate);text-align:left}
 /* the tests tab */
@@ -1780,7 +1887,7 @@ i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
 .tlede{font-size:15px;color:var(--slate);max-width:72ch;margin:0}
 .tsuite{margin-top:32px}
 .tsh{font-size:17px;font-weight:600;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
-.tsn{font-size:13px;font-weight:500;color:var(--slate)}
+.tsn{font-size:13px;font-weight:500;color:var(--slate);max-width:72ch}
 .test{padding:12px 0;border-top:1px solid var(--frost)}
 .thd{display:flex;align-items:baseline;gap:12px}
 .colbadge{flex:none;width:32px;text-align:right;font-weight:600;color:var(--slate);font-variant-numeric:tabular-nums}
@@ -1799,14 +1906,30 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 #tip{position:absolute;z-index:20;max-width:320px;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font-size:13px;line-height:1.4}
 #tip[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* touch: below 900px every control is at least 44px tall (a checkbox through its label) */
+@media (max-width:899px){
+  .langsw button{min-width:44px;min-height:44px}
+  .iconbtn{width:44px;height:44px}
+  .pdf{display:inline-flex;align-items:center;min-height:44px;padding:0 12px}
+  .sbtn,.lnk,.fambtn,.allfit,.famsw,.rex,.test summary{min-height:44px}
+  .fam{display:inline-flex;align-items:center;min-height:44px}
+  #q{height:44px}
+  input[type=range]{height:44px}
+  .read .lnk,footer .wrap a{display:inline-flex;align-items:center;min-height:44px;vertical-align:middle}
+  /* a column head opens its test's description: 24 x 44 on a phone (the columns grow from 20 to 24); the same
+     descriptions are a 44px tap away under the tab "Описание тестов" */
+  .mx td.ctr{width:22px;min-width:22px;max-width:22px}
+  .mx thead th a.hl{line-height:44px;min-width:24px}
+  .mx thead th:has(>a.hl){padding-bottom:0}
+  .mx tr.tiemore td{padding-left:8px}
+  .mx tr.tiemore .lnk{max-width:calc(100vw - 96px)}
+}
 @media (max-width:599px){
   .wrap,.hbar{padding-left:16px;padding-right:16px}
   .hbar{flex-wrap:wrap;padding-top:8px;padding-bottom:4px;gap:4px 8px}
   h1{font-size:18px;flex:1 1 100%}
   .pdf{display:none}
   .tabs button{padding:0 6px;font-size:13px}
-  .langsw button{min-width:44px;min-height:44px}
-  .iconbtn{width:44px;height:44px}
   .presets{flex:1 1 100%}
   .presets button{flex:1;width:auto}
   .unit{display:none}
@@ -1822,7 +1945,7 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
   .ans tr.r>*{height:auto;padding:0}
   .ans tr.r .c-pos{order:1;flex:none;width:48px;white-space:nowrap}
   .ans tr.r .c-name{order:2;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-  .ans tr.r .fam{display:block;margin:2px 0 0;padding:4px 0}
+  .ans tr.r .fam{display:flex;margin:0;padding:0}
   .ans tr.r .c-i{order:3;width:auto;padding-left:8px}
   .ans tr.r .c-gb{order:5;width:auto;margin-left:48px;font-size:13px}
   .ans tr.r .c-gb::after{content:" " attr(data-l)}
@@ -1890,10 +2013,11 @@ __BANNER__
 <div class="folds" id="folds">
 <h2 class="fh" data-i18n="folds_h">@@folds_h@@</h2>
 <section class="control" id="mxbar" aria-label="@@mxbar_aria@@" data-i18n-label="mxbar_aria">
-<div class="cg"><span id="mxstat"></span><button type="button" id="mxall" class="sbtn" aria-pressed="false" data-i18n="mxall">@@mxall@@</button><button type="button" class="lnk" id="mxgo" data-i18n="mxgo">@@mxgo@@</button></div>
+<div class="cg"><button type="button" id="mxall" class="sbtn" aria-pressed="false" data-i18n="mxall">@@mxall@@</button><button type="button" class="lnk" id="mxgo" data-i18n="mxgo">@@mxgo@@</button></div>
 <div class="cg"><label class="famsw" title="__FAMTIP__"><input type="checkbox" id="fam" checked/> <span data-i18n="fam_sw">@@fam_sw@@</span></label><button type="button" class="info" data-tip-from="famsw" aria-label="@@info_aria@@" data-i18n-label="info_aria">?</button><button type="button" class="fambtn" id="famall" aria-controls="fam">__FAMBTN__</button><span class="famline" id="famnote"></span></div>
 <div class="cg"><input id="q" type="search" placeholder="@@q_ph@@" data-i18n-ph="q_ph" autocomplete="off" spellcheck="false" aria-label="@@q_aria@@" data-i18n-label="q_aria"/><label class="rex"><input type="checkbox" id="rex"/> regex</label><button type="button" class="info" data-tip-key="search_tip" aria-label="@@search_info@@" data-i18n-label="search_info">?</button><span class="scount" id="scount"></span></div>
 </section>
+<p class="mxstat" id="mxstat" role="status"></p>
 <section class="mx" id="integral"><details class="fold mxd" id="mx-i"><summary><span class="ft" data-i18n="mx_i_t">@@mx_i_t@@</span> <span class="sub" data-i18n="mx_i_sub">@@mx_i_sub@@</span></summary>
 <div class="fbody">
 <details class="wts"><summary data-i18n="wts">@@wts@@</summary>
@@ -1948,12 +2072,12 @@ const root=document.documentElement,RM=matchMedia('(prefers-reduced-motion:reduc
 function uiGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
 function uiSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 function uiParam(n){ try{ if(typeof location.search!=='string') return null; return new URLSearchParams(location.search).get(n); }catch(e){ return null; } }
-// ---- theme: the boot script in the head has set data-theme from the stored choice before the first paint
+// ---- theme: the boot script in the head has set data-theme from the stored choice before the first paint.
+// Light unless the reader chose dark: the system setting is not followed (the owner's decision)
 const uiTt=document.getElementById('tt');
-function uiDark(){ const t=root.getAttribute('data-theme'); if(t==='dark'||t==='light') return t==='dark'; return !!matchMedia('(prefers-color-scheme:dark)').matches; }
+function uiDark(){ return root.getAttribute('data-theme')==='dark'; }
 function uiThemeSync(){ if(uiTt) uiTt.setAttribute('aria-pressed',uiDark()?'true':'false'); }
 uiTt.addEventListener('click',()=>{ const t=uiDark()?'light':'dark'; root.setAttribute('data-theme',t); uiSet('bench-theme',t); uiThemeSync(); });
-const uiMq=matchMedia('(prefers-color-scheme:dark)'); if(uiMq.addEventListener) uiMq.addEventListener('change',uiThemeSync);
 // ---- tabs
 const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
 const panels={results:document.getElementById('tab-results'),tests:document.getElementById('tab-tests')};
@@ -2021,8 +2145,9 @@ function render(){
       const m=row.dataset.m,xr=row.querySelector('.xr');
       if(row.dataset.p0===undefined){ row.dataset.p0=row.cells[0].textContent; if(xr) row.dataset.x0=xr.textContent; }
       // famReps() compares the places among ALL rows (data-p0), whatever is displayed
+      const sn=row.querySelector('.scn');
       const s={tr:row,f:row.dataset.f||'',okV:(+row.dataset.v)<=b,okQ:!re||re.test(nameOf(m)),
-               pos:row.dataset.p0,base:row.dataset.b==='1'};
+               pos:row.dataset.p0,base:row.dataset.b==='1',sc:sn?sn.textContent:'',weaker:false};
       row.cells[0].textContent=(CP&&CP[suite]&&CP[suite][m])?fmtPos(CP[suite][m]):row.dataset.p0;
       if(xr) xr.textContent=CP?['c','t','r'].filter(l=>l!==suite&&CP[l][m]).map(l=>l+':'+fmtPos(CP[l][m])).join(', '):row.dataset.x0;
       seen.add(m); if(s.okV) fit.add(m); if(s.okQ) shown.add(m);
@@ -2040,23 +2165,29 @@ function render(){
       s.tr.classList.toggle('hid',!s.okQ||(collapse&&!!s.f&&!mine));
       const fb=s.tr.querySelector('.fb');
       if(fb){ const n=mine?(vis[s.f]||0)-((s.okQ&&(s.okV||uiMxAll))?1:0):0;
+        // a weaker representative: the family's best row is hidden by a filter, so this row stands at the place it would
+        // hold as the family's only row (collapsedPos), which can differ from its neighbours'. The row always says so:
+        // in the tip of +N, or - when no other row of the family is shown - with the mark "семейство" and its own tip
         const bs=best[s.f], weaker=mine&&bs&&bs!==s&&bs.pos!==s.pos&&(!bs.okQ||(!bs.okV&&!uiMxAll));
-        fb.textContent=n>0?('+'+n):'';
-        fb.title=n>0?(fmt(tr(uiLang,'fam_title'),{f:FAMN[s.f]||s.f,n:n})+(weaker?tr(uiLang,'fam_weaker'):'')):''; }
+        s.weaker=!!weaker;
+        fb.textContent=n>0?('+'+n):(weaker?tr(uiLang,'fam_mark'):'');
+        if(fb.classList) fb.classList.toggle('fw',!!weaker&&!(n>0));
+        fb.title=n>0?(fmt(tr(uiLang,'fam_title'),{f:FAMN[s.f]||s.f,n:n})+(weaker?tr(uiLang,'fam_weaker'):''))
+                    :(weaker?fmt(tr(uiLang,'fam_weaker0'),{f:FAMN[s.f]||s.f}):''); }
     });
-    // long tie groups (search empty only): a run of more than 12 visible rows with one place keeps its first 5
+    // the groups as drawn: a run of visible rows with one score (mxRuns). A group starts with a rule and prints its
+    // place once; a weaker representative inside it prints its own place. A group of more than 12 visible rows
+    // (search empty only) keeps its first 5 and a line that opens the rest.
     const on=st.filter(s=>!s.tr.classList.contains('hid')&&!s.tr.classList.contains('hv'));
-    for(let i=0;i<on.length;){ const p=on[i].tr.cells[0].textContent; let j=i;
-      while(j+1<on.length&&on[j+1].tr.cells[0].textContent===p) j++;
-      const n=j-i+1,key=suite+'|'+p,fold=!re&&p!=='—'&&n>12&&!uiTieOpen.has(key);
-      for(let x=i;x<=j;x++) on[x].tr.classList.toggle('tie-x',fold&&x-i>=5);
-      if(fold&&on[i+4].tr.insertAdjacentHTML)
-        on[i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:p}))+'</button></td></tr>');
-      i=j+1; }
-    // the place is printed once per group: the first visible row of a group starts it, the others repeat it
-    let prev=null;
-    st.forEach(s=>{ const c=s.tr.classList; if(c.contains('hid')||c.contains('hv')||c.contains('tie-x')) return;
-      const p=s.tr.cells[0].textContent; c.toggle('gs',p!==prev); c.toggle('prep',p===prev); prev=p; });
+    mxRuns(on.map(s=>({p:s.tr.cells[0].textContent,s:s.sc,w:s.weaker}))).forEach(g=>{
+      const n=g.j-g.i+1,key=suite+'|'+g.p,fold=!re&&g.p!=='—'&&n>12&&!uiTieOpen.has(key);
+      let said=false;
+      for(let x=g.i;x<=g.j;x++){ const c=on[x].tr.classList,q=on[x].tr.cells[0].textContent;
+        c.toggle('tie-x',fold&&x-g.i>=5); c.toggle('gs',x===g.i); c.toggle('prep',x>g.i&&q===g.p&&said);
+        if(q===g.p&&!c.contains('tie-x')) said=true; }
+      if(fold&&on[g.i+4].tr.insertAdjacentHTML)
+        on[g.i+4].tr.insertAdjacentHTML('afterend','<tr class="tiemore"><td></td><td colspan="999"><button type="button" class="lnk" data-tie="'+escH(key)+'">'+escH(fmt(tr(uiLang,'tiemore'),{n:n-5,place:g.p}))+'</button></td></tr>');
+    });
   });
   // the line for the family switch: what "collapsed" means for the places, and - when some rows do not
   // fit the GPU-memory setting - where the matrices and the integral table then count differently
@@ -2067,13 +2198,14 @@ function render(){
   cn.textContent=fitLine(fit.size,seen.size,uiLang);
   sl.setAttribute('aria-valuetext',b+' '+tr(uiLang,'gb')+' — '+fitLine(fit.size,seen.size,uiLang));
   scEl.textContent = re ? fmt(tr(uiLang,'found'),{n:shown.size}) : '';
-  const ms=document.getElementById('mxstat'); if(ms) ms.textContent=fmt(tr(uiLang,uiMxAll?'mxstat_all':'mxstat'),{gb:b,fit:fit.size,total:seen.size});
+  const ms=document.getElementById('mxstat'); if(ms) ms.textContent=fmt(tr(uiLang,uiMxAll?'mxstat_all':'mxstat'),{gb:b,fit:fit.size,total:seen.size,fam:collapse?tr(uiLang,'mxstat_fam'):''});
   const ma=document.getElementById('mxall'); if(ma) ma.setAttribute('aria-pressed',uiMxAll?'true':'false');
   const af=document.getElementById('allfit'); if(af) af.textContent=fmt(tr(uiLang,'allfit'),{fit:fit.size,fit_w:plural(uiLang,'n_model',fit.size),gb:b});
   document.querySelectorAll('.presets button').forEach(x=>x.setAttribute('aria-pressed',(+x.dataset.gb===b)?'true':'false'));
   document.querySelectorAll('.ranksw button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.mode===uiMode?'true':'false'));
   buildIntegral(b,re);
   renderAnswer(b);
+  uiFades();
   uiSync();
 }
 // the answer at the top: the best places among the models that fit, in the chosen ranking
@@ -2183,7 +2315,7 @@ function collapsedPos(sc,fam){
     const v=r9(sc[k]),f=fam[k]; let gt=0,eq=0;
     solo.forEach(x=>{ if(x>v) gt++; else if(x===v) eq++; });
     fams.forEach(g=>{ if(g===f) return; if(best[g]>v) gt++; else if(best[g]===v) eq++; });
-    if(!f) eq--;                                   // the row itself is one of `solo`
+    if(!f) eq--;                                   // the row itself is one of solo
     out[k]=[gt+1,gt+1+eq];
   });
   return out;
@@ -2205,11 +2337,25 @@ function famNote(collapse,allFit,lang){
 // The label of the button next to the family switch. PURE (no DOM).
 //   collapse  the switch is on (the page's default)      all     rows of the page (models)
 //   hidden    rows a collapsed table hides: every member of a registered family but one
-// It always says what a click will do: show every row, or collapse again.
+// It always says what a click will do: show every row, or collapse again. "Family rows", not "derivatives": a family
+// can hold its upstream model twice (run on two engines), and that row is no derivative.
 function famButton(collapse,all,hidden,lang){
-  if(lang==='en') return collapse?('Show all rows ('+all+'), including derivatives ('+hidden+')'):('Collapse families: hide derivatives ('+hidden+')');
-  return collapse?('Показать все строки ('+all+'), включая производные ('+hidden+')')
-                 :('Свернуть семейства: скрыть производные ('+hidden+')');
+  if(lang==='en') return collapse?('Show all rows ('+all+'), including folded family rows ('+hidden+')'):('Collapse families: hide family rows ('+hidden+')');
+  return collapse?('Показать все строки ('+all+'), включая свёрнутые строки семейств ('+hidden+')')
+                 :('Свернуть семейства: скрыть строки семейств ('+hidden+')');
+}
+// The groups of ONE matrix as drawn. PURE (no DOM).
+//   rows  the visible rows in order: [{p: place text, s: score text, w: a family's weaker representative}]
+// A group is a run of rows with one score (rows without a place, '—', form groups of their own). Its place is the
+// place of its first row that is not a weaker representative: such a row (see the family mark) can stand at a place
+// one off its neighbours', and it stays inside their group instead of splitting it. -> [{i, j, p}] (first, last, place)
+function mxRuns(rows){
+  const out=[],key=r=>(r.p==='—'?'—':'')+r.s;
+  for(let i=0;i<rows.length;){ const k=key(rows[i]); let j=i;
+    while(j+1<rows.length&&key(rows[j+1])===k) j++;
+    let lead=rows[i]; for(let x=i;x<=j;x++){ if(!rows[x].w){ lead=rows[x]; break; } }
+    out.push({i:i,j:j,p:lead.p}); i=j+1; }
+  return out;
 }
 // ---- the words of the script in both languages (page_strings.py), and the helpers that use them. PURE.
 const STR=__STR__;
@@ -2348,8 +2494,9 @@ function buildIntegral(b,re){
         : '<td class="ival miss" title="'+why+'">—</td><td class="ci">—</td>')+
       '<td class="wsc">'+wtf+'</td><td class="etk">'+(m.spd||'·')+dv+'</td></tr>';
   }).join('\n') : '<tr><td colspan="10" class="nores">'+T('nores')+'</td></tr>';
-  const nr=res.rows.filter(r=>r.ranked).length, nu=res.rows.length-nr;
-  document.getElementById('icount').textContent=fmt(T('i_ranked'),{n:nr})+(nu?fmt(T('i_unranked'),{n:nu}):'')+(re?fmt(T('i_shown'),{n:shown.length}):'');
+  // ranked + without a place + folded into families = every model that fits (the number on the button above)
+  const nr=res.rows.filter(r=>r.ranked).length, nu=res.rows.length-nr, nf=res.rows.reduce((a,r)=>a+(r.hidden||0),0);
+  document.getElementById('icount').textContent=fmt(T('i_ranked'),{n:nr})+(nu?fmt(T('i_unranked'),{n:nu}):'')+(nf?fmt(T('i_fam'),{n:nf}):'')+(re?fmt(T('i_shown'),{n:shown.length}):'');
 }
 [WC,WT,WR].forEach(w=>w.addEventListener('input',()=>{ buildIntegral(+sl.value,buildMatcher()); }));
 qEl.addEventListener('input',render);
@@ -2374,12 +2521,25 @@ function uiSync(){
   }catch(e){}
 }
 // the folds: the toolbar of the tables shows while a table is open
-function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w.querySelector('.tw'); if(!tw) return;
+function uiFades(){ document.querySelectorAll('.twwrap').forEach(w=>{ const tw=w.querySelector('.tw'),tb=tw&&tw.querySelector('table'); if(!tw) return;
+  w.classList.toggle('fit',!tb||tb.offsetWidth<=w.clientWidth);
   const over=tw.scrollWidth>tw.clientWidth+2; w.classList.toggle('has-scroll',over); w.classList.toggle('sl',tw.scrollLeft>4);
   w.classList.toggle('fr',over&&tw.scrollLeft+tw.clientWidth<tw.scrollWidth-4); }); }
-function uiFoldSync(){
+// the heights of the sticky header and of the toolbar, for the CSS: the height of a table's box, where a fold lands
+const uiBar=document.getElementById('mxbar'),uiHead=document.querySelector('header.top'),uiWide=matchMedia('(min-width:900px)');
+function uiBars(){ root.style.setProperty('--hh',(uiHead?uiHead.offsetHeight:56)+'px'); root.style.setProperty('--tbh',(uiBar?uiBar.offsetHeight:0)+'px'); }
+if(typeof ResizeObserver!=='undefined'){ const ro=new ResizeObserver(()=>uiBars()); if(uiBar) ro.observe(uiBar); if(uiHead) ro.observe(uiHead); }
+else addEventListener('resize',uiBars);
+function uiFoldSync(e){
   const any=['i','c','t','r'].some(n=>{ const d=uiFold(n); return !!(d&&d.open); });
-  const f=document.getElementById('folds'); if(f) f.classList.toggle('anyopen',any);
+  const f=document.getElementById('folds'),was=!!(f&&f.classList.contains('anyopen'));
+  // the toolbar appears (or goes) above the folds: the fold that was clicked stays where it was on the screen,
+  // and on a wide screen it is not left under the sticky toolbar
+  const a=(e&&e.target&&e.target.getBoundingClientRect&&any!==was)?e.target:null,y=a?a.getBoundingClientRect().top:0;
+  if(f) f.classList.toggle('anyopen',any);
+  uiBars();
+  if(a){ const t=a.getBoundingClientRect().top,lim=uiWide.matches?(uiHead?uiHead.offsetHeight:56)+(uiBar?uiBar.offsetHeight:0)+8:0;
+    const want=(any&&y<lim)?lim:y; if(t!==want) scrollBy(0,t-want); }
   uiFades(); uiSync();
 }
 ['i','c','t','r','key','meth'].forEach(n=>{ const d=uiFold(n); if(d&&d.addEventListener) d.addEventListener('toggle',uiFoldSync); });
@@ -2389,6 +2549,7 @@ function uiOpenAndGo(d){ if(!d) return; d.open=true; uiFoldSync(); if(d.scrollIn
 // ---- the toggletip: one for the page; the "?" buttons, and a tap on anything with a tooltip
 const uiTip=document.getElementById('tip');
 let uiTipFor=null,uiPtr='mouse';
+let uiTipY=0;
 function uiTipHide(){ if(uiTip) uiTip.hidden=true; if(uiTipFor){ uiTipFor.removeAttribute('aria-describedby'); uiTipFor=null; } }
 function uiTipShow(el,text){
   if(!uiTip||!text) return;
@@ -2396,10 +2557,12 @@ function uiTipShow(el,text){
   uiTipHide(); uiTip.textContent=text; uiTip.hidden=false;
   const r=el.getBoundingClientRect(),w=Math.min(320,innerWidth-16);
   uiTip.style.maxWidth=w+'px';
-  const tw=uiTip.offsetWidth;
+  const tw=uiTip.offsetWidth,th=uiTip.offsetHeight;
   uiTip.style.left=Math.max(8,Math.min(r.left,innerWidth-tw-8))+scrollX+'px';
-  uiTip.style.top=r.bottom+scrollY+6+'px';
-  el.setAttribute('aria-describedby','tip'); uiTipFor=el;
+  // below the target; above it when there is no room below and there is room above
+  const up=r.bottom+6+th>innerHeight&&r.top-6-th>=0;
+  uiTip.style.top=(up?r.top-6-th:r.bottom+6)+scrollY+'px';
+  el.setAttribute('aria-describedby','tip'); uiTipFor=el; uiTipY=scrollY;
 }
 function uiXrText(s){ const nm={c:uiT('suite_c'),t:uiT('suite_t'),r:uiT('suite_r')};
   const parts=String(s||'').split(', ').map(x=>{ const m=/^([ctr]):(.+)$/.exec(x); return m?(nm[m[1]]+' '+m[2]):''; }).filter(Boolean);
@@ -2435,24 +2598,45 @@ uiRes.addEventListener('click',e=>{
   uiTipHide();
 });
 addEventListener('keydown',e=>{ if(e.key==='Escape') uiTipHide(); });
-addEventListener('scroll',()=>{ if(uiTipFor) uiTipHide(); },{passive:true});
+// the tip is placed in page coordinates and moves with its target; it closes once the page has really scrolled away
+// (not on the few pixels of a layout adjustment or of a phone's address bar)
+addEventListener('scroll',()=>{ if(uiTipFor&&Math.abs(scrollY-uiTipY)>48) uiTipHide(); },{passive:true});
 addEventListener('click',e=>{ if(uiTipFor&&uiRes&&uiRes.contains&&!uiRes.contains(e.target)) uiTipHide(); });
 // ---- the language switch: the Russian text is the page's own; the English comes from the i18n block
 const uiTestRu=new Map();
-// tooltips: the build put each Russian title with its English twin into the i18n block (tips); an element
-// is taken over only when its title, as first seen, is one of them, so the titles the script writes stay its own
-const uiTipRu=new WeakMap();
-function uiTipEn(ru){ const P=uiI18n.tips||{}; return (uiLang==='en'&&Object.prototype.hasOwnProperty.call(P,ru))?P[ru]:ru; }
+// tooltips: the build put the English twin of every Russian title into the i18n block, packed (build_combined.py,
+// tip_pack): tipx {uiH(title): English}; tips {uiH(title with its numbers as '#'): English with {0}, {1}... for
+// those numbers}; a task's column head gets its test id and English summary (tests), after the English annulment
+// line (annc) when the column is struck through. An element is taken over only when its title, as first seen, has
+// a twin, so the titles the script writes stay its own. uiTwin() is tip_twin() of the build, which checks it.
+const uiTipRu=new WeakMap(),uiNumRu=new WeakMap(),uiHas=(o,k)=>!!o&&Object.prototype.hasOwnProperty.call(o,k);
+function uiH(s){ let h=0x811c9dc5; for(let i=0;i<s.length;i++) h=Math.imul(h^s.charCodeAt(i),0x01000193); return (h>>>0).toString(36); }
+function uiTwin(ru,el){
+  if(!ru||!/[Ѐ-ԯ]/.test(ru)) return null;
+  const X=uiI18n.tipx,P=uiI18n.tips,h=uiH(ru),k=uiH(ru.replace(/[0-9]+/g,'#'));
+  if(uiHas(X,h)) return X[h];
+  if(uiHas(P,k)){ const n=ru.match(/[0-9]+/g)||[]; return P[k].replace(/\{(\d+)\}/g,(m,i)=>(+i<n.length)?n[+i]:m); }
+  const a=(el&&el.matches&&el.matches('th>a.hl'))?el:null,m=a?/^#d-(\w+?)-(.+)$/.exec(a.getAttribute('href')||''):null;
+  const te=m?((uiI18n.tests||{})[m[1]]||{})[m[2]]:null;
+  if(!te||ru.indexOf(m[2]+' · ')<0) return null;
+  const an=a.parentNode.classList.contains('annh'),ac=an&&uiHas(uiI18n.annc,m[2])?uiI18n.annc[m[2]]:null;
+  if(an&&(ac===null||/[Ѐ-ԯ]/.test(ac))) return null;
+  return (an?ac+' ':'')+m[2]+' · '+te.b;
+}
+function uiTipEn(ru){ if(uiLang!=='en') return ru; const en=uiTwin(ru,null); return en===null?ru:en; }
 function uiDvTag(t){ if(uiLang!=='en') return t; const m=/^(\d+)(?:–(\d+))?к$/.exec(t); return m?(m[2]?m[1]+'–'+m[2]+' GPUs':m[1]+(m[1]==='1'?' GPU':' GPUs')):t; }
 function uiTips(l){
-  const P=uiI18n.tips||{};
   document.querySelectorAll('[title]').forEach(e=>{
-    let ru=uiTipRu.get(e);
-    if(ru===undefined){ const cur=e.getAttribute('title'); if(!Object.prototype.hasOwnProperty.call(P,cur)) return; ru=cur; uiTipRu.set(e,ru); }
-    e.setAttribute('title',l==='en'?P[ru]:ru);
+    let p=uiTipRu.get(e);
+    if(p===undefined){ const cur=e.getAttribute('title'),en=uiTwin(cur,e); if(en===null) return; p=[cur,en]; uiTipRu.set(e,p); }
+    e.setAttribute('title',l==='en'?p[1]:p[0]);
   });
   document.querySelectorAll('.mx span.nrb').forEach(e=>{ e.textContent=uiT('nr_badge'); });
   document.querySelectorAll('.mx span.dv').forEach(e=>{ if(!e.dataset.ru) e.dataset.ru=e.textContent; e.textContent=uiDvTag(e.dataset.ru); });
+  // tokens per task: the page prints "1 340"; in English the thousands take a comma
+  document.querySelectorAll('.mx td.etk').forEach(e=>{ if(e.children.length) return; let t=uiNumRu.get(e);
+    if(t===undefined){ t=e.textContent; if(!/\d \d/.test(t)) return; uiNumRu.set(e,t); }
+    e.textContent=l==='en'?t.replace(/(\d) (?=\d{3}(?!\d))/g,'$1,'):t; });
 }
 function applyLang(l,save){
   uiLang=l; root.setAttribute('lang',l); uiTipHide();
@@ -2532,7 +2716,7 @@ _sub = {
     "ALLFIT": esc(fmt(tr("ru", "allfit"), fit=A_START["fit"], fit_w=plural("ru", "n_model", A_START["fit"]), gb=GB_START)),
     "BANNER": banner_html(),
     "FAMTIP": attr(tip2(FAM_TIP, PSTR.EN_OF["fam_tip"])),
-    "FAMBTN": esc("Показать все строки (%d), включая производные (%d)" % (len(_m), FAMHID)),
+    "FAMBTN": esc("Показать все строки (%d), включая свёрнутые строки семейств (%d)" % (len(_m), FAMHID)),
     "NC": str(NC), "NT": str(NT), "NR": str(NR),
     **{"TIPI_" + k: attr(tip2(ru, en)) for k, (ru, en) in TIPI.items()},
     "MATS": mats, "KEY": KEY_HTML, "METH": METH_HTML, "METH_EN": METH_EN_HTML, "DESCS": descs_html,
@@ -2560,20 +2744,51 @@ _keys |= {"title", "foot", "search_tip", "ts_c", "ts_t", "ts_r", "suite_c", "sui
 _miss = sorted(k for k in _keys if k not in FILLED)
 if _miss:
     die("page template: the language switch names key(s) page_strings.py does not hold: %s" % ", ".join(_miss))
+TIPS, TIPX = tip_pack(TIP_EN)
 I18N = {"ui": {k: FILLED[k][1] for k in sorted(_keys)}, "ru": {k: FILLED[k][0] for k in sorted(_keys)},
-        "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN, "tips": TIP_EN}
+        "tests": TESTS_EN, "nr": NR_I18N, "annc": ANNC_EN, "tips": TIPS, "tipx": TIPX}
 I18N["ui"]["fam_tip"] = FILLED["fam_tip"][1]
 # Every Russian tooltip of the page needs an English twin: in TIP_EN, or a data-i18n-title key on its element.
 # One without (a stale note, or a new tooltip written without its twin) stays Russian on the English page.
+# The page script finds a twin as tip_twin() does; the build stops when that gives a wrong twin for any title of the
+# page, or a twin for a title that has none (a key that two texts share).
 from html import unescape as _unesc
-_untw = sorted({_unesc(t) for tag, t in re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', re.sub(r"(?s)<script\b.*?</script>", "", _html))
-                if CYR.search(_unesc(t)) and _unesc(t) not in TIP_EN and "data-i18n-title=" not in tag})
+_nohtml = re.sub(r"(?s)<script\b.*?</script>", "", _html)
+_heads = {_unesc(t): (k, tid, "annh" in (c or "")) for c, k, tid, t in
+          re.findall(r'<th scope="col"(?: class="([^"]*)")?><a class="hl" href="#d-(\w+?)-([^"]+)" title="([^"]*)">', _nohtml)}
+_untw, _wrong = set(), []
+for _tag, _t in re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', _nohtml):
+    _t = _unesc(_t)
+    if not CYR.search(_t) or "data-i18n-title=" in _tag:
+        continue
+    _got, _exp = tip_twin(_t, TIPS, TIPX, _heads.get(_t) if _tag.startswith('<a class="hl"') else None), TIP_EN.get(_t)
+    if _got != _exp:
+        _wrong.append(_t)
+    elif _exp is None:
+        _untw.add(_t)
+for _t in TIP_EN:
+    # a title with no Cyrillic (a bare task id on a page without its description, as in the selftest's fixture)
+    # is left as it is by the page script, so its twin must be itself
+    if (tip_twin(_t, TIPS, TIPX, _heads.get(_t)) if CYR.search(_t) else _t) != TIP_EN[_t]:
+        _wrong.append(_t)
+if _wrong:
+    die("the packed English tooltips give a wrong twin for %d title(s): %s" % (len(_wrong), "; ".join(t[:50] for t in _wrong[:3])))
 if _untw:
     print("WARN: %d Russian tooltip(s) of the page have no English twin - the English page shows them in Russian: %s"
-          % (len(_untw), "; ".join(t[:50] for t in _untw[:4]) + (" ..." if len(_untw) > 4 else "")))
+          % (len(_untw), "; ".join(t[:50] for t in sorted(_untw)[:4]) + (" ..." if len(_untw) > 4 else "")))
 _slot = '<script id="i18n" type="application/json">__I18N__</script>'
 if _html.count(_slot) != 1:
     die("page template: the i18n block must appear once")
+# The page must stay no larger than the page before the redesign (1.2 MB), so its style sheet and script go out
+# without their comments (about 12 KB; they stay here, in the template): /* ... */ in the style sheet, and in the
+# script every line that is a // comment as a whole. The script has no template literal and no string that spans
+# lines, so a line that begins with // is always a comment.
+_html = re.sub(r"(?s)(<style>)(.*?)(</style>)", lambda m: m.group(1) + re.sub(r"(?s)/\*.*?\*/\n?", "", m.group(2)) + m.group(3), _html, count=1)
+_js_at = _html.rindex("<script>")
+_js_end = _html.index("</script>", _js_at)
+if "`" in re.sub(r"(?m)^\s*//.*$", "", _html[_js_at:_js_end]):
+    die("page template: the page script holds a template literal - its comment lines cannot be left out safely")
+_html = _html[:_js_at] + "\n".join(ln for ln in _html[_js_at:_js_end].split("\n") if not ln.lstrip().startswith("//")) + _html[_js_end:]
 _html = _html.replace(_slot, _slot.replace("__I18N__", json.dumps(I18N, ensure_ascii=False).replace("</", "<\\/")))
 # a line longer than this outside the three data blocks makes the page hard to read and to diff
 _long = [i + 1 for i, ln in enumerate(_html.split("\n")) if len(ln) > 20000 and not ln.lstrip().startswith("<script id=")]
@@ -2581,7 +2796,8 @@ if _long:
     die("page: line(s) %s are longer than 20 000 characters" % ", ".join(map(str, _long[:5])))
 
 _page = os.path.join(OUT, "benchmark_combined.html")
-open(_page, "w", encoding="utf-8").write(_html)
+# LF line ends on every system (the page is served as it is; CR LF only added 2 KB)
+open(_page, "w", encoding="utf-8", newline="\n").write(_html)
 # The three statements the page's banner used to carry. They stay in the PDF (above its tables);
 # the build prints them, so that a run shows them and a test can read them.
 MT._safe_streams()

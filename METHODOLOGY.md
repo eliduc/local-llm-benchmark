@@ -216,10 +216,11 @@ formed from the other rows, and the row is listed after them with its score.
 The name search on the page only hides rows. A model found by search keeps the place it
 holds in the table. The GPU-memory slider is different: it answers "which models fit my
 card", and the integral table counts places among the rows that fit. The three matrices do
-not recount: there the rows that do not fit are hidden (the button "Показать все" of the
-toolbar above the tables shows them, dimmed), and every row keeps its place among all rows.
-A run of more than twelve tied rows in a matrix shows its first five and a line that opens
-the rest: that hides rows, never a place.
+not recount: there the rows that do not fit are hidden (the button "Показать и не
+помещающиеся" of the toolbar above the tables shows them, in grey italics), and every row
+keeps its place among all rows. A tie group in a matrix is a run of rows with the same score;
+a run of more than twelve shows its first five and a line that opens the rest: that hides
+rows, never a place.
 
 ### 2.5 The 95% interval
 
@@ -628,7 +629,7 @@ equally scored rows, the upstream model itself). Nobody's score changes.
 
 **Collapsed by default.** The page opens with the families collapsed. Next to the switch
 stands a button that shows every row (its label carries the numbers of the page, in the
-form "Показать все строки (230), включая производные (26)"), and a click on it, or on the
+form "Показать все строки (230), включая свёрнутые строки семейств (26)"), and a click on it, or on the
 switch, shows each derivative as a row of its own; the button then offers to collapse again. The PDF always lists every row and counts places over
 every row, and says so.
 
@@ -654,7 +655,13 @@ integral table ranks the rows that remain. The three matrices recompute their po
 and the superscript positions in the same way: a row outside any family is placed among the
 other such rows and one row per family. A row of a family is placed as the one row standing
 for its family; this matters when the row shown is not the family's best, because the best
-one does not fit the GPU-memory setting or does not match the search. With one suite at
+one does not fit the GPU-memory setting or does not match the search. Such a row carries the
+mark "семейство", and its tooltip says that the family's best row is hidden by the filter;
+the row stays in the tie group of its score, so its place can differ from the place its
+neighbours with the same score print. The number "+N" next to a family's row counts the rows
+of the family that the collapse hides, not those hidden by the memory setting or the search.
+(Until 2026-12-11 it counted the whole family, and a stand-in row whose relatives were all
+filtered out showed no mark at all.) With one suite at
 weight 1 and every row fitting the GPU-memory setting (the slider at its maximum), the
 integral table and that suite's matrix therefore print the same places. With the slider
 lowered they can differ, as they do without the switch (2.4): in the matrices a family still

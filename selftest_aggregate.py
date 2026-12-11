@@ -3737,10 +3737,11 @@ def test_page(root, data, code, out, meta):
     html = open(page, encoding="utf-8").read()
     MD = mdata_of(html)
     check(not published_changed(), "... into --out-dir: the published page and PDF in the benchmark directory are untouched")
-    check(("Протокол подсчёта %s " % scoring.PROTOCOL_VERSION) in html
-          and not any(ph in html for ph in ("__MATS__", "__DESCS__", "__MODELS__", "__FAMS__", "__PROTO__", "__KINDS__", "__SAMPLING__",
-                                            "__LEAD__", "__ANSWER__", "__I18N__", "__STR__", "__KEY__", "__METH__", "@@")),
-          "the page footer states the protocol version; no template placeholder is left in the page")
+    # any __NAME__ the template may hold (a fixed list missed the placeholders added later) and any @@string@@
+    left_ph = sorted(set(re.findall(r"__[A-Z][A-Z0-9_]*__", html)))
+    check(("Протокол подсчёта %s " % scoring.PROTOCOL_VERSION) in html and not left_ph and "@@" not in html,
+          "the page footer states the protocol version; no template placeholder is left in the page%s"
+          % (" (left: %s)" % ", ".join(left_ph[:5]) if left_ph else ""))
     # how many generations a cell is, and under which sampler setting: said from the data (see also section K)
     check("Каждая ячейка — единственная генерация." in html and "отправлял температуру 0.2" in html and "Исключение" not in html
           and "по нескольку раз" not in html,
@@ -4518,10 +4519,11 @@ console.log(JSON.stringify({all:all,one:one,none:none,c0:c0,c1:c1,m0:m0,m1:m1,m2
           "... and that opening state IS the collapsed state: the same places in the three matrices, the same integral table, the same line "
           "next to the switch as after switching it on by hand")
     n_hid = len(pfam) - len(set(pfam.values()))
-    check(pg.get("btnDef") == "Показать все строки (%d), включая производные (%d)" % (len(PMD), n_hid)
-          and pg.get("btn0") == "Свернуть семейства: скрыть производные (%d)" % n_hid and 'id="famall"' in html,
+    # "family rows", not "derivatives": a family can hold its upstream model twice (run on two engines)
+    check(pg.get("btnDef") == "Показать все строки (%d), включая свёрнутые строки семейств (%d)" % (len(PMD), n_hid)
+          and pg.get("btn0") == "Свернуть семейства: скрыть строки семейств (%d)" % n_hid and 'id="famall"' in html,
           "a visible button next to the switch says what a click does, with the numbers of this page: 'show all %d rows, including the "
-          "%d derivatives' while collapsed, 'collapse' while every row is shown" % (len(PMD), n_hid))
+          "%d folded family rows' while collapsed, 'collapse' while every row is shown" % (len(PMD), n_hid))
     ck = pg.get("clicks") or [[None, "", -1]] * 3
     check([c[0] for c in ck] == [True, False, True] and ck[0][2] == n_hid and ck[1][2] == 0 and ck[2][2] == n_hid and ck[1][1] == pg.get("btn0") and ck[2][1] == pg.get("btnDef"),
           "clicking the button shows every row (no row hidden), clicking again collapses the families (%d hidden): one switch, two handles" % n_hid)
@@ -5376,15 +5378,54 @@ def test_redesign(root, html):
           and all(i18n["ui"][k].strip() and i18n["ru"][k].strip() for k in keys),
           "every text the language switch replaces (%d keys) has its English and its Russian in the page's i18n block" % len(keys))
     from html import unescape
+    import struct
     cyr = re.compile("[%s-%s]" % (chr(0x400), chr(0x52F)))
-    tips = i18n.get("tips") or {}
-    tags = re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', re.sub(r"(?s)<script\b.*?</script>", "", html))
-    ru_tips = {unescape(t) for tag, t in tags if cyr.search(unescape(t)) and "data-i18n-title=" not in tag}
+    # The twins are packed (build_combined.py tip_pack; the page script's uiTwin): tipx {h(title): English}, tips
+    # {h(title with its numbers as '#'): English with {i} for the i-th number}, and the column head of a task made
+    # from its test id and English summary. Found here a second time, as the page script finds them.
+    tips, tipx, te_all, an_all = (i18n.get("tips") or {}), (i18n.get("tipx") or {}), (i18n.get("tests") or {}), (i18n.get("annc") or {})
+    def h32(x):
+        h = 0x811C9DC5
+        for (u,) in struct.iter_unpack("<H", x.encode("utf-16-le")):
+            h = ((h ^ u) * 0x01000193) & 0xFFFFFFFF
+        d = ""
+        while True:
+            h, r = divmod(h, 36)
+            d = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + d
+            if not h:
+                return d
+    def twin(ru, head):
+        if h32(ru) in tipx:
+            return tipx[h32(ru)]
+        k = h32(re.sub(r"[0-9]+", "#", ru))
+        if k in tips:
+            nums = re.findall(r"[0-9]+", ru)
+            return re.sub(r"\{(\d+)\}", lambda m: nums[int(m.group(1))] if int(m.group(1)) < len(nums) else m.group(0), tips[k])
+        if head:
+            key, tid, ann = head
+            te = te_all.get(key, {}).get(tid)
+            if te and (tid + " · ") in ru and not (ann and (tid not in an_all or cyr.search(an_all[tid]))):
+                return ((an_all[tid] + " ") if ann else "") + tid + " · " + te["b"]
+        return None
+    nohtml = re.sub(r"(?s)<script\b.*?</script>", "", html)
+    tags = re.findall(r'(<[a-zA-Z][^>]*\stitle="([^"]*)"[^>]*>)', nohtml)
+    heads = {unescape(t): (k, tid, "annh" in (c or "")) for c, k, tid, t in
+             re.findall(r'<th scope="col"(?: class="([^"]*)")?><a class="hl" href="#d-(\w+?)-([^"]+)" title="([^"]*)">', nohtml)}
+    got = {}
+    for tag, t in tags:
+        t = unescape(t)
+        if cyr.search(t) and "data-i18n-title=" not in tag:
+            got[t] = twin(t, heads.get(t) if tag.startswith('<a class="hl"') else None)
     dv_tips = {unescape(t) for tag, t in tags if 'class="dv"' in tag}
-    check(ru_tips and ru_tips <= set(tips) and dv_tips and dv_tips <= set(tips) and not any(cyr.search(v) for v in tips.values()),
+    miss = sorted(t for t, e in got.items() if e is None)
+    check(got and not miss and dv_tips and all(got.get(t) for t in dv_tips) and not any(cyr.search(e) for e in got.values() if e)
+          and len(heads) > 5 and all(got.get(t) for t in heads),
           "every Russian tooltip of the page (%d distinct: cells, the marks next to a score, the 1к / 2к marks, column heads) has an "
-          "English twin in the i18n block with no Cyrillic in it, so the language switch swaps them all (old: they stayed Russian "
-          "on the English page)%s" % (len(ru_tips), (": missing " + "; ".join(sorted(t[:40] for t in ru_tips - set(tips))[:3])) if ru_tips - set(tips) else ""))
+          "English twin in the i18n block, packed, with no Cyrillic in it, so the language switch swaps them all (old: they stayed "
+          "Russian on the English page)%s" % (len(got), (": missing " + "; ".join(t[:40] for t in miss[:3])) if miss else ""))
+    plain = sum(len(json.dumps(k, ensure_ascii=False)) + len(json.dumps(v, ensure_ascii=False)) for k, v in got.items() if v)
+    packed = len(json.dumps(tips, ensure_ascii=False)) + len(json.dumps(tipx, ensure_ascii=False))
+    check(packed < plain, "... and packed they take less room than the plain pairs (%d against %d characters)" % (packed, plain))
     MD = mdata_of(html)
     check(all(m.get("spd", 0) < MT.SPEED_CAP for m in MD.values())
           and not any(int(x.replace(" ", "")) >= MT.SPEED_CAP for x in re.findall(r'<td class="etk">([\d ]+)<', html)),
@@ -5416,6 +5457,18 @@ console.log(JSON.stringify(q.cases.map(c=>{ const A=answerModel(q.MD,c[0],c[1]);
     check(len(js) == len(cases) and not bad,
           "the answer the page script writes (answerModel, leadText, answerHTML, nrLine) is byte for byte the builder's Python port, "
           "for %d settings of memory, ranking and language%s" % (len(cases), (" - differs at " + str(bad[:3])) if bad else ""))
+    # the groups of a matrix as drawn (mxRuns): a family's weaker representative, whose place is one off its
+    # neighbours', stays inside their group instead of splitting it in three (41-58 | 40-58 | 41-58 at 16 GB)
+    runs_in = [[{"p": "41–58", "s": "29/32", "w": False}, {"p": "40–58", "s": "29/32", "w": True}, {"p": "41–58", "s": "29/32", "w": False},
+                {"p": "59", "s": "28/32", "w": False}, {"p": "—", "s": "28/32", "w": False}],
+               [{"p": "40–58", "s": "29/32", "w": True}, {"p": "41–58", "s": "29/32", "w": False}], []]
+    rf = os.path.join(root, "runs_harness.js")
+    open(rf, "w", encoding="utf-8").write(pure_js(html) + "\nconsole.log(JSON.stringify(%s.map(mxRuns)));\n" % json.dumps(runs_in, ensure_ascii=False))
+    p = subprocess.run([node, rf], capture_output=True, text=True, encoding="utf-8")
+    runs = json.loads(p.stdout) if p.returncode == 0 else None
+    check(runs == [[{"i": 0, "j": 2, "p": "41–58"}, {"i": 3, "j": 3, "p": "59"}, {"i": 4, "j": 4, "p": "—"}], [{"i": 0, "j": 1, "p": "41–58"}], []],
+          "a matrix draws one group per score: a family's weaker representative stays inside its group, and the group's place "
+          "is that of its other rows (old: the group was split, its place printed twice): %s" % (runs,))
     k16 = cases.index((16, "I", "ru"))
     lead = re.search(r'<p id="lead">(.*?)</p>\n', html, re.S)
     alist = re.search(r'<div id="alist">(.*?)</div>\n<p class="nrline"', html, re.S)
