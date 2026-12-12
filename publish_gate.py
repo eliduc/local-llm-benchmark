@@ -106,9 +106,10 @@ and missing, the gate's own samples are no longer found by its patterns, or the 
 Everything but 0 means: do not publish. The last line of a run that found nothing is
 "publish gate: PASSED - no private item in N file(s)."; publish.ps1 wants that line as well as exit code 0.
 
-Python 3. No third-party module is needed for text files; PyMuPDF or pypdf for PDFs. pypdf must be 3.5.0
-or later (the first with PdfReader.attachments; tested with 6.13.3): an older one is named and not used, exit
-code 2 (external audit 5.2, 2026-12-11).
+Python 3. No third-party module is needed for text files; PyMuPDF or pypdf for PDFs. pypdf must be 4.1.0
+or later (the first whose str() of a reference gives the text it points to; PdfReader.attachments came with
+3.5.0; tested with 6.13.3): an older one is named and not used, exit code 2 (external audit 5.2, 2026-12-11;
+the floor was 3.5.0 until 2026-12-12).
 """
 import base64
 import bisect
@@ -1039,17 +1040,42 @@ def _pdf_null(o):
     return o
 
 
-# The first pypdf that has PdfReader.attachments, which _pypdf_parts reads (its changelog: 3.5.0, "Add reader.attachments
-# public interface"). The gate is tested with pypdf 6.13.3. An older one (PyPDF2 3.0.1 installed under the name pypdf)
-# stopped the gate with an AttributeError; now it is named with this version (external audit 5.2, 2026-12-11).
-PYPDF_MIN = "3.5.0"
+# The first pypdf that _pypdf_parts can rely on. It needs two things of it:
+#   - PdfReader.attachments (its changelog: 3.5.0, "Add reader.attachments public interface"). An older one (PyPDF2 3.0.1
+#     installed under the name pypdf) stopped the gate with an AttributeError (external audit 5.2, 2026-12-11);
+#   - str() of a reference (IndirectObject) gives the object it points to: the text of an annotation, of an entry of the
+#     document information, of a form field may be stored as a reference, and _pypdf_parts reads them with str(). The
+#     class IndirectObject has its own __str__ since 4.1.0 (its changelog, 2024-03-03: "Automatic access to pointed
+#     object for IndirectObject (#2464)"; the class in the source of 4.0.2 has no __str__, in 4.1.0 it has). Before, str()
+#     gave "IndirectObject(9, 0, ...)", and the text behind the reference was not read: a private item in it passed.
+#     (A review of the integration of the external audit, 2026-12-12: the floor was 3.5.0.)
+# The gate asks the installed pypdf for both (_pypdf_lacks), not for its version number. It is tested with pypdf 6.13.3.
+PYPDF_MIN = "4.1.0"
+
+
+def _pypdf_lacks(pypdf):
+    """-> what the installed pypdf lacks that _pypdf_parts needs (see PYPDF_MIN), or "" when it lacks nothing."""
+    if not hasattr(pypdf.PdfReader, "attachments"):
+        return "it has no PdfReader.attachments"
+
+    class _OneObject(object):                       # a "reader" that holds one text object
+        def get_object(self, _ref):
+            return pypdf.generic.TextStringObject("text behind a reference")
+    try:
+        ok = str(pypdf.generic.IndirectObject(1, 0, _OneObject())) == "text behind a reference"
+    except Exception:
+        ok = False
+    if not ok:
+        return "str() of a reference (IndirectObject) does not give the text it points to"
+    return ""
 
 
 def _pypdf_parts(pypdf, path):
     parts = []
-    if not hasattr(pypdf.PdfReader, "attachments"):
-        raise GateError("pypdf %s cannot read every part of %s: it has no PdfReader.attachments. Install pypdf %s or later "
-                        "(tested: 6.13.3), or PyMuPDF" % (getattr(pypdf, "__version__", "?"), os.path.basename(path), PYPDF_MIN))
+    lacks = _pypdf_lacks(pypdf)
+    if lacks:
+        raise GateError("pypdf %s cannot read every part of %s: %s. Install pypdf %s or later (tested: 6.13.3), or PyMuPDF"
+                        % (getattr(pypdf, "__version__", "?"), os.path.basename(path), lacks, PYPDF_MIN))
     rd = pypdf.PdfReader(path)
     if rd.is_encrypted:
         try:
@@ -1485,6 +1511,107 @@ def pdf_self_test(say=print):
         say("  %-4s  a pypdf without PdfReader.attachments: %s, naming pypdf %s" % ("ok" if good else "FAIL", got[0], PYPDF_MIN))
         if not good:
             problems.append("a pypdf without PdfReader.attachments: %s (expected an error that names pypdf %s)" % (got, PYPDF_MIN))
+        # (2026-12-12) the text of an annotation stored as a reference to a string, in a hex string the structure pass
+        # does not decode: only the reader's own read finds the address. _pypdf_parts reads it with str(), and before
+        # pypdf 4.1.0 str() of a reference gave "IndirectObject(9, 0, ...)" - the text was not read, the file passed.
+        p_ref = write("annot_ref_text.pdf", _sample_pdf(_sample_objs(annots=b" /Annots [8 0 R]", extra=[
+            b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents 9 0 R >>",
+            b"<" + ("note: host " + _S_LAN).encode("ascii").hex().encode() + b">"]))[0])
+        expect("an annotation whose text is a reference to a hex string with a private address in it", p_ref, "refused", "ipv4-address")
+        # ... so a pypdf whose str() of a reference does not give the text (pypdf 3.5.0 to 4.0.2 - they have
+        # PdfReader.attachments) is named with the version that is needed, before it reads anything: the installed pypdf
+        # with the __str__ of its IndirectObject taken away for the case, and a stand-in that says it is 4.0.2
+        if "pypdf" in readers:
+            import pypdf as _pypdf_real
+            ind = _pypdf_real.generic.IndirectObject
+            own_str = ind.__dict__.get("__str__")
+            if own_str is not None:
+                del ind.__str__
+            try:
+                got = verdict(p_ref, "pypdf")
+            finally:
+                if own_str is not None:
+                    ind.__str__ = own_str
+            good = own_str is not None and got[0] == "cannot" and ("pypdf %s or later" % PYPDF_MIN) in got[1] and "IndirectObject" in got[1]
+            say("  %-4s  the installed pypdf, its str() of a reference made as before 4.1.0: %s, naming pypdf %s"
+                % ("ok" if good else "FAIL", got[0], PYPDF_MIN))
+            if not good:
+                problems.append("a pypdf whose str() of a reference does not give the text: %s (expected an error that names "
+                                "pypdf %s, before the file is read)" % (got, PYPDF_MIN))
+
+        class _RefOfOld(object):                    # IndirectObject as pypdf 3.5.0 - 4.0.2 had it: no __str__ of its own
+            def __init__(self, idnum, generation, pdf):
+                self.idnum, self.generation, self.pdf = idnum, generation, pdf
+
+            def get_object(self):
+                return self.pdf.get_object(self)
+
+            def __repr__(self):
+                return "IndirectObject(%r, %r, %d)" % (self.idnum, self.generation, id(self.pdf))
+
+        class _MidReader(_OldReader):
+            attachments = property(lambda self: {})
+        keep = {m: sys.modules.get(m, "absent") for m in ("fitz", "pypdf")}
+        sys.modules["fitz"] = None
+        sys.modules["pypdf"] = type(sys)("pypdf")
+        sys.modules["pypdf"].PdfReader = _MidReader
+        sys.modules["pypdf"].__version__ = "4.0.2"
+        sys.modules["pypdf"].generic = type(sys)("pypdf.generic")
+        sys.modules["pypdf"].generic.IndirectObject = _RefOfOld
+        sys.modules["pypdf"].generic.TextStringObject = str
+        try:
+            got = verdict(p_ref, "pypdf")
+        finally:
+            for m, v in keep.items():
+                if v == "absent":
+                    del sys.modules[m]
+                else:
+                    sys.modules[m] = v
+        good = got[0] == "cannot" and ("pypdf %s or later" % PYPDF_MIN) in got[1] and "4.0.2" in got[1] and "IndirectObject" in got[1]
+        say("  %-4s  a pypdf 4.0.2 (PdfReader.attachments, and a str() of a reference that does not give the text): %s, naming pypdf %s"
+            % ("ok" if good else "FAIL", got[0], PYPDF_MIN))
+        if not good:
+            problems.append("a pypdf 4.0.2: %s (expected an error that names pypdf %s)" % (got, PYPDF_MIN))
+        # (2026-12-12) the branches of _pypdf_parts that fail closed (external audit 5.2.3): what pypdf cannot read as the
+        # PDF reference describes it stops the gate - it is not skipped. PyMuPDF reads these files its own way.
+        def expect_pypdf(what, path, want, needle):
+            if "pypdf" not in readers:
+                say("  SKIP  %s: pypdf is not installed" % what)
+                return
+            got, kinds, _how = verdict(path, "pypdf")
+            good = got == want and needle in (kinds if want == "refused" else str(kinds))
+            say("  %-4s  %s (pypdf): %s" % ("ok" if good else "FAIL", what, got))
+            if not good:
+                problems.append("%s, read with pypdf: %s %s (expected %s, %s)" % (what, got, kinds, want, needle))
+
+        note = b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (a note) >>"
+        for what, an, extra, needle in (
+                ("/Annots that is a dictionary behind a reference, not an array", b" /Annots 8 0 R", [note], "is not an array"),
+                ("/Annots that is a number, not an array", b" /Annots 5", [], "is not an array"),
+                ("an element of /Annots that is a string behind a reference, not a dictionary", b" /Annots [8 0 R]",
+                 [b"(a note)"], "is not a dictionary"),
+                ("an element of /Annots that is a number, not a dictionary", b" /Annots [42]", [], "is not a dictionary")):
+            pa = write("annots_bad_%d.pdf" % len(os.listdir(tmp)), _sample_pdf(_sample_objs(annots=an, extra=extra))[0])
+            expect_pypdf(what, pa, "cannot", needle)
+        objs = _sample_objs(xmp=b"")
+        objs[5] = b"<< /Type /Metadata /Subtype /XML >>"
+        expect_pypdf("/Metadata that is a dictionary, not a stream", write("meta_dict.pdf", _sample_pdf(objs)[0]),
+                     "cannot", "is not a stream")
+        got = verdict(p, "pdfminer")
+        good = got[0] == "cannot" and "unknown PDF reader" in got[1]
+        say("  %-4s  a reader of another name ('pdfminer') asked for: %s" % ("ok" if good else "FAIL", got[0]))
+        if not good:
+            problems.append("an unknown reader name: %s (expected an error, not a reader chosen in its place)" % (got,))
+        # UTF-8 XMP behind /ASCIIHexDecode (which the stream pass does not decode): a credential after a Cyrillic word
+        # is found only when the reader's XMP is read as UTF-8; the same XMP without the credential passes
+        for what, desc, want in (("UTF-8 XMP metadata behind /ASCIIHexDecode with a credential after a Cyrillic word",
+                                  cyr + cred + ".", "refused"),
+                                 ("UTF-8 XMP metadata behind /ASCIIHexDecode, Cyrillic text only (clean)", cyr, "ok")):
+            hexed = _sample_xmp(desc).hex().encode() + b">"
+            objs = _sample_objs(xmp=b"")
+            objs[5] = (b"<< /Length %d /Filter /ASCIIHexDecode /Type /Metadata /Subtype /XML >>\nstream\n" % len(hexed)
+                       + hexed + b"\nendstream")
+            expect(what, write("xmp_utf8_hex_%s.pdf" % want, _sample_pdf(objs)[0]), want, "token" if want == "refused" else None)
         # the old rule stays: a stream whose first 4000 bytes are ASCII and the rest binary is still read; binary is not
         tail = bytes(range(128, 256)) * 40
         st = _stream_texts(b"BT (" + _S_DOC.encode() + b") Tj ET " * 600 + tail)
