@@ -1690,11 +1690,13 @@ runs with isolation `none` and says so in the rows it produces.
   and `CapBnd` - are recorded as unverified; a full run and a `checker.py` replay
   through containers; a command that overruns (CPU read from the container, then removal by
   name; a starved `run_tests` is retried, one that worked is not; each of these 2 s cases is
-  judged by what the fake client did - a try whose container the fake never created, as on a
-  loaded machine, is set aside and made once more with 20 s, a container it did create never
-  is, and part F4c proves this on every run with the first `run` of each case slower than the
-  limit and the second try given 10 s); each row of the table in
-  "Isolation" by itself - no container id, exit code 125 before and after creation, exit code
+  judged by what the fake client did - a try that lasted its limit (each `docker run` client
+  given and running at least 90% of it) and whose container the fake never created, as on a
+  loaded machine, is set aside and made once more with 20 s; a container it did create never
+  is, nor a try whose client the harness ended early, and the try that is kept must have
+  lasted its limit; part F4c proves this on every run with the first `run` of each case
+  slower than the limit, the next try given 5 s and 20 s only if 5 s was not enough); each
+  row of the table in "Isolation" by itself - no container id, exit code 125 before and after creation, exit code
   127 and 126 with docker's own message after creation (for 127 also `run_tests`, the hidden
   battery of the reference and the checker's replay), exit code 125 with `error waiting for
   container` after the command ran (also for the hidden battery of the reference), the

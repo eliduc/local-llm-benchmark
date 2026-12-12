@@ -1825,8 +1825,9 @@ class FakeDocker:
         with open(self.slow_mark, "w"):
             pass
 
-    def slow_spent(self):
-        """Did a `run` take the slowness arm_slow() armed?  Disarms in any case."""
+    def disarm_slow(self):
+        """Disarm.  -> whether a `run` took the slowness arm_slow() armed - for the record only: on a machine that is
+        really loaded the harness may kill a client that has not even got as far as the marker, which is the same case."""
         if os.path.exists(self.slow_mark):
             os.remove(self.slow_mark)
             return False
@@ -1893,10 +1894,13 @@ def run_shape(entry):
 
 
 OVERRUN_RETRY_S = 20    # the limit of the one more try when the container of a 2 s try was never created
-LOADED_RETRY_S = 10     # the same in part F4c, whose first tries are slowed on purpose (see check_overrun_loaded)
+LOADED_RETRY_S = 5      # part F4c: its first tries are slowed on purpose - the next try gets 5 s, and 20 s only if 5 s
+                        # was not enough either (see check_overrun_loaded)
+LASTED_SHARE = 0.9      # a try "lasted its limit" when each of its `docker run` clients was given and ran at least this
+                        # share of it (overrun_try; a wait may end a clock tick early)
 
 
-def overrun_try(fake, iso, call, what, limit=2, retry_s=OVERRUN_RETRY_S, retry=True, arm=False):
+def overrun_try(fake, iso, call, what, limit=2, retries=(OVERRUN_RETRY_S,), retry=True, arm=False):
     """One call of part F4 whose command overruns a short limit, judged by what HAPPENED - not by what the harness said.
 
     On a loaded machine the fake client may not even have started when `limit` seconds end; the harness then rightly
@@ -1904,56 +1908,86 @@ def overrun_try(fake, iso, call, what, limit=2, retry_s=OVERRUN_RETRY_S, retry=T
     happened is read from the fake: the harness removes every container whose command overran (`rm -f NAME`) and asks
     one it takes for created for its CPU time (`exec`) or its state (`inspect`); the fake lists the containers it did
     create (FakeDocker.created).  A container removed after the limit that the fake never created and the harness
-    never asked about was never created.  Such a try is set aside - its containers are removed by name
-    (Isolation.sweep), the fake's log is emptied - and `call` runs ONCE more, with `retry_s`; everything is asserted
-    against the try that is kept.  A container the fake DID create is never a reason for another try, whatever the
-    harness made of it: a harness that takes it for "not created" (or takes any other wrong branch) fails its check.
+    never asked about was never created.  A try is set aside only if that happened AND the try lasted its limit: its
+    containers are removed by name (Isolation.sweep), the fake's log is emptied, and `call` runs once more with the
+    next limit of `retries`; everything is asserted against the try that is kept.  So neither the harness's wording
+    nor a quick end is a reason for another try: a container the fake DID create never is, whatever the harness made
+    of it (a harness that takes it for "not created", or takes any other wrong branch, fails its check), and a harness
+    that ends the docker client before the limit - before the fake could create anything - is judged on that try.
+    "Lasted its limit" is measured on the docker clients themselves, not on the whole call (whose admin commands
+    after the kill take longer on a loaded machine): while `call` runs, harness.run_process is watched, and every
+    `docker run` client of the try must have been given at least LASTED_SHARE of the limit and have run that long.
     call(limit) -> anything; an IsolationError is caught and returned as `err`.  retry=False: one try only (the case
     whose outcome IS a container that was never created).  arm=True: the first `run` of the first try starts later
     than the limit (FakeDocker.arm_slow) - the loaded machine, on purpose.
     -> dict(result, err, calls and never (of the kept try: what the fake received, the containers never created),
-            retried, first (the try set aside: its error and the commands the fake received), aside and aside_calls
-            (its containers, what removing them sent), slow (armed: was the armed `run` slowed))"""
+            clients, lasted and took (of the kept try: (timeout given, seconds run) of each `docker run` client, whether
+            each reached LASTED_SHARE of the limit, the seconds of the whole call),
+            retried, first (the first try set aside: its error, the commands the fake received, its clients),
+            aside and aside_calls (the containers of every try set aside, what removing them sent),
+            slow (armed, for the record: whether the armed `run` got as far as its slowness))"""
     out = {"retried": False, "first": None, "aside": [], "aside_calls": [], "slow": None}
     fake.created(clear=True)
-    for n, lim in enumerate((limit, retry_s)):
+    limits = (limit,) + (tuple(retries) if retry else ())
+    real_run_process = harness.run_process
+    clients = []
+
+    def watched(cmd, cwd, timeout, env=None):
+        t = time.monotonic()
+        try:
+            return real_run_process(cmd, cwd, timeout, env=env)
+        finally:
+            if list(cmd[1:2]) == ["run"]:
+                clients.append((timeout, round(time.monotonic() - t, 2)))
+    for n, lim in enumerate(limits):
         before = len(iso.overran)
+        del clients[:]
         if arm and n == 0:
             fake.arm_slow()
+        t0 = time.monotonic()
+        harness.run_process = watched
         try:
             result, err = call(lim), None
         except harness.IsolationError as e:
             result, err = None, str(e)
+        finally:
+            harness.run_process = real_run_process
+        took = time.monotonic() - t0
         calls, made = fake.calls(clear=True), set(fake.created(clear=True))
         if arm and n == 0:
-            out["slow"] = fake.slow_spent()
+            out["slow"] = fake.disarm_slow()
         asked = {c[1] for c in calls if c[0] == "exec" and len(c) > 1} | {c[-1] for c in calls if c[0] == "inspect"}
         never = [c[-1] for c in calls if c[:2] == ["rm", "-f"] and c[-1] not in made and c[-1] not in asked]
-        out.update(result=result, err=err, calls=calls, never=never)
-        if n or not never or not retry:
+        lasted = bool(clients) and all(given >= LASTED_SHARE * lim and ran >= LASTED_SHARE * lim for given, ran in clients)
+        out.update(result=result, err=err, calls=calls, never=never, clients=list(clients), lasted=lasted,
+                   took=round(took, 2))
+        if n == len(limits) - 1 or not never or not lasted:
             return out
         # set the try aside: ITS containers are removed by name; those of earlier calls stay listed for their own check
-        out["first"] = {"err": err, "calls": [c[0] for c in calls]}
+        if out["first"] is None:
+            out["first"] = {"err": err, "calls": [c[0] for c in calls], "clients": list(clients)}
         keep, iso.overran = iso.overran[:before], iso.overran[before:]
-        out["aside"] = iso.sweep()
+        out["aside"] += iso.sweep()
         iso.overran = keep
-        out["aside_calls"] = fake.calls(clear=True)
+        out["aside_calls"] += fake.calls(clear=True)
         fake.created(clear=True)
         out["retried"] = True
-        if not arm:
+        if not (arm and n == 0):
             note("(%s: the container of the %g s try was never created - a loaded machine; tried once more with %g s)"
-                 % (what, limit, retry_s))
+                 % (what, lim, limits[n + 1]))
     return out
 
 
-def through_retry(t, arm):
-    """Armed (part F4c): the first try was slowed, its container never created, set aside and removed by name, and the
-    try that is kept is the second.  Not armed: nothing more to hold (a loaded machine may or may not have caused one)."""
-    return not arm or bool(t["slow"] and t["retried"] and t["aside"]
-                           and t["aside_calls"] == [["rm", "-f", n] for n in t["aside"]])
+def kept_right(t, arm):
+    """What every overrun check holds of overrun_try's result besides its own branch: the try that is kept lasted its
+    limit (the command hangs; a harness that ended the docker client early took a wrong branch), and - armed, part
+    F4c - the slowed first try was set aside: its containers never created, removed by name, a later try kept.  Not
+    armed, nothing more: a loaded machine may or may not have caused a try to be set aside."""
+    return bool(t["lasted"]) and (not arm or bool(t["retried"] and t["aside"]
+                                                  and t["aside_calls"] == [["rm", "-f", n] for n in t["aside"]]))
 
 
-def check_overrun_run(fake, work, t1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""):
+def check_overrun_run(fake, work, t1, arm=False, retries=(OVERRUN_RETRY_S,), tag=""):
     """Part F4 (armed: F4c): the wall clock ends a command - one iso.run, run_tests in its two cases, and the sweep at the
     end of a batch.  Each call goes through overrun_try.  -> the Isolation object (F4 goes on with it)."""
     fake.mode("ok")
@@ -1961,15 +1995,15 @@ def check_overrun_run(fake, work, t1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""
     fake.calls(clear=True)
     fake.mode("hang", cpu_usec=150000)
     one = overrun_try(fake, iso, lambda limit: iso.run(["{python}", "-B", "show.py"], work, limit), tag + "iso.run",
-                      arm=arm, retry_s=retry_s)
+                      arm=arm, retries=retries)
     res, seen = one["result"] or {}, one["calls"]
     name = seen[0][3] if seen and seen[0][:3] == ["run", "--rm", "--name"] else None
     check(one["err"] is None and res.get("timed_out") and res.get("cpu_s") == 0.15 and name and name.startswith("agentic_")
           and len(seen) == 3 and seen[1] == ["exec", name, "cat", "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/cpuacct/cpuacct.usage"]
-          and seen[2] == ["rm", "-f", name] and through_retry(one, arm),
+          and seen[2] == ["rm", "-f", name] and kept_right(one, arm),
           tag + "docker: when the wall clock ends a command the docker client is killed, the CONTAINER is asked for the CPU "
           "time it used (its cgroup) and is then removed by name - killing the client alone would leave it running",
-          (one["err"], res.get("timed_out"), res.get("cpu_s"), [c[:3] for c in seen], one["slow"], one["first"]))
+          (one["err"], res.get("timed_out"), res.get("cpu_s"), [c[:3] for c in seen], one["clients"], one["first"]))
     quick = copy.deepcopy(t1)
     ws = harness.Workspace(quick["files"])
 
@@ -1977,9 +2011,9 @@ def check_overrun_run(fake, work, t1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""
         quick["visible_timeout_s"] = limit
         return harness.run_visible_tests(quick, ws, isolation=iso)
     try:
-        starved = overrun_try(fake, iso, visible, tag + "run_tests after 0.15 CPU seconds", arm=arm, retry_s=retry_s)
+        starved = overrun_try(fake, iso, visible, tag + "run_tests after 0.15 CPU seconds", arm=arm, retries=retries)
         fake.mode("hang", cpu_usec=5000000)
-        worked = overrun_try(fake, iso, visible, tag + "run_tests after 5 CPU seconds", arm=arm, retry_s=retry_s)
+        worked = overrun_try(fake, iso, visible, tag + "run_tests after 5 CPU seconds", arm=arm, retries=retries)
     finally:
         ws.cleanup()
     text, res = starved["result"] or ("", {})
@@ -1987,11 +2021,11 @@ def check_overrun_run(fake, work, t1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""
     starved_seen, worked_seen = [c[0] for c in starved["calls"]], [c[0] for c in worked["calls"]]
     check(text.startswith("TIMEOUT") and res.get("retried") is True and starved_seen == ["run", "exec", "rm"] * 2
           and text2.startswith("TIMEOUT") and not res2.get("retried") and res2.get("cpu_s") == 5.0
-          and worked_seen == ["run", "exec", "rm"] and through_retry(starved, arm) and through_retry(worked, arm),
+          and worked_seen == ["run", "exec", "rm"] and kept_right(starved, arm) and kept_right(worked, arm),
           tag + "docker: a run_tests timeout after 0.15 CPU seconds in the container is tried once more (a start that never "
           "got going), one after 5 CPU seconds is not (the tests really hang)",
           (starved["err"], worked["err"], res.get("retried"), res2.get("retried"), res2.get("cpu_s"), starved_seen,
-           worked_seen, starved["slow"], starved["first"], worked["slow"], worked["first"]))
+           worked_seen, starved["clients"], starved["first"], worked["clients"], worked["first"]))
     overran = list(iso.overran)
     kept = [c[-1] for t in (one, starved, worked) for c in t["calls"] if c[:2] == ["rm", "-f"]]
     swept = iso.sweep()
@@ -2003,7 +2037,7 @@ def check_overrun_run(fake, work, t1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""
     return iso
 
 
-def check_overrun_waits(fake, iso, work, t1, sol1, arm=False, retry_s=OVERRUN_RETRY_S, tag=""):
+def check_overrun_waits(fake, iso, work, t1, sol1, arm=False, retries=(OVERRUN_RETRY_S,), tag=""):
     """Part F4b (armed: F4c): the wall clock ends a command - a verdict only if the daemon says the container is (still)
     running; and a hidden battery whose container was not running at its limit.  Each call goes through overrun_try."""
     fake.mode("ok")
@@ -2017,37 +2051,39 @@ def check_overrun_waits(fake, iso, work, t1, sol1, arm=False, retry_s=OVERRUN_RE
     for mode, fragment, calls, result in waits:
         fake.mode(mode)
         t = overrun_try(fake, iso, lambda limit: iso.run(["{python}", "-B", "show.py"], work, limit),
-                        "%sdocker overrun [%s]" % (tag, mode), retry=mode != "hang_not_created", arm=arm, retry_s=retry_s)
+                        "%sdocker overrun [%s]" % (tag, mode), retry=mode != "hang_not_created", arm=arm, retries=retries)
         err, res, seen = t["err"], t["result"], [c[0] for c in t["calls"]]
         if mode == "hang_not_created":
             # the container that was never created IS this case: the try is kept as it came - with the fake's `run` in
-            # the log, or without it (a fake the machine had not started within the limit never wrote it; armed, it did not)
-            right = (seen in (calls, calls[1:]) and len(t["never"]) == 1 and not t["retried"]
-                     and (not arm or (t["slow"] and seen == calls[1:])))
+            # the log, or without it (a fake the machine had not started within the limit never wrote it; armed, the
+            # fake never gets as far as writing it, whether the arm or the machine held it back).  It must still have
+            # lasted its limit: a harness that ended the client early would produce the same log.
+            right = (seen in (calls, calls[1:]) and len(t["never"]) == 1 and not t["retried"] and kept_right(t, False)
+                     and (not arm or seen == calls[1:]))
         else:
-            right = seen == calls and through_retry(t, arm)
+            right = seen == calls and kept_right(t, arm)
         if fragment:
             check(err is not None and err.startswith("isolation failure: ") and fragment in err and right,
                   tag + "docker overrun [%s]: the wall clock ended the command and the daemon does not say that the "
                   "container was running - IsolationError (a container start slower than the limit, or a lost daemon), not "
                   "'too slow' (harness 1.4: a timeout verdict with an unknown CPU time)" % mode,
-                  (err, seen, t["never"], t["slow"], t["first"]))
+                  (err, seen, t["never"], t["clients"], t["first"]))
         else:
             check(err is None and res["timed_out"] and (res["cpu_s"] is None) == (mode == "hang_no_cgroup") and right,
                   tag + "docker overrun [%s]: a container that IS running when its limit ends is code that takes too long - %s"
-                  % (mode, result), (err, res, seen, t["slow"], t["first"]))
+                  % (mode, result), (err, res, seen, t["clients"], t["first"]))
     slow = copy.deepcopy(t1)
     fake.mode("hang_gone")
 
     def hidden(limit):
         slow["hidden"]["timeout_s"] = limit
         return harness.run_hidden(slow, sol1, isolation=iso)
-    t = overrun_try(fake, iso, hidden, tag + "docker overrun of a hidden battery", arm=arm, retry_s=retry_s)
+    t = overrun_try(fake, iso, hidden, tag + "docker overrun of a hidden battery", arm=arm, retries=retries)
     check(t["err"] is not None and "was not running" in t["err"]
-          and [c[0] for c in t["calls"]] == ["run", "exec", "inspect", "rm", "version"] and through_retry(t, arm),
+          and [c[0] for c in t["calls"]] == ["run", "exec", "inspect", "rm", "version"] and kept_right(t, arm),
           tag + "docker overrun: a hidden battery whose container was not running at the limit is no verdict (harness 1.4: "
           "'killed after 2 s of wall clock (? CPU seconds used ...): too slow' - a FAIL of the reference answer)",
-          (t["err"], t["result"] and t["result"]["reason"], [c[0] for c in t["calls"]], t["slow"], t["first"]))
+          (t["err"], t["result"] and t["result"]["reason"], [c[0] for c in t["calls"]], t["clients"], t["first"]))
     iso.sweep()
     fake.calls(clear=True)
     fake.mode("ok")
@@ -2057,17 +2093,21 @@ def check_overrun_loaded(fake, work, t1, sol1):
     """Part F4c: the overrun checks of F4 and F4b once more on a loaded machine, made on purpose: before each call the
     fake is armed (FakeDocker.arm_slow), so the first `run` it receives starts after the 2 s limit - before it has even
     logged its command line.  Each case must still come out on its own branch, through the one more try of
-    overrun_try: the slowed try is set aside, its container removed by name, and the second try is the one asserted.
+    overrun_try: the slowed try is set aside, its container removed by name, and a later try is the one asserted.
     hang_not_created keeps its slowed try (a container never created is that case) - without `run` in the log.
-    The second try gets LOADED_RETRY_S, not OVERRUN_RETRY_S: the commands of these cases hang, so each second try
-    lasts its whole limit; 10 s is still five times the limit and more than the selftest allows elsewhere for a
-    process to start (part C4: a 3 s limit, ended within 8 s)."""
+    What is held is what the harness did with a client that had not created its container, not whether the fake got
+    as far as the arm: on a machine that is really loaded the harness may kill the client before it has even read its
+    marker (FakeDocker.disarm_slow says which, for the record) - the same case, judged the same way.
+    The next try gets LOADED_RETRY_S, and OVERRUN_RETRY_S only if that was not enough either: the commands of these
+    cases hang, so each kept try lasts its whole limit, and F4c runs on every run (--quick too).  5 s is two and a
+    half times the 2 s limit, and a fake on an idle machine creates its container well within one second."""
     section("F4c docker: the same overruns on a loaded machine - the fake's first `run` of each call starts after the 2 s "
             "limit (FAKE_DOCKER_SLOW_FIRST)")
-    check_overrun_run(fake, work, t1, arm=True, retry_s=LOADED_RETRY_S, tag="loaded machine: ")
+    ladder = (LOADED_RETRY_S, OVERRUN_RETRY_S)
+    check_overrun_run(fake, work, t1, arm=True, retries=ladder, tag="loaded machine: ")
     fake.mode("ok")
     iso = harness.Isolation("docker", image="img:loaded", docker=fake.exe).preflight()
-    check_overrun_waits(fake, iso, work, t1, sol1, arm=True, retry_s=LOADED_RETRY_S, tag="loaded machine: ")
+    check_overrun_waits(fake, iso, work, t1, sol1, arm=True, retries=ladder, tag="loaded machine: ")
 
 
 def check_isolation(doc, index, tests_file):
