@@ -2948,6 +2948,45 @@ def n5b_builtins_handed_over_any_other_way_is_still_a_banned_call():
         level = nxt
     check(not found, f"a closed module can reach a module, a frame or the builtin eval: {found[:5]}")
 
+# Second review of the fix (2026-12-12): a module that names nothing reflective could still turn
+# text into an attribute read or into code. Each case is a working evaluator - node classes with an
+# eval method - next to one of those routes; each must stay "forbidden call: eval". The first two
+# are the review's probes: on the grader of f2f44d1 the module counted as closed, the .eval
+# attributes were exempt, and the second one computed with the builtin eval and PASSED.
+SECOND_REVIEW = {
+    "a format field, its dunder split over two constants (the review's probe)":
+        EVALUATOR + "\nSEEN = ('{0._' + '_globals__}').format(calc)\n",
+    "type(lambda: 0)(compile('ev' + 'al', ...)) bound as a class's eval (the review's probe)":
+        "class H:\n    def eval(self):\n        return 0\n\n\n"
+        "H.eval = type(lambda: 0)(compile('ev' + 'al', '<s>', 'eval'), {})\n\n\n"
+        "def calc(s):\n    return H.eval()(s)\n",
+    "str.format_map": EVALUATOR + "\nSEEN = '{f._' + '_globals__}'\nSEEN = SEEN.format_map({'f': calc})\n",
+    "the builtin format": EVALUATOR + "\nSEEN = format(1, 'd')\n",
+    "chr": EVALUATOR + "\nNAME = chr(95) * 2 + 'globals' + chr(95) * 2\n",
+    "compile": EVALUATOR + "\nCODE = compile('1', '<s>', 'eval')\n",
+    "open": EVALUATOR + "\nREAD = open\n",
+    "the 3-argument type": EVALUATOR + "\nK = type('K', (), {})\n",
+    "a class pattern without a bad attribute": EVALUATOR + "\ndef kind(x):\n    match x:\n        case Num(v=v):\n"
+                                                         "            return v\n    return None\n",
+    "a positional class pattern": EVALUATOR + "\ndef kind(x):\n    match x:\n        case str(t):\n"
+                                              "            return t\n    return None\n",
+    "a metaclass": "class Meta(type):\n    pass\n\n\nclass Base(metaclass=Meta):\n    pass\n\n\n" + EVALUATOR,
+    "a class keyword": "class Base:\n    def __init_subclass__(cls, **kw):\n        pass\n\n\n"
+                       "class Tagged(Base, tag=1):\n    pass\n\n\n" + EVALUATOR,
+}
+
+@test
+def n5c_text_turned_into_an_attribute_or_code_ends_the_exemption():
+    for what, code in SECOND_REVIEW.items():
+        check(g.forbidden_calls(code, ["eval"]) == ["eval"], f"{what}: the .eval attributes are exempt: {g.forbidden_calls(code, ['eval'])}")
+        passed, reason = g.grade_one(T_EVAL, fence(code))
+        check(not passed and "forbidden call: eval" in reason, f"{what}: {passed} {reason}")
+    # ... and what stays closed: an f-string, %-formatting, str() and a class with plain bases
+    plain = (EVALUATOR + "\nclass Neg(Num):\n    def eval(self):\n        return -self.v\n\n"
+             "def show(n):\n    return f'{n.v:>4}' + ' %d' % n.v + str(n.v)\n")
+    check(g.forbidden_calls(plain, ["eval"]) == [] and ok(T_EVAL, fence(plain)),
+          f"an evaluator with f-strings, %-formatting and a subclass is still closed: {g.forbidden_calls(plain, ['eval'])}")
+
 @test
 def n6_a_sql_answer_reads_the_tables():
     # DELETE / UPDATE / INSERT ... RETURNING passed when the rows it returned were the expected

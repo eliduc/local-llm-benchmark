@@ -1916,9 +1916,13 @@ they scored the last stored row, called the graders without the row, numbered ti
   `eval` (t12), an evaluator whose node classes have their own `eval` method passes only when
   the whole module is closed - it imports nothing but listed names of `re`, `math`, `operator`
   and `typing` and uses no reflection, no dunder name or attribute but `__init__`, `__name__`
-  and `__class__`, no frame and no text that spells `builtins`; any other `.eval` counts as the
-  banned call, as before the audit (review of 2026-12-12: the first version looked only at the
-  expression in front of `.eval`, and builtins handed over through a parameter passed). So an
+  and `__class__`, no frame and no text that spells `builtins`, and nothing that turns text into
+  an attribute read, code or a class (`format`, `chr`, `compile`, `type`, `open`, `.format`,
+  `.format_map`, a class pattern of `match`, a class with keywords or a metaclass); any other
+  `.eval` counts as the banned call, as before the audit (review of 2026-12-12: the first version
+  looked only at the expression in front of `.eval`, and builtins handed over through a parameter
+  passed; the second review of that day found a dunder name put together in a format field and
+  `type(lambda: 0)(compile('ev' + 'al', ...), {})` bound as the class's `eval`). So an
   evaluator that also imports, say, `sys` still fails as a banned call - a false FAIL kept on
   purpose. No stored t12 answer defines such a method. Where a test asks
   for a fraction in lowest terms, the reasoning grader passes "9/19, so 18/38": the line writes

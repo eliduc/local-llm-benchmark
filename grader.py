@@ -1026,8 +1026,13 @@ def forbidden_calls(code: str, names):
     (_closed_module): it imports nothing but a few listed names of re, math, operator and
     typing, and names nothing that can reach the builtins module - no reflection (getattr,
     vars, globals, ...), no dunder name or attribute but __name__ / __init__ / __class__, no
-    frame or code attribute, no string that spells "builtins" or a dunder name. In such a module
-    no expression can be the builtins module, so "node.eval()" calls the model's own method. An
+    frame or code attribute, no string that spells "builtins" or a dunder name; and nothing that
+    turns text into an attribute read, code or a class: no format, chr, compile, type or open,
+    no .format / .format_map, no class pattern of `match`, no class with keywords or a metaclass
+    (second review of the fix, 2026-12-12: "{0._" + "_globals__}".format(f) reads a dunder whose
+    name no constant holds, and type(lambda: 0)(compile('ev' + 'al', ...), {}) bound as a class's
+    eval method hands out the builtin). In such a module no expression can be the builtins
+    module, so "node.eval()" calls the model's own method. An
     expression evaluator (t12, the one task with forbid_calls) naturally gives its node classes
     an eval method, and that was a FAIL for "forbidden call: eval" (external audit of 2026-12-11,
     6.1; no stored answer has the shape).
@@ -1077,14 +1082,20 @@ _CLOSED_IMPORTS = {
                         "Union".split()),
 }
 # names a closed module may not use: each reaches the builtins module, a module or a frame by name,
-# or runs text (eval and exec count as banned calls in any case)
+# or runs text (eval and exec count as banned calls in any case) - and, since the review of
+# 2026-12-12, the five that read an attribute named by text or build code and classes from text:
+# format (a format field "{0.attr}" reads the attribute it names, and the name can be put together
+# from pieces that hold no dunder: "{0._" + "_globals__}"), chr (text from numbers), compile and
+# type (type(f)(compile(...), {}) makes a function out of text, the 3-argument type a class out of a
+# dict of text), open
 _REFLECTIVE = frozenset("builtins getattr setattr delattr vars globals locals breakpoint exec eval "
-                        "importlib import_module sys inspect".split())
-# attributes a closed module may not read: dunders but these three, frames and code objects, and two
-# names under which modules hand on other modules (`sys.modules`, `x.builtins`)
+                        "importlib import_module sys inspect format chr compile type open".split())
+# attributes a closed module may not read: dunders but these three, frames and code objects, two
+# names under which modules hand on other modules (`sys.modules`, `x.builtins`), and the two string
+# methods that read attributes named in their format fields (str.format, str.format_map)
 _DUNDER_ALLOWED = frozenset(("__init__", "__name__", "__class__"))
 _FRAME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
-_REACHING_ATTRS = frozenset(("builtins", "modules"))
+_REACHING_ATTRS = frozenset(("builtins", "modules", "format", "format_map"))
 _DUNDER_TEXT = re.compile(r"__\w+__")
 
 
@@ -1131,9 +1142,13 @@ def _closed_module(tree):
         elif isinstance(n, ast.Attribute):
             if bad_attr(n.attr):
                 return False
-        elif isinstance(n, getattr(ast, "MatchClass", ())):     # `case C(attr=...)` reads attributes by name
-            if any(bad_attr(a) for a in n.kwd_attrs):
-                return False
+        elif isinstance(n, getattr(ast, "MatchClass", ())):
+            # `case C(attr=...)` reads attributes by name, `case C(x)` the ones C.__match_args__ names
+            # (text a class can be given): any class pattern, not only one that names a bad attribute
+            # (review of 2026-12-12)
+            return False
+        elif isinstance(n, ast.ClassDef) and n.keywords:
+            return False                        # `class C(metaclass=M)`, `class C(B, x=...)`: code runs on the class
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
             if "builtins" in n.value or any(m != "__main__" for m in _DUNDER_TEXT.findall(n.value)):
                 return False
