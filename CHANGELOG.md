@@ -30,7 +30,10 @@ reproduced; what was found real is fixed, and what was not is answered in the do
   a PDF (pypdf 4.1.0 or later), and `repo_guard.py` finds a live head written with escaped
   letters, also on a line with an allowed one. The site is access-restricted since 2026-12-11
   (Cloudflare Access); step 9 of `publish.ps1` asks the origin over ssh for the served files and
-  the public address only for the access gate.
+  the public address only for the access gate. Its first real run stopped on reading ssh's
+  output while a ProxyCommand child still held the file; the output is now read with shared
+  access. A docker-overrun check of the agentic selftest no longer depends on the load of
+  the machine.
 - **The answer to the auditor**: `AUDIT_RESPONSE_2026-12-12.md` (in Russian) - every claim,
   its verdict and its state, what we found in our own fixes, and what stays open.
 
