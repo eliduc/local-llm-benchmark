@@ -87,6 +87,21 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = "") {
   }
 }
 
+# Files that the public repository does not hold, on purpose (.gitignore): gen_okf.py builds the local knowledge
+# bundle next to the coordinator's private notes; selftest_runners.ps1 and its staged copy are held back; the
+# folder wtf_oracles\ is not published. In a clone of the repository they are absent, and the checks that need
+# them are SKIPPED - each with its reason, counted and named again at the end - instead of failing. In the
+# working folder of the benchmark all of them are there, so nothing is skipped and every check runs.
+$NotInRepo = @("gen_okf.py", "selftest_runners.ps1", "_staging_runners_v2\selftest_runners.ps1", "wtf_oracles\selftest_wtf.py")
+$Absent = @($NotInRepo | Where-Object { -not (Test-Path -LiteralPath (Join-Path $BenchReal $_) -PathType Leaf) })
+$script:Skipped = @()
+function Skip([string]$Name, [string]$Reason) {
+  $script:Skipped += $Name
+  Write-Output ("  SKIP  " + $Name + " - " + $Reason)
+}
+$WhyAbsent = "not in this copy: the public repository leaves it out on purpose (see .gitignore)"
+if ($Absent.Count) { Write-Output ("Files kept out of the public repository and absent here: {0}. The checks that need them are skipped." -f ($Absent -join ", ")) }
+
 $Root = Join-Path ([IO.Path]::GetTempPath()) ("selftest_publish_" + $PID)
 if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
 $null = New-Item -ItemType Directory -Force -Path $Root
@@ -408,7 +423,15 @@ $py = @($entries | Where-Object { $_.kind -eq "python" -and $_.path -notmatch '^
 $v2 = @($entries | Where-Object { $_.kind -eq "python" -and $_.path -match '^v2\\[a-z_]+\\selftest\.py$' })
 $v2root = @($entries | Where-Object { $_.kind -eq "python" -and $_.path -match '^v2\\selftest[a-z0-9_]*\.py$' })
 $ps = @($entries | Where-Object { $_.kind -eq "powershell" })
-Check "-ListSelftests prints the set and ends with exit code 0: every listed file exists and no selftest file on disk is missing from the list" (($code -eq 0) -and ($out -match "Every listed file exists; no selftest file on disk is missing from the list")) $out
+$absentListed = @($Absent | Where-Object { $out -match ("(?m)^\s+\d+\.\s+\S+\s+" + [regex]::Escape($_) + "\s*$") })
+if ($absentListed.Count -eq 0) {
+  Check "-ListSelftests prints the set and ends with exit code 0: every listed file exists and no selftest file on disk is missing from the list" (($code -eq 0) -and ($out -match "Every listed file exists; no selftest file on disk is missing from the list")) $out
+} else {
+  Skip "-ListSelftests ends with exit code 0" ("the listed file(s) {0}: {1}" -f ($absentListed -join ", "), $WhyAbsent)
+  $probs = @([regex]::Matches($out, '(?m)^\s+PROBLEM\s+(.*?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+  $otherProbs = @($probs | Where-Object { $p = $_; @($absentListed | Where-Object { $p.StartsWith($_ + ": listed, but the file is not in ") }).Count -eq 0 })
+  Check ("... instead: -ListSelftests ends with exit code 2 for that reason alone - its problems name the listed file(s) kept out of the repository ({0}) and nothing else" -f ($absentListed -join ", ")) (($code -eq 2) -and ($probs.Count -eq $absentListed.Count) -and ($otherProbs.Count -eq 0)) $out
+}
 Check ("the set is 12 Python scripts of the benchmark directory, the 5 selftests of the v2 task sets, the selftest of the v2 aggregation (in the v2 folder itself) and the 2 runner selftests (found {0} + {1} + {2} + {3} of {4})" -f $py.Count, $v2.Count, $v2root.Count, $ps.Count, $entries.Count) (($py.Count -eq 12) -and ($v2.Count -eq 5) -and ($v2root.Count -eq 1) -and ($v2root[0].path -eq "v2\selftest_aggregate_v2.py") -and ($ps.Count -eq 2) -and ($entries.Count -eq 20)) $out
 Check "scoring.py and selftest_aggregate.py are in it; selftest_publish.ps1 - this script, which tests the wrapper with stubs - is not" ((@($py | Where-Object { $_.path -eq "scoring.py" }).Count -eq 1) -and (@($py | Where-Object { $_.path -eq "selftest_aggregate.py" }).Count -eq 1) -and (@($entries | Where-Object { $_.path -eq "selftest_publish.ps1" }).Count -eq 0)) $out
 $src = [IO.File]::ReadAllText($PublishScript)
@@ -433,7 +456,10 @@ foreach ($e in $entries) { $inSet[$e.path.ToLowerInvariant()] = $true }
 $unaccounted = @($onDisk | Where-Object { -not $inSet.ContainsKey($_.ToLowerInvariant()) -and -not $excl.ContainsKey($_.ToLowerInvariant()) })
 Check ("of the {0} selftest files under the benchmark directory, every one is in the set ({1}) or is printed as a deliberate exclusion with its reason ({2}); none is unaccounted for" -f $onDisk.Count, @($onDisk | Where-Object { $inSet.ContainsKey($_.ToLowerInvariant()) }).Count, @($onDisk | Where-Object { $excl.ContainsKey($_.ToLowerInvariant()) }).Count) (($onDisk.Count -ge 20) -and ($unaccounted.Count -eq 0)) (($unaccounted -join "`n") + "`n" + $out)
 Check "v2\selftest_aggregate_v2.py, which lies in the v2 folder itself, is on disk and is in the set (old: neither run nor reported)" (($onDisk -contains "v2\selftest_aggregate_v2.py") -and $inSet.ContainsKey("v2\selftest_aggregate_v2.py")) ($onDisk -join "`n")
-Check "the exclusions are selftest_publish.ps1, the two staged copies of the runner selftests and the superseded wtf_oracles\selftest_wtf.py - four files, each with a reason, and each of them really on disk" (($excl.Count -eq 4) -and $excl.ContainsKey("selftest_publish.ps1") -and $excl.ContainsKey("_staging_runners_v2\selftest_runners.ps1") -and $excl.ContainsKey("_staging_runners_v2\selftest_aux_runners.ps1") -and $excl.ContainsKey("wtf_oracles\selftest_wtf.py") -and (@($excl.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $BenchReal $_) -PathType Leaf) }).Count -eq 0) -and (@($excl.Values | Where-Object { $_.Length -lt 20 }).Count -eq 0)) $tail
+$exclAbsent = @($excl.Keys | Where-Object { $Absent -contains $_ } | Sort-Object)
+$onDiskNote = "each of them really on disk"
+if ($exclAbsent.Count) { $onDiskNote = ("each of them really on disk - except {0}, {1}" -f ($exclAbsent -join " and "), $WhyAbsent) }
+Check ("the exclusions are selftest_publish.ps1, the two staged copies of the runner selftests and the superseded wtf_oracles\selftest_wtf.py - four files, each with a reason, and {0}" -f $onDiskNote) (($excl.Count -eq 4) -and $excl.ContainsKey("selftest_publish.ps1") -and $excl.ContainsKey("_staging_runners_v2\selftest_runners.ps1") -and $excl.ContainsKey("_staging_runners_v2\selftest_aux_runners.ps1") -and $excl.ContainsKey("wtf_oracles\selftest_wtf.py") -and (@($excl.Keys | Where-Object { ($Absent -notcontains $_) -and (-not (Test-Path -LiteralPath (Join-Path $BenchReal $_) -PathType Leaf)) }).Count -eq 0) -and (@($excl.Values | Where-Object { $_.Length -lt 20 }).Count -eq 0)) $tail
 $rootWtf = Join-Path $BenchReal "selftest_wtf.py"
 $rootWtfText = ""; if (Test-Path -LiteralPath $rootWtf) { $rootWtfText = [IO.File]::ReadAllText($rootWtf) }
 Check "the reason given for wtf_oracles\selftest_wtf.py is true: selftest_wtf.py, which is in the set, says in its header that it replaces that file" ($rootWtfText -match "It replaces wtf_oracles/selftest_wtf\.py") ""
@@ -935,65 +961,69 @@ Check "none of these runs started the copy tool" (Never-Copied) ""
 # reads its programs (test_descriptions.py, master_table.py, publish_gate.py) next to itself and everything
 # else from the fixture, and writes into the scratch folder only. The real notes folder is never named.
 Write-Output "K2 the real gen_okf.py on a fixture: the public page holds nothing of the private notes and no private item of a public source"
-$fx = Join-Path $Root "okf_fixture"
-$Coding = -join ([char[]](0x041A, 0x043E, 0x0434, 0x0438, 0x043D, 0x0433))      # the heading of the coding matrix on the page
-Write-Text (Join-Path $fx "src\models_meta.json") '{"canon": {"stub-model:7b": "stub-model-7b", "other-model:3b": "other-model-3b"}, "label": {"stub-model-7b": "Stub Model 7B", "other-model-3b": "Other Model 3B"}, "vram": {"stub-model-7b": 5, "other-model-3b": 3}}'
-Write-Text (Join-Path $fx "src\known_models.txt") ("# a comment line`nstub-model:7b    # found 11-20, tabled 11-21. Passes 30 of 32 coding tasks. The stand answered at 198.51.100.77 that day. Its log is C:\Users\xxxxxxxx\logs\run.log, kept for a week. The retry at 49k rescued two cells.`nother-model:3b   # tabled 11-22; a fine-tune of Stub Model 7B, weaker on long context (see memory fixture-note-about-noise). One sample per cell, cf. fixture-budget-note-name. THIRD DATA POINT FOR [[fixture-note-about-noise]]. The standing fixture-budget-note-name point holds, and the first-code-block grader is not involved.`n")
-Write-Text (Join-Path $fx "page.html") ('<html><body><section><h3>' + $Coding + '</h3><table><tr data-m="stub-model-7b"><td><span class="scn">30/32</span></td></tr><tr data-m="other-model-3b"><td><span class="scn">12/32</span></td></tr></table></section><script id="mdata" type="application/json">{"stub-model-7b": {"c": [30, 32]}, "other-model-3b": {"c": [12, 32]}}</script></body></html>')
-Write-Text (Join-Path $fx "notes\planted-note.md") ("---`nname: planted-note`ndescription: PLANTED-LESSON-TEXT how the site is served`ntype: project`n---`nThe site runs through a tunnel. Tunnel id: " + $UuidA + ". The panel is https://" + $OtherHost + "/. Stub Model 7B was measured on plantprivateword.`n")
-$okfArgs = @($GenOkfScript, "--sources-dir", (Join-Path $fx "src"), "--page", (Join-Path $fx "page.html"))
-$g1 = Invoke-Python ($okfArgs + @("--notes-dir", (Join-Path $fx "notes"), "--out-dir", (Join-Path $fx "out1\knowledge"), "--public-dir", (Join-Path $fx "out1\knowledge_public")))
-$pubFile = Join-Path $fx "out1\knowledge_public\knowledge.html"
-$prvFile = Join-Path $fx "out1\knowledge\knowledge_private.html"
-$pub = ""; if (Test-Path -LiteralPath $pubFile) { $pub = [IO.File]::ReadAllText($pubFile, [Text.Encoding]::UTF8) }
-$prv = ""; if (Test-Path -LiteralPath $prvFile) { $prv = [IO.File]::ReadAllText($prvFile, [Text.Encoding]::UTF8) }
-Check "both products are written, under different names in different folders, and no file of the old name knowledge\knowledge.html" (($g1.Code -eq 0) -and $pub -and $prv -and (-not (Test-Path -LiteralPath (Join-Path $fx "out1\knowledge\knowledge.html"))) -and (Test-Path -LiteralPath (Join-Path $fx "out1\knowledge\lessons\planted-note.md"))) ($g1.Out + $g1.Err)
-$fromNotes = @(@("PLANTED-LESSON-TEXT", "7c9e6679", $OtherHost, "plantprivateword", "planted-note", "/lessons/") | Where-Object { $pub.Contains($_) })
-Check "the public page: the public marker, both models with their scores - and nothing of the notes folder: no lesson, no text of a note, no link to one" ($pub.Contains($MarkerPublic) -and (-not $pub.Contains($MarkerPrivate)) -and $pub.Contains("Stub Model 7B") -and $pub.Contains("30/32") -and $pub.Contains("Other Model 3B") -and ($fromNotes.Count -eq 0)) ($fromNotes -join ", ")
-$fromSource = @(@("198.51.100.77", "xxxxxxxx", "C:\\Users") | Where-Object { $pub.Contains($_) })
-Check "... and of the note of known_models.txt that holds an address and a profile path, the two sentences that hold them are left out ('[...]' stands there) and the sentences around them are kept" (($fromSource.Count -eq 0) -and $pub.Contains("[...]") -and $pub.Contains("Passes 30 of 32 coding tasks.") -and $pub.Contains("The retry at 49k rescued two cells.")) ($fromSource -join ", ")
-Check "... the generator reports the place in the source, with the kinds, and does not print the values: known_models.txt line 2" (($g1.Err -match "gen_okf: NOTE:\s+known_models\.txt line 2 \(the note of stub-model:7b\): ipv4-address x1, user-profile-path x1") -and (-not $g1.Err.Contains("198.51.100.77")) -and (-not $g1.Err.Contains("xxxxxxxx"))) $g1.Err
-$stillThere = [IO.File]::ReadAllText((Join-Path $fx "src\known_models.txt"))
-Check "... and the source itself is not changed: the generator cleans what it writes" ($stillThere.Contains("198.51.100.77") -and $stillThere.Contains("C:\Users\xxxxxxxx") -and $stillThere.Contains("see memory fixture-note-about-noise")) ""
-# The model notes point to working notes by name; the notes are not published. The public page leaves the
-# pointers out, by their shape - the generator does not know the names of the notes in its first part.
-$pointers = @(@("fixture-note-about-noise", "fixture-budget-note-name", "see memory", "[[fixture") | Where-Object { $pub.Contains($_) })
-Check "the pointers of a model note to working notes are left out of the public page - 'see memory <name>', 'cf. <name>', '[[<name>]]', and a further mention of a name that stood in such a shape - and the sentences around them are kept; an ordinary compound word (first-code-block) stays" (($pointers.Count -eq 0) -and $pub.Contains("weaker on long context.") -and $pub.Contains("One sample per cell, [...].") -and $pub.Contains("THIRD DATA POINT FOR [...].") -and $pub.Contains("The standing [...] point holds") -and $pub.Contains("the first-code-block grader is not involved")) ($pointers -join ", ")
-Check "... the generator reports the line of the source and the number of pointers, and the local bundle - which is private - keeps the note as it is written" (($g1.Err -match "gen_okf: NOTE: 1 text\(s\) of the public sources point to working notes that are not published \(4 pointer\(s\), 2 name\(s\) of notes\)") -and ($g1.Err -match "gen_okf: NOTE:\s+known_models\.txt, lines 3\r?\n") -and $prv.Contains("see memory fixture-note-about-noise") -and $prv.Contains("[[fixture-note-about-noise]]")) $g1.Err
-Check "the page of the local bundle holds the notes - the lesson, the tunnel id, the host name - and carries the private marker" ($prv.Contains($MarkerPrivate) -and (-not $prv.Contains($MarkerPublic)) -and $prv.Contains("PLANTED-LESSON-TEXT") -and $prv.Contains($UuidA) -and $prv.Contains($OtherHost) -and $prv.Contains("198.51.100.77")) ""
-$g = Invoke-Python @($GateScript, "--public-knowledge", $pubFile)
-Check "the gate passes the public page as the public knowledge page" (($g.Code -eq 0) -and ((Gate-Block $g.Out "knowledge.html") -match "the public product of gen_okf\.py")) ($g.Out + $g.Err)
-$g = Invoke-Python @($GateScript, "--public-knowledge", $prvFile)
-$blk = Gate-Block $g.Out "knowledge_private.html"
-Check "the gate refuses the page of the local bundle: not the public page, and private items of several kinds" (($g.Code -eq 1) -and $blk.Contains("[not-the-public-knowledge-page] ") -and $blk.Contains("[tunnel-or-account-id] ") -and $blk.Contains("[site-subdomain] ") -and $blk.Contains("[private-word] ") -and $blk.Contains("[ipv4-address] ") -and $blk.Contains("[private-knowledge-page] ")) ($g.Out + $g.Err)
-$g2 = Invoke-Python ($okfArgs + @("--public-only", "--notes-dir", (Join-Path $fx "no_such_notes_folder"), "--out-dir", (Join-Path $fx "out2\knowledge"), "--public-dir", (Join-Path $fx "out2\knowledge_public")))
-$pubFile2 = Join-Path $fx "out2\knowledge_public\knowledge.html"
-$sameBytes = (Test-Path -LiteralPath $pubFile) -and (Test-Path -LiteralPath $pubFile2) -and ((Get-FileHash -LiteralPath $pubFile -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $pubFile2 -Algorithm SHA256).Hash)
-Check "with --public-only and a notes folder that does not exist the public page is the same file, byte for byte: the notes have no part in it; the local bundle is not written" (($g2.Code -eq 0) -and $sameBytes -and (-not (Test-Path -LiteralPath (Join-Path $fx "out2\knowledge"))) -and $g2.Err.Contains("the private notes were not opened")) ($g2.Out + $g2.Err)
-$g5 = Invoke-Python ($okfArgs + @("--out-dir", (Join-Path $fx "out5\knowledge"), "--public-dir", (Join-Path $fx "out5\knowledge_public")))
-$pubFile5 = Join-Path $fx "out5\knowledge_public\knowledge.html"
-$sameBytes5 = (Test-Path -LiteralPath $pubFile) -and (Test-Path -LiteralPath $pubFile5) -and ((Get-FileHash -LiteralPath $pubFile -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $pubFile5 -Algorithm SHA256).Hash)
-Check "the folder of the notes has no default: called with no --notes-dir (and no variable of the environment) the script writes the same public page, says that no notes folder was given, and builds no local bundle" (($g5.Code -eq 0) -and $sameBytes5 -and (-not (Test-Path -LiteralPath (Join-Path $fx "out5\knowledge"))) -and $g5.Err.Contains("no notes folder was given")) ($g5.Out + $g5.Err)
-Write-Text (Join-Path $fx "out6\knowledge\knowledge.html") "<html><head><title>$(-join ([char[]](0x0411, 0x0430, 0x0437, 0x0430))) $(-join ([char[]](0x0437, 0x043D, 0x0430, 0x043D, 0x0438, 0x0439))) - the page of the old name, with the lessons in it</title></head><body></body></html>"
-$oldPageText = [IO.File]::ReadAllText((Join-Path $fx "out6\knowledge\knowledge.html"), [Text.Encoding]::UTF8)
-$g6 = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out6\knowledge"), "--public-dir", (Join-Path $fx "out6\knowledge_public")))
-$kept = @(Get-ChildItem -LiteralPath (Join-Path $fx "out6\knowledge") -File | Where-Object { $_.Name -match '^knowledge_private_old_\d{4}-\d{2}-\d{2}\.html$' })
-$keptText = ""; if ($kept.Count -eq 1) { $keptText = [IO.File]::ReadAllText($kept[0].FullName, [Text.Encoding]::UTF8) }
-Check "a page of the old name knowledge\knowledge.html, left in the bundle folder by the generator as it was, is RENAMED by every run - also by a run with --public-only - to knowledge_private_old_<date of the file>.html, and the run says so. It is not deleted: the file is the only copy of what was published (old: it was deleted)" (($g6.Code -eq 0) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out6\knowledge\knowledge.html"))) -and ($kept.Count -eq 1) -and ($keptText -eq $oldPageText) -and ($oldPageText.Length -gt 50) -and ($g6.Err -match "gen_okf: renamed .*knowledge\.html -> knowledge_private_old_\d{4}-\d{2}-\d{2}\.html - the page of the old name") -and ($g6.Err -match "It was NOT deleted")) ($g6.Out + $g6.Err)
-Write-Text (Join-Path $fx "out6\knowledge\knowledge.html") $oldPageText
-$g6b = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out6\knowledge"), "--public-dir", (Join-Path $fx "out6\knowledge_public")))
-$kept2 = @(Get-ChildItem -LiteralPath (Join-Path $fx "out6\knowledge") -File | Where-Object { $_.Name -match '^knowledge_private_old_\d{4}-\d{2}-\d{2}(_\d+)?\.html$' })
-Check "... and a second page of the old name on the same day does not overwrite the first: it gets a number (two kept files, none of the old name)" (($g6b.Code -eq 0) -and ($kept2.Count -eq 2) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out6\knowledge\knowledge.html"))) -and (@($kept2 | Where-Object { $_.Name -match '_2\.html$' }).Count -eq 1)) ($g6b.Out + $g6b.Err)
-Write-Text (Join-Path $fx "src_bad\models_meta.json") '{"canon": {"stub-model:7b": "stub-model-7b"}, "label": {"stub-model-7b": "Stub at 203.0.113.9"}, "vram": {"stub-model-7b": 5}}'
-Write-Text (Join-Path $fx "src_bad\known_models.txt") "stub-model:7b    # tabled 11-21.`n"
-$g3 = Invoke-Python @($GenOkfScript, "--sources-dir", (Join-Path $fx "src_bad"), "--page", (Join-Path $fx "page.html"), "--public-only", "--out-dir", (Join-Path $fx "out3\knowledge"), "--public-dir", (Join-Path $fx "out3\knowledge_public"))
-Check "a private item where the generator cannot leave a passage out - in the label of a model: the generator's own check with the gate finds it in the finished page, writes nothing and ends with exit code 1" (($g3.Code -eq 1) -and $g3.Err.Contains("NOTHING WAS WRITTEN") -and $g3.Err.Contains("[ipv4-address] ") -and (-not $g3.Err.Contains("203.0.113.9")) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out3\knowledge_public\knowledge.html")))) ($g3.Out + $g3.Err)
-$g4 = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out4"), "--public-dir", (Join-Path $fx "out4\public")))
-Check "the folder of the public page inside the folder of the local bundle is refused: the two products never share a folder" (($g4.Code -eq 1) -and $g4.Err.Contains("must go to two separate folders") -and (-not (Test-Path -LiteralPath (Join-Path $fx "out4")))) ($g4.Out + $g4.Err)
-$osrc = [IO.File]::ReadAllText($GenOkfScript, [Text.Encoding]::UTF8)
-$iPublicWrite = $osrc.IndexOf('w(PUBLIC_PAGE, PUBLIC_HTML)'); $iOnly = $osrc.IndexOf('if PUBLIC_ONLY:'); $iNotes = $osrc.IndexOf('os.listdir(MEM)'); $iCheck = $osrc.IndexOf('GATE.scan_parts([("", PUBLIC_HTML)]')
-Check "in gen_okf.py the public page is checked with the gate, then written, then the script can end - and only after that is the notes folder opened: it is named in ONE listing, below all three" (($iCheck -gt 0) -and ($iPublicWrite -gt $iCheck) -and ($iOnly -gt $iPublicWrite) -and ($iNotes -gt $iOnly) -and (([regex]::Matches($osrc, 'os\.listdir\(MEM\)')).Count -eq 1) -and (([regex]::Matches($osrc, 'os\.path\.join\(MEM, ')).Count -eq 1) -and ($osrc.IndexOf('os.path.join(MEM, ') -gt $iOnly) -and (-not $osrc.Contains('os.path.join(OUT, "knowledge.html"), VIS_HTML'))) ("check at {0}, write at {1}, --public-only exit at {2}, notes opened at {3}" -f $iCheck, $iPublicWrite, $iOnly, $iNotes)
-Check "gen_okf.py holds no path of the notes folder and no default for it: the folder is --notes-dir or the variable BENCH_OKF_NOTES, and without either the script stops after the public page" (($osrc -notmatch 'expanduser') -and ($osrc -notmatch 'C--work') -and $osrc.Contains('MEM   = _opt("--notes-dir") or os.environ.get("BENCH_OKF_NOTES") or ""') -and $osrc.Contains('PUBLIC_ONLY = ("--public-only" in sys.argv) or not MEM')) ""
+if ($Absent -contains "gen_okf.py") {
+  Skip ("section K2, its {0} checks" -f 18) ("gen_okf.py: " + $WhyAbsent)
+} else {
+  $fx = Join-Path $Root "okf_fixture"
+  $Coding = -join ([char[]](0x041A, 0x043E, 0x0434, 0x0438, 0x043D, 0x0433))      # the heading of the coding matrix on the page
+  Write-Text (Join-Path $fx "src\models_meta.json") '{"canon": {"stub-model:7b": "stub-model-7b", "other-model:3b": "other-model-3b"}, "label": {"stub-model-7b": "Stub Model 7B", "other-model-3b": "Other Model 3B"}, "vram": {"stub-model-7b": 5, "other-model-3b": 3}}'
+  Write-Text (Join-Path $fx "src\known_models.txt") ("# a comment line`nstub-model:7b    # found 11-20, tabled 11-21. Passes 30 of 32 coding tasks. The stand answered at 198.51.100.77 that day. Its log is C:\Users\xxxxxxxx\logs\run.log, kept for a week. The retry at 49k rescued two cells.`nother-model:3b   # tabled 11-22; a fine-tune of Stub Model 7B, weaker on long context (see memory fixture-note-about-noise). One sample per cell, cf. fixture-budget-note-name. THIRD DATA POINT FOR [[fixture-note-about-noise]]. The standing fixture-budget-note-name point holds, and the first-code-block grader is not involved.`n")
+  Write-Text (Join-Path $fx "page.html") ('<html><body><section><h3>' + $Coding + '</h3><table><tr data-m="stub-model-7b"><td><span class="scn">30/32</span></td></tr><tr data-m="other-model-3b"><td><span class="scn">12/32</span></td></tr></table></section><script id="mdata" type="application/json">{"stub-model-7b": {"c": [30, 32]}, "other-model-3b": {"c": [12, 32]}}</script></body></html>')
+  Write-Text (Join-Path $fx "notes\planted-note.md") ("---`nname: planted-note`ndescription: PLANTED-LESSON-TEXT how the site is served`ntype: project`n---`nThe site runs through a tunnel. Tunnel id: " + $UuidA + ". The panel is https://" + $OtherHost + "/. Stub Model 7B was measured on plantprivateword.`n")
+  $okfArgs = @($GenOkfScript, "--sources-dir", (Join-Path $fx "src"), "--page", (Join-Path $fx "page.html"))
+  $g1 = Invoke-Python ($okfArgs + @("--notes-dir", (Join-Path $fx "notes"), "--out-dir", (Join-Path $fx "out1\knowledge"), "--public-dir", (Join-Path $fx "out1\knowledge_public")))
+  $pubFile = Join-Path $fx "out1\knowledge_public\knowledge.html"
+  $prvFile = Join-Path $fx "out1\knowledge\knowledge_private.html"
+  $pub = ""; if (Test-Path -LiteralPath $pubFile) { $pub = [IO.File]::ReadAllText($pubFile, [Text.Encoding]::UTF8) }
+  $prv = ""; if (Test-Path -LiteralPath $prvFile) { $prv = [IO.File]::ReadAllText($prvFile, [Text.Encoding]::UTF8) }
+  Check "both products are written, under different names in different folders, and no file of the old name knowledge\knowledge.html" (($g1.Code -eq 0) -and $pub -and $prv -and (-not (Test-Path -LiteralPath (Join-Path $fx "out1\knowledge\knowledge.html"))) -and (Test-Path -LiteralPath (Join-Path $fx "out1\knowledge\lessons\planted-note.md"))) ($g1.Out + $g1.Err)
+  $fromNotes = @(@("PLANTED-LESSON-TEXT", "7c9e6679", $OtherHost, "plantprivateword", "planted-note", "/lessons/") | Where-Object { $pub.Contains($_) })
+  Check "the public page: the public marker, both models with their scores - and nothing of the notes folder: no lesson, no text of a note, no link to one" ($pub.Contains($MarkerPublic) -and (-not $pub.Contains($MarkerPrivate)) -and $pub.Contains("Stub Model 7B") -and $pub.Contains("30/32") -and $pub.Contains("Other Model 3B") -and ($fromNotes.Count -eq 0)) ($fromNotes -join ", ")
+  $fromSource = @(@("198.51.100.77", "xxxxxxxx", "C:\\Users") | Where-Object { $pub.Contains($_) })
+  Check "... and of the note of known_models.txt that holds an address and a profile path, the two sentences that hold them are left out ('[...]' stands there) and the sentences around them are kept" (($fromSource.Count -eq 0) -and $pub.Contains("[...]") -and $pub.Contains("Passes 30 of 32 coding tasks.") -and $pub.Contains("The retry at 49k rescued two cells.")) ($fromSource -join ", ")
+  Check "... the generator reports the place in the source, with the kinds, and does not print the values: known_models.txt line 2" (($g1.Err -match "gen_okf: NOTE:\s+known_models\.txt line 2 \(the note of stub-model:7b\): ipv4-address x1, user-profile-path x1") -and (-not $g1.Err.Contains("198.51.100.77")) -and (-not $g1.Err.Contains("xxxxxxxx"))) $g1.Err
+  $stillThere = [IO.File]::ReadAllText((Join-Path $fx "src\known_models.txt"))
+  Check "... and the source itself is not changed: the generator cleans what it writes" ($stillThere.Contains("198.51.100.77") -and $stillThere.Contains("C:\Users\xxxxxxxx") -and $stillThere.Contains("see memory fixture-note-about-noise")) ""
+  # The model notes point to working notes by name; the notes are not published. The public page leaves the
+  # pointers out, by their shape - the generator does not know the names of the notes in its first part.
+  $pointers = @(@("fixture-note-about-noise", "fixture-budget-note-name", "see memory", "[[fixture") | Where-Object { $pub.Contains($_) })
+  Check "the pointers of a model note to working notes are left out of the public page - 'see memory <name>', 'cf. <name>', '[[<name>]]', and a further mention of a name that stood in such a shape - and the sentences around them are kept; an ordinary compound word (first-code-block) stays" (($pointers.Count -eq 0) -and $pub.Contains("weaker on long context.") -and $pub.Contains("One sample per cell, [...].") -and $pub.Contains("THIRD DATA POINT FOR [...].") -and $pub.Contains("The standing [...] point holds") -and $pub.Contains("the first-code-block grader is not involved")) ($pointers -join ", ")
+  Check "... the generator reports the line of the source and the number of pointers, and the local bundle - which is private - keeps the note as it is written" (($g1.Err -match "gen_okf: NOTE: 1 text\(s\) of the public sources point to working notes that are not published \(4 pointer\(s\), 2 name\(s\) of notes\)") -and ($g1.Err -match "gen_okf: NOTE:\s+known_models\.txt, lines 3\r?\n") -and $prv.Contains("see memory fixture-note-about-noise") -and $prv.Contains("[[fixture-note-about-noise]]")) $g1.Err
+  Check "the page of the local bundle holds the notes - the lesson, the tunnel id, the host name - and carries the private marker" ($prv.Contains($MarkerPrivate) -and (-not $prv.Contains($MarkerPublic)) -and $prv.Contains("PLANTED-LESSON-TEXT") -and $prv.Contains($UuidA) -and $prv.Contains($OtherHost) -and $prv.Contains("198.51.100.77")) ""
+  $g = Invoke-Python @($GateScript, "--public-knowledge", $pubFile)
+  Check "the gate passes the public page as the public knowledge page" (($g.Code -eq 0) -and ((Gate-Block $g.Out "knowledge.html") -match "the public product of gen_okf\.py")) ($g.Out + $g.Err)
+  $g = Invoke-Python @($GateScript, "--public-knowledge", $prvFile)
+  $blk = Gate-Block $g.Out "knowledge_private.html"
+  Check "the gate refuses the page of the local bundle: not the public page, and private items of several kinds" (($g.Code -eq 1) -and $blk.Contains("[not-the-public-knowledge-page] ") -and $blk.Contains("[tunnel-or-account-id] ") -and $blk.Contains("[site-subdomain] ") -and $blk.Contains("[private-word] ") -and $blk.Contains("[ipv4-address] ") -and $blk.Contains("[private-knowledge-page] ")) ($g.Out + $g.Err)
+  $g2 = Invoke-Python ($okfArgs + @("--public-only", "--notes-dir", (Join-Path $fx "no_such_notes_folder"), "--out-dir", (Join-Path $fx "out2\knowledge"), "--public-dir", (Join-Path $fx "out2\knowledge_public")))
+  $pubFile2 = Join-Path $fx "out2\knowledge_public\knowledge.html"
+  $sameBytes = (Test-Path -LiteralPath $pubFile) -and (Test-Path -LiteralPath $pubFile2) -and ((Get-FileHash -LiteralPath $pubFile -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $pubFile2 -Algorithm SHA256).Hash)
+  Check "with --public-only and a notes folder that does not exist the public page is the same file, byte for byte: the notes have no part in it; the local bundle is not written" (($g2.Code -eq 0) -and $sameBytes -and (-not (Test-Path -LiteralPath (Join-Path $fx "out2\knowledge"))) -and $g2.Err.Contains("the private notes were not opened")) ($g2.Out + $g2.Err)
+  $g5 = Invoke-Python ($okfArgs + @("--out-dir", (Join-Path $fx "out5\knowledge"), "--public-dir", (Join-Path $fx "out5\knowledge_public")))
+  $pubFile5 = Join-Path $fx "out5\knowledge_public\knowledge.html"
+  $sameBytes5 = (Test-Path -LiteralPath $pubFile) -and (Test-Path -LiteralPath $pubFile5) -and ((Get-FileHash -LiteralPath $pubFile -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $pubFile5 -Algorithm SHA256).Hash)
+  Check "the folder of the notes has no default: called with no --notes-dir (and no variable of the environment) the script writes the same public page, says that no notes folder was given, and builds no local bundle" (($g5.Code -eq 0) -and $sameBytes5 -and (-not (Test-Path -LiteralPath (Join-Path $fx "out5\knowledge"))) -and $g5.Err.Contains("no notes folder was given")) ($g5.Out + $g5.Err)
+  Write-Text (Join-Path $fx "out6\knowledge\knowledge.html") "<html><head><title>$(-join ([char[]](0x0411, 0x0430, 0x0437, 0x0430))) $(-join ([char[]](0x0437, 0x043D, 0x0430, 0x043D, 0x0438, 0x0439))) - the page of the old name, with the lessons in it</title></head><body></body></html>"
+  $oldPageText = [IO.File]::ReadAllText((Join-Path $fx "out6\knowledge\knowledge.html"), [Text.Encoding]::UTF8)
+  $g6 = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out6\knowledge"), "--public-dir", (Join-Path $fx "out6\knowledge_public")))
+  $kept = @(Get-ChildItem -LiteralPath (Join-Path $fx "out6\knowledge") -File | Where-Object { $_.Name -match '^knowledge_private_old_\d{4}-\d{2}-\d{2}\.html$' })
+  $keptText = ""; if ($kept.Count -eq 1) { $keptText = [IO.File]::ReadAllText($kept[0].FullName, [Text.Encoding]::UTF8) }
+  Check "a page of the old name knowledge\knowledge.html, left in the bundle folder by the generator as it was, is RENAMED by every run - also by a run with --public-only - to knowledge_private_old_<date of the file>.html, and the run says so. It is not deleted: the file is the only copy of what was published (old: it was deleted)" (($g6.Code -eq 0) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out6\knowledge\knowledge.html"))) -and ($kept.Count -eq 1) -and ($keptText -eq $oldPageText) -and ($oldPageText.Length -gt 50) -and ($g6.Err -match "gen_okf: renamed .*knowledge\.html -> knowledge_private_old_\d{4}-\d{2}-\d{2}\.html - the page of the old name") -and ($g6.Err -match "It was NOT deleted")) ($g6.Out + $g6.Err)
+  Write-Text (Join-Path $fx "out6\knowledge\knowledge.html") $oldPageText
+  $g6b = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out6\knowledge"), "--public-dir", (Join-Path $fx "out6\knowledge_public")))
+  $kept2 = @(Get-ChildItem -LiteralPath (Join-Path $fx "out6\knowledge") -File | Where-Object { $_.Name -match '^knowledge_private_old_\d{4}-\d{2}-\d{2}(_\d+)?\.html$' })
+  Check "... and a second page of the old name on the same day does not overwrite the first: it gets a number (two kept files, none of the old name)" (($g6b.Code -eq 0) -and ($kept2.Count -eq 2) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out6\knowledge\knowledge.html"))) -and (@($kept2 | Where-Object { $_.Name -match '_2\.html$' }).Count -eq 1)) ($g6b.Out + $g6b.Err)
+  Write-Text (Join-Path $fx "src_bad\models_meta.json") '{"canon": {"stub-model:7b": "stub-model-7b"}, "label": {"stub-model-7b": "Stub at 203.0.113.9"}, "vram": {"stub-model-7b": 5}}'
+  Write-Text (Join-Path $fx "src_bad\known_models.txt") "stub-model:7b    # tabled 11-21.`n"
+  $g3 = Invoke-Python @($GenOkfScript, "--sources-dir", (Join-Path $fx "src_bad"), "--page", (Join-Path $fx "page.html"), "--public-only", "--out-dir", (Join-Path $fx "out3\knowledge"), "--public-dir", (Join-Path $fx "out3\knowledge_public"))
+  Check "a private item where the generator cannot leave a passage out - in the label of a model: the generator's own check with the gate finds it in the finished page, writes nothing and ends with exit code 1" (($g3.Code -eq 1) -and $g3.Err.Contains("NOTHING WAS WRITTEN") -and $g3.Err.Contains("[ipv4-address] ") -and (-not $g3.Err.Contains("203.0.113.9")) -and (-not (Test-Path -LiteralPath (Join-Path $fx "out3\knowledge_public\knowledge.html")))) ($g3.Out + $g3.Err)
+  $g4 = Invoke-Python ($okfArgs + @("--public-only", "--out-dir", (Join-Path $fx "out4"), "--public-dir", (Join-Path $fx "out4\public")))
+  Check "the folder of the public page inside the folder of the local bundle is refused: the two products never share a folder" (($g4.Code -eq 1) -and $g4.Err.Contains("must go to two separate folders") -and (-not (Test-Path -LiteralPath (Join-Path $fx "out4")))) ($g4.Out + $g4.Err)
+  $osrc = [IO.File]::ReadAllText($GenOkfScript, [Text.Encoding]::UTF8)
+  $iPublicWrite = $osrc.IndexOf('w(PUBLIC_PAGE, PUBLIC_HTML)'); $iOnly = $osrc.IndexOf('if PUBLIC_ONLY:'); $iNotes = $osrc.IndexOf('os.listdir(MEM)'); $iCheck = $osrc.IndexOf('GATE.scan_parts([("", PUBLIC_HTML)]')
+  Check "in gen_okf.py the public page is checked with the gate, then written, then the script can end - and only after that is the notes folder opened: it is named in ONE listing, below all three" (($iCheck -gt 0) -and ($iPublicWrite -gt $iCheck) -and ($iOnly -gt $iPublicWrite) -and ($iNotes -gt $iOnly) -and (([regex]::Matches($osrc, 'os\.listdir\(MEM\)')).Count -eq 1) -and (([regex]::Matches($osrc, 'os\.path\.join\(MEM, ')).Count -eq 1) -and ($osrc.IndexOf('os.path.join(MEM, ') -gt $iOnly) -and (-not $osrc.Contains('os.path.join(OUT, "knowledge.html"), VIS_HTML'))) ("check at {0}, write at {1}, --public-only exit at {2}, notes opened at {3}" -f $iCheck, $iPublicWrite, $iOnly, $iNotes)
+  Check "gen_okf.py holds no path of the notes folder and no default for it: the folder is --notes-dir or the variable BENCH_OKF_NOTES, and without either the script stops after the public page" (($osrc -notmatch 'expanduser') -and ($osrc -notmatch 'C--work') -and $osrc.Contains('MEM   = _opt("--notes-dir") or os.environ.get("BENCH_OKF_NOTES") or ""') -and $osrc.Contains('PUBLIC_ONLY = ("--public-only" in sys.argv) or not MEM')) ""
+}
 
 # --------------------------------------------------------------------------------- a selftest that does not end
 Write-Output "T  a selftest that does not end is stopped at the time limit and counts as not passed"
@@ -1292,10 +1322,15 @@ Check "publish.ps1 is ASCII only (Windows PowerShell 5.1 reads a script without 
 
 if (-not $KeepWork) { Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue } else { Write-Output ("kept: " + $Root) }
 Write-Output ""
+if ($script:Skipped.Count) {
+  Write-Output ("SKIPPED ({0}) - they need file(s) that this copy does not hold ({1}):" -f $script:Skipped.Count, ($Absent -join ", "))
+  foreach ($f in $script:Skipped) { Write-Output ("  - " + $f) }
+}
 if ($script:Failed.Count) {
   Write-Output ("SELFTEST FAILED ({0} of {1}):" -f $script:Failed.Count, $script:Count)
   foreach ($f in $script:Failed) { Write-Output ("  - " + $f) }
   exit 1
 }
-Write-Output ("selftest_publish OK ({0} checks)" -f $script:Count)
+if ($script:Skipped.Count) { Write-Output ("selftest_publish OK ({0} checks; skipped: {1})" -f $script:Count, ($script:Skipped -join "; ")) }
+else { Write-Output ("selftest_publish OK ({0} checks)" -f $script:Count) }
 exit 0

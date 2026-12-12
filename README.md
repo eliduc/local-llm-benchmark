@@ -231,14 +231,13 @@ of them with checks that are skipped and say so:
 The long ones take several minutes each. `publish.ps1` stops at its first step in a clone,
 because a file of its list is missing: `publish.ps1 -ListSelftests` names
 `selftest_runners.ps1`, which is held back, and ends with exit code 2. `selftest_publish.ps1`
-does not pass in a clone either: one of its sections needs `gen_okf.py`, which is held
-back. Measured on 2026-12-10 in a clone of this version: 17 of its 169 checks fail, and the
-script prints a PowerShell error on the way. 15 of them need `gen_okf.py`. The sixteenth
-wants on disk every file that the script names as not run, and one of them is in
-`wtf_oracles/`, which is not published. The seventeenth wants `publish.ps1 -ListSelftests`
-to end with exit code 0, and `selftest_runners.ps1` is missing. (On
-2026-12-09, in a clone into which `gen_okf.py` had been copied for the run, 169 of 171
-checks passed; the two that failed compared the selftest list with the files on disk.)
+passes in a clone: measured on 2026-12-12 in a clone of this version, 202 checks, 0 failed.
+It skips what needs a file that the repository leaves out on purpose, and prints the reason
+for each skip and again at the end. Section K2 (18 checks of the real `gen_okf.py`) is
+skipped. The check that `publish.ps1 -ListSelftests` ends with exit code 0 is skipped too.
+In its place the script checks that the only problem `-ListSelftests` reports is the
+held-back `selftest_runners.ps1`. In the working folder, where every file is present,
+nothing is skipped: 220 checks.
 Nothing can be built
 or published from a clone: `master_table.py`,
 `build_combined.py` and `summary_table.py` need the corpus or the graded cells.
