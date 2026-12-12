@@ -24,7 +24,12 @@ reproduced; what was found real is fixed, and what was not is answered in the do
   exact names, a completion test that does not count a dying runner's cells, ASCII request
   bodies, stand handling, the lock. Not copied to the GPU machine while v2.0 runs there.
 - **Publication**: a PDF of an earlier build is never published, the gate reads every text of
-  a PDF, and `repo_guard.py` finds a live head written with escaped letters.
+  a PDF (pypdf 4.1.0 or later), and `repo_guard.py` finds a live head written with escaped
+  letters, also on a line with an allowed one. The site is access-restricted since 2026-12-11
+  (Cloudflare Access); step 9 of `publish.ps1` asks the origin over ssh for the served files and
+  the public address only for the access gate.
+- **The answer to the auditor**: `AUDIT_RESPONSE_2026-12-12.md` (in Russian) - every claim,
+  its verdict and its state, what we found in our own fixes, and what stays open.
 
 ## 2026-12-11 - the redesigned web page
 

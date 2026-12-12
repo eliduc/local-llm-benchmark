@@ -1288,7 +1288,14 @@ failing cells give another reason (measured rates, temporary paths, one syntax e
 first), and none of the 37 slow or timed-out failures passes when it is run again on an idle
 machine. Section 4.5, regenerated from those cells, gives the same figures as before. They change
 the contract, guards and the reading of row shapes the corpus does not hold. By the rule of
-section 7 that is a new minor version: v4.2.
+section 7 that is a new minor version: v4.2. The follow-up fixes of 2026-12-12 (the closed
+module of the t12 eval exemption and the second try of the sandbox clean-up in `grader.py`, a
+correction behind a box in `grader_reason.py`) only narrow what passes and belong to v4.2. They
+were checked the same way: graded once more (coding grader fingerprint `6f7c838e476e`), every
+one of the 7,170 cells has the same verdict and numbers as in the published `master_cells.json`
+(the same 21 failing cells give another reason), and the old and the new graders give all 4,956
+stored text and reasoning rows (with the 150 of `results_reason` and `results_reason2`) the
+same verdict and reason.
 
 ## 4. Measured effect
 
@@ -1436,8 +1443,8 @@ under it; WTF is counted over the tasks that are not annulled (2.2).
 
 <!-- summary_table.py: begin (derived - regenerate with: python -B summary_table.py --update-doc) -->
 Derived by `summary_table.py` from the data the published tables are built from: the coding cells of
-`master_cells.json` written 2026-12-12 under scoring protocol `v4.2` (coding grader fingerprint `16ab41a02576`), and the text
-and reasoning rows graded by the graders of fingerprint `6526825020fe` and `466790e940a1`. Place ranges are tie groups (2.4).
+`master_cells.json` written 2026-12-12 under scoring protocol `v4.2` (coding grader fingerprint `6f7c838e476e`), and the text
+and reasoning rows graded by the graders of fingerprint `6526825020fe` and `2e74873feb91`. Place ranges are tie groups (2.4).
 
 | Suite | Models with a row | Ranked (ran the whole suite; unranked rows excluded) | Passed cells | Best score groups (score: ranked models) |
 |---|---|---|---|---|
