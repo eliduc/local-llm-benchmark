@@ -1662,11 +1662,13 @@ if opts.get("--cidfile"):
         out("docker: container ID file found, make sure the other container isn't running or delete " + opts["--cidfile"], 125)
     with open(opts["--cidfile"], "w") as f:
         f.write("fakecontainer%051d" % os.getpid())
-    # ... and remember it by name, next to the log (FakeDocker.created): what the harness concludes is checked
-    # against what happened - written AFTER the id, so a container in this list is one whose id the harness can read
-    if os.environ.get("FAKE_DOCKER_LOG"):
-        with open(os.environ["FAKE_DOCKER_LOG"] + ".created", "a", encoding="utf-8") as f:
-            f.write(json.dumps(opts.get("--name")) + "\n")
+# ... and remember it by name, next to the log (FakeDocker.created): what the harness concludes is checked against
+# what happened. Written after the id when there is one, and also when the harness passed no --cidfile: the daemon
+# creates the container either way (a harness that dropped --cidfile only for short limits would otherwise have its
+# 2 s tries set aside as "never created" and pass through the 20 s try - the final check of 2026-12-12).
+if os.environ.get("FAKE_DOCKER_LOG"):
+    with open(os.environ["FAKE_DOCKER_LOG"] + ".created", "a", encoding="utf-8") as f:
+        f.write(json.dumps(opts.get("--name")) + "\n")
 if MODE == "daemon_error_on_run":
     out("docker: Error response from daemon: error while creating mount source path", 125)
 # A MODEL, not observed: the same answer of the daemon AFTER it had created the container (a docker
@@ -1894,7 +1896,7 @@ def run_shape(entry):
 
 
 OVERRUN_RETRY_S = 20    # the limit of the one more try when the container of a 2 s try was never created
-LOADED_RETRY_S = 5      # part F4c: its first tries are slowed on purpose - the next try gets 5 s, and 20 s only if 5 s
+LOADED_RETRY_S = 3      # part F4c: its first tries are slowed on purpose - the next try gets 3 s, and 20 s only if 3 s
                         # was not enough either (see check_overrun_loaded)
 LASTED_SHARE = 0.9      # a try "lasted its limit" when each of its `docker run` clients was given and ran at least this
                         # share of it (overrun_try; a wait may end a clock tick early)
@@ -2099,8 +2101,9 @@ def check_overrun_loaded(fake, work, t1, sol1):
     as far as the arm: on a machine that is really loaded the harness may kill the client before it has even read its
     marker (FakeDocker.disarm_slow says which, for the record) - the same case, judged the same way.
     The next try gets LOADED_RETRY_S, and OVERRUN_RETRY_S only if that was not enough either: the commands of these
-    cases hang, so each kept try lasts its whole limit, and F4c runs on every run (--quick too).  5 s is two and a
-    half times the 2 s limit, and a fake on an idle machine creates its container well within one second."""
+    cases hang, so each kept try lasts its whole limit, and F4c runs on every run (--quick too).  3 s is one and a
+    half times the 2 s limit, and a fake on an idle machine creates its container well within one second; on a busy
+    one the ladder goes on to 20 s, which costs time, not correctness."""
     section("F4c docker: the same overruns on a loaded machine - the fake's first `run` of each call starts after the 2 s "
             "limit (FAKE_DOCKER_SLOW_FIRST)")
     ladder = (LOADED_RETRY_S, OVERRUN_RETRY_S)

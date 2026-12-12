@@ -1695,9 +1695,9 @@ runs with isolation `none` and says so in the rows it produces.
   loaded machine, is set aside and made once more with 20 s; a container it did create never
   is, nor a try whose client the harness ended early, and the try that is kept must have
   lasted its limit; part F4c proves this on every run with the first `run` of each case
-  slower than the limit, the next try given 5 s and 20 s only if 5 s was not enough); each
-  row of the table in "Isolation" by itself - no container id, exit code 125 before and after creation, exit code
-  127 and 126 with docker's own message after creation (for 127 also `run_tests`, the hidden
+  slower than the limit, the next try given 3 s and 20 s only if 3 s was not enough); each
+  row of the table in "Isolation" by itself - no container id, exit code 125 before and after
+  creation, exit code 127 and 126 with docker's own message after creation (for 127 also `run_tests`, the hidden
   battery of the reference and the checker's replay), exit code 125 with `error waiting for
   container` after the command ran (also for the hidden battery of the reference), the
   client's lost-connection text, a daemon that no longer answers, and the three ways a
