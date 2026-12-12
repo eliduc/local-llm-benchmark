@@ -1338,71 +1338,50 @@ def _rmtree(path):
     failure it clears the mark and tries once more. Errors are ignored - the caller looks at what is
     left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)
 
-    The second try goes through a path string, and a program graded BESIDE this one can write into
-    the directories of this sandbox (its `cwd` and `tmp` carry the label every graded program may
-    write to): between the first error and the second try it could put a link or a junction in
-    place of a directory of the tree, and the mark would be cleared on - and the entry removed from -
-    a directory outside the sandbox (two reviews of 2026-12-12). So right before EACH change -
-    clearing the mark on the entry, on POSIX on its directory, and the second removal - the entry is
-    checked again: it lies in the tree by name; neither it nor any directory between the top of the
-    tree and it is a link, a junction or another reparse point (os.lstat); and its real path, and
-    that of its directory, lie in the real path of the top. The mark is cleared without following a
-    link (follow_symlinks=False; on Windows since Python 3.13), and where that is not possible it is
-    not cleared at all. When anything is in doubt the entry stays where it is: the sandbox stays in
-    the temp directory, and the clean-up of stale sandboxes tries again a day later
-    (_sweep_stale_sandboxes, which removes only what carries the marker)."""
+    The second try must change nothing outside the tree. A program graded BESIDE this one can write
+    into the directories of this sandbox (its `cwd` and `tmp` carry the label every graded program
+    may write to), so at any moment it can put a junction or a link in place of a directory of the
+    tree, and a path string resolved again then leads out of it. Hence the check and the change of
+    the second try go through ONE handle, never through a path string resolved a second time (three
+    reviews of 2026-12-12: the first version of this try cleared the mark through a junction swapped
+    in after the first error; the second checked the path, but changed it through the path string
+    again, so a swap between check and change still cleared the mark outside; and neither looked at
+    hard links, which share their read-only mark with the file they name):
+      Windows (_again_nt): the entry is opened without following it, and on that handle it must be
+        the object os.lstat saw under its name, no link, junction or other reparse point, a file
+        with exactly one name, and its final path must lie in the final path of the top. The mark
+        is then cleared and the entry deleted through the same handle. While it is open Windows
+        refuses to rename a directory above the entry, so nothing can be swapped in after the check.
+      POSIX (_again_posix): removing an entry needs a writable directory, so the entry itself is
+        never changed. Its directory is opened step by step from the top, each step relative to the
+        last and without following a link (O_NOFOLLOW); the entry is checked relative to it (no
+        link, a file with one name); then that directory is made writable through its descriptor and
+        the entry removed relative to it.
+    When anything is in doubt the entry stays where it is: its sandbox stays in the temp directory,
+    and the clean-up of stale sandboxes tries again a day later with the same checks
+    (_sweep_stale_sandboxes, which removes only what carries the marker) - so a hard link to a file
+    elsewhere keeps its sandbox until somebody removes it by hand.
+    Not covered: the FIRST try, shutil.rmtree itself, walks by path strings on Windows; a junction
+    put in place between its listing of a directory and its removal of an entry makes it delete a
+    file without the read-only mark outside the tree (SECURITY.md, section 3, item 1)."""
     top = os.path.abspath(path)
-    top_key = os.path.normcase(top)
     try:
-        top_real = os.path.normcase(os.path.realpath(top))
+        top_st = os.lstat(top)
     except (OSError, ValueError):
-        top_real = None
-    nofollow = os.chmod in os.supports_follow_symlinks
-
-    def inside(p):
-        """True when `p` (the top, or an entry under it) is a plain entry of the tree right now."""
-        ap = os.path.abspath(p)
-        key = os.path.normcase(ap)
-        if top_real is None or not (key == top_key or key.startswith(top_key + os.sep)):
-            return False
-        cur, rest = top, ap[len(top):].split(os.sep)
-        if _is_link(os.lstat(cur)):
-            return False
-        for part in rest:
-            if part:
-                cur = os.path.join(cur, part)
-                if _is_link(os.lstat(cur)):     # the entry itself, and every directory above it
-                    return False
-        real = os.path.normcase(os.path.realpath(ap))
-        if key == top_key:
-            return real == top_real
-        parent = os.path.normcase(os.path.realpath(os.path.dirname(ap)))
-        return (real.startswith(top_real + os.sep)
-                and (parent == top_real or parent.startswith(top_real + os.sep)))
-
-    def chmod(p, mode):
-        if not nofollow:
-            raise NotImplementedError("chmod cannot leave a link unfollowed here")
-        os.chmod(p, mode, follow_symlinks=False)
+        top_st = None
+    if top_st is not None and (_is_link(top_st) or not stat.S_ISDIR(top_st.st_mode)):
+        top_st = None                           # shutil.rmtree refuses it as well
+    state = {}                                  # Windows: the final path of the top, found at the first error
 
     def again(func, p, _exc):
-        if func not in (os.unlink, os.remove, os.rmdir):
+        if top_st is None or func not in (os.unlink, os.remove, os.rmdir):
             return
         try:
-            if not inside(p):
-                return
-            isdir = stat.S_ISDIR(os.lstat(p).st_mode)
-            chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if isdir else 0))
-            parent = os.path.dirname(os.path.abspath(p))
-            if os.name != "nt" and os.path.normcase(os.path.abspath(p)) != top_key:
-                # POSIX: removing an entry needs a writable directory of the tree
-                if not inside(parent):
-                    return
-                chmod(parent, stat.S_IRWXU)
-            if not inside(p):
-                return
-            func(p)
-        except (OSError, ValueError, NotImplementedError):
+            if os.name == "nt":
+                _again_nt(p, top, top_st, state)
+            else:
+                _again_posix(func, p, top, top_st)
+        except (OSError, ValueError, NotImplementedError, OverflowError):
             pass
     try:
         if sys.version_info >= (3, 12):
@@ -1411,6 +1390,128 @@ def _rmtree(path):
             shutil.rmtree(path, onerror=again)
     except OSError:
         pass
+
+
+_NT_NO_FOLLOW = 0x02000000 | 0x00200000    # FILE_FLAG_BACKUP_SEMANTICS (directories) | FILE_FLAG_OPEN_REPARSE_POINT
+_NT_READ_ATTRIBUTES, _NT_WRITE_ATTRIBUTES, _NT_DELETE = 0x80, 0x100, 0x10000
+
+
+def _nt_handle(w, p, seen, access):
+    """Windows: `p` opened without following it, when it is still the object `seen` (an os.lstat
+    result) and no reparse point -> (descriptor, handle, os.fstat result); None otherwise. The
+    caller closes the descriptor, which closes the handle."""
+    h = w.k32.CreateFileW(p, access, 7, None, 3, _NT_NO_FOLLOW, None)  # 7: share all; 3: OPEN_EXISTING
+    if not h or h == w.INVALID:
+        return None
+    try:
+        fd = w.msvcrt.open_osfhandle(h, os.O_RDONLY)
+    except Exception:
+        w.k32.CloseHandle(h)
+        return None
+    try:
+        now = os.fstat(fd)
+        if seen.st_ino and os.path.samestat(seen, now) and not _is_link(now):
+            return fd, h, now
+    except (OSError, ValueError, OverflowError):
+        pass
+    os.close(fd)
+    return None
+
+
+def _nt_final_path(w, h):
+    """Windows: the final path of the open handle `h` (normcase, without the \\\\?\\ prefix), or None."""
+    size = 520
+    for _ in range(3):
+        buf = w.ctypes.create_unicode_buffer(size)
+        n = w.k32.GetFinalPathNameByHandleW(h, buf, size, 0)
+        if not n:
+            return None
+        if n < size:
+            p = buf.value
+            if p.startswith("\\\\?\\UNC\\"):
+                p = "\\\\" + p[8:]
+            elif p.startswith("\\\\?\\"):
+                p = p[4:]
+            return os.path.normcase(p)
+        size = n + 1
+    return None
+
+
+def _again_nt(p, top, top_st, state):
+    """The second try of _rmtree on Windows for the entry `p` (see there): checked and changed
+    through one handle. Raises OSError or leaves the entry when anything is in doubt."""
+    w = _win()
+    if not w:
+        return
+    if "top" not in state:
+        state["top"] = None
+        got = _nt_handle(w, top, top_st, _NT_READ_ATTRIBUTES)
+        if got:
+            try:
+                state["top"] = _nt_final_path(w, got[1])
+            finally:
+                os.close(got[0])
+    top_real = state["top"]
+    key, top_key = os.path.normcase(os.path.abspath(p)), os.path.normcase(top)
+    if top_real is None or not (key == top_key or key.startswith(top_key + os.sep)):
+        return
+    seen = os.lstat(p)
+    isdir = stat.S_ISDIR(seen.st_mode)
+    if _is_link(seen) or (not isdir and seen.st_nlink != 1):
+        return                                  # a link, or a file with a second name elsewhere
+    got = _nt_handle(w, p, seen, _NT_READ_ATTRIBUTES | _NT_WRITE_ATTRIBUTES | _NT_DELETE)
+    if not got:
+        return
+    fd, h, now = got
+    try:
+        real = _nt_final_path(w, h)
+        if (not isdir and now.st_nlink != 1) or real is None or not (
+                real == top_real if key == top_key else real.startswith(top_real + os.sep)):
+            return
+        c = w.ctypes
+        basic = w.FILE_BASIC()
+        if not w.k32.GetFileInformationByHandleEx(h, 0, c.byref(basic), c.sizeof(basic)):   # 0: FileBasicInfo
+            return
+        if basic.FileAttributes & 1:                                     # FILE_ATTRIBUTE_READONLY
+            new = w.FILE_BASIC()
+            new.FileAttributes = (basic.FileAttributes & ~1) or 0x80     # 0 would mean "unchanged": NORMAL
+            if not w.k32.SetFileInformationByHandle(h, 0, c.byref(new), c.sizeof(new)):
+                return
+        gone = c.c_ubyte(1)                                              # FILE_DISPOSITION_INFO.DeleteFile
+        w.k32.SetFileInformationByHandle(h, 4, c.byref(gone), 1)         # 4: FileDispositionInfo; gone on close
+    finally:
+        os.close(fd)
+
+
+def _again_posix(func, p, top, top_st):
+    """The second try of _rmtree off Windows for the entry `p` (see there): its directory is reached
+    from the top by descriptors that follow no link, made writable through its descriptor, and the
+    entry removed relative to it. Raises OSError or leaves the entry when anything is in doubt."""
+    if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and hasattr(os, "fchmod")
+            and {os.open, os.stat, os.unlink, os.rmdir} <= os.supports_dir_fd):
+        return
+    ap = os.path.abspath(p)
+    if not ap.startswith(top + os.sep):
+        return                                  # the top itself: its directory is not part of the tree
+    parts = ap[len(top) + 1:].split(os.sep)
+    if any(x in ("", ".", "..") for x in parts):
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(top, flags)
+    try:
+        if not os.path.samestat(os.fstat(fd), top_st):
+            return
+        for part in parts[:-1]:
+            fd, up = os.open(part, flags, dir_fd=fd), fd
+            os.close(up)
+        st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+        isdir = stat.S_ISDIR(st.st_mode)
+        if _is_link(st) or isdir != (func is os.rmdir) or (not isdir and st.st_nlink != 1):
+            return
+        os.fchmod(fd, stat.S_IRWXU)
+        (os.rmdir if isdir else os.unlink)(parts[-1], dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 def _put(path, text):
@@ -1552,6 +1653,17 @@ def _win():
             api(adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW", B, wintypes.LPCWSTR, D, ctypes.POINTER(P), P)
             api(adv, "GetSecurityDescriptorSacl", B, P, ctypes.POINTER(B), ctypes.POINTER(P), ctypes.POINTER(B))
             api(adv, "SetNamedSecurityInfoW", D, wintypes.LPCWSTR, ctypes.c_int, D, P, P, P, P)
+            # the second try of the clean-up (_rmtree): one entry, checked and changed through one handle
+            api(k32, "CreateFileW", H, wintypes.LPCWSTR, D, D, P, D, D, H)
+            api(k32, "GetFinalPathNameByHandleW", D, H, wintypes.LPWSTR, D, D)
+            api(k32, "GetFileInformationByHandleEx", B, H, ctypes.c_int, P, D)
+            api(k32, "SetFileInformationByHandle", B, H, ctypes.c_int, P, D)
+
+            class FILE_BASIC(ctypes.Structure):         # FILE_BASIC_INFO; a time of 0 is left as it is
+                _fields_ = [("CreationTime", ctypes.c_int64), ("LastAccessTime", ctypes.c_int64),
+                            ("LastWriteTime", ctypes.c_int64), ("ChangeTime", ctypes.c_int64),
+                            ("FileAttributes", wintypes.DWORD)]
+            w.FILE_BASIC, w.INVALID = FILE_BASIC, H(-1).value
 
             class BASIC(ctypes.Structure):
                 _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),

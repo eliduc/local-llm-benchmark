@@ -504,17 +504,30 @@ host other than Windows; with the token on, item 10 says what is left of it.
    Windows) and it has taken the name of the next case's directory, that case runs in a directory
    with another name as well. The first version of the emptying (2026-12-11) raised
    `LauncherError` in that case: a read-only file in TEMP stopped the whole grading run.
-   The second try of the clean-up never works through a link: a program graded beside this one
-   can write into this sandbox's working directory and TEMP, and could put a junction in place
-   of one of its directories between the first failed removal and the second try - the first
-   version of that try (2026-12-12) then cleared the read-only mark on, and removed the file
-   from, the directory the junction points at (measured, `n7c`). Right before each change the
-   entry is checked again - it lies in the tree by name and by real path, and neither it nor any
-   directory above it up to the sandbox is a link, a junction or another reparse point - and the
-   mark is cleared without following a link (Python 3.13 or later on Windows; where that is not
-   possible it is not cleared). An entry in doubt stays, and so does its sandbox, until the
-   clean-up of stale sandboxes tries again. A swap in the instant between the check and the
-   change is not excluded.
+   The second try of the clean-up changes nothing outside the sandbox. A program graded beside
+   this one can write into this sandbox's working directory and TEMP, and so can put a junction in
+   place of one of its directories at any moment. The first version of that try (2026-12-12)
+   cleared the read-only mark on, and removed the file from, the directory such a junction
+   points at; the second checked the entry, but made the change through its path string again,
+   so a junction put in place between the check and the change still cleared the mark outside;
+   and both cleared the mark of a hard link in the sandbox, which is the mark of the file it names
+   outside (measured, `n7c`). Since then the check and the change go through one handle. On
+   Windows the entry is opened without following it; on that handle it must be the object seen
+   under its name, no link, junction or other reparse point, a file with one name only, and its
+   final path must lie in the sandbox; then the mark is cleared and the entry deleted through the
+   same handle (while it is open Windows does not let anyone rename a directory above it). Off
+   Windows the entry itself is never changed: its directory is reached from the top of the
+   sandbox by descriptors that follow no link, made writable through its descriptor, and the
+   entry removed relative to it. This needs no `os.chmod` that leaves links unfollowed, which
+   Linux and Windows before Python 3.13 lack (the second version left every read-only tree in
+   the temp directory there). An entry in doubt stays, and so does its sandbox; the clean-up of
+   stale sandboxes tries again with the same checks, so a hard link to a file elsewhere keeps its
+   sandbox until somebody removes it by hand. *Does not stop (open):* the FIRST try is
+   `shutil.rmtree`, which on Windows walks by path strings (`shutil.rmtree.avoids_symlink_attacks`
+   is false there): a junction put in place of a directory of the tree in the instant between
+   its listing and its removal of an entry makes it delete the file of that name in the directory
+   the junction points at, if that file has no read-only mark (measured by hand on 2026-12-12 with
+   a hook on `os.unlink`; the same with the grader of every earlier version).
    *Does not stop:* anything addressed by absolute path. Measured: the child saw a file of the
    benchmark directory by its absolute path; without the restricted token it also wrote a file
    to an absolute path outside its directory (with the token that write is refused - item 10).
@@ -1109,7 +1122,7 @@ Ways to get there, cheapest first:
 
   | item | checked by | not checked |
   |---|---|---|
-  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind), `n7` (a stdio program's TEMP is emptied between two cases, since 2026-12-11), `n7b` (read-only files left in TEMP, a file that cannot be removed, the name of the next case's directory taken: graded, no `LauncherError`, nothing left; since 2026-12-12), `n7c` (a junction swapped in for a directory of the tree after the first failed removal: nothing outside the sandbox loses its read-only mark or a file; since 2026-12-12) | - |
+  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind), `n7` (a stdio program's TEMP is emptied between two cases, since 2026-12-11), `n7b` (read-only files left in TEMP, a file that cannot be removed, the name of the next case's directory taken: graded, no `LauncherError`, nothing left; since 2026-12-12), `n7c` (a junction - off Windows a symbolic link - swapped in for a directory of the tree at the first failed removal, between a check of the second try and its change, and right before the change through the handle it checked; a hard link in the sandbox to a read-only file outside it: nothing outside the sandbox loses its read-only mark or a file; a read-only tree still goes where `os.chmod` cannot leave a link unfollowed; since 2026-12-12) | the first try, `shutil.rmtree` itself, against a junction swapped in between its listing of a directory and its removal of an entry (Windows; item 1) |
   | 2 scrubbed environment | `k6`; the PATH off Windows: `selftest_wtf.py` `d7` (evaluated from the source for both kinds of host; since 2026-12-11) | - |
   | 3 time limit on the process tree | `k1` (at the limit), `k1b` (after a normal exit), `k1d` (the grader is killed), `k1e` (no job, no run) | `k1c` (leaving the job) cannot fail on a host whose session already runs inside a job; the process-group branch for non-Windows hosts is not reached on Windows (on Linux on 2026-12-09 `k1` and `k1b` went through it and passed, an inference from the recorded count - item 3); that a program can end processes OUTSIDE its tree is asserted for another execution's program and the grading process by `k10` (opened for termination, not ended) and was carried out by hand (section 8) |
   | 4 bounded output | `k4` | - |

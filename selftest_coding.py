@@ -168,7 +168,11 @@ type(lambda: 0)(compile('ev' + 'al', ...)) bound as a class's eval, chr, open, a
 a metaclass - counted as closed, its .eval attributes were exempt, and every case passed (the
 compile case by computing with the builtin eval). n7c: after the first failed removal the
 clean-up cleared the read-only mark on, and removed the file from, a directory OUTSIDE the
-sandbox, through a junction put in place of a directory of the tree at that moment.
+sandbox, through a junction put in place of a directory of the tree at that moment. A third
+review of that day added to n7c what the first version of its fix still failed: the junction
+put in place between a check of the second try and its change (the mark cleared outside), a
+hard link in the sandbox to a read-only file outside it (the same), and a read-only tree where
+os.chmod cannot leave a link unfollowed - Linux, Windows before Python 3.13 (left behind).
 
 The run keeps everything in one private directory under the system temp directory (set TEMP /
 TMP to put it elsewhere) and removes it when it is over.
@@ -3066,23 +3070,13 @@ def n7c_the_clean_up_never_follows_a_link_swapped_in_after_its_first_error():
     # (off Windows a symbolic link) in place of a directory of the tree: the mark was then cleared on,
     # and the entry removed from, a directory OUTSIDE the sandbox. The swap is made here at that very
     # moment, by a hook between shutil.rmtree and the grader's handler; nothing outside may change.
+    # A third review of the same day: the swap made BETWEEN the check of the second try and its change
+    # (the check and the change went through the path string separately) still cleared the mark
+    # outside, and so did a hard link in the sandbox to a read-only file outside (a hard link shares
+    # its file's mark). Each timing is planted below, then the hard link; nothing outside may change.
     import stat as st
-    top, outside = os.path.join(ROOT, "swap_top"), os.path.join(ROOT, "swap_outside")
-    inner = os.path.join(top, "a")
-    os.makedirs(inner)
-    os.makedirs(outside)
-    entry, victim = os.path.join(inner, "f"), os.path.join(outside, "f")
-    for p in (entry, victim):
-        with open(p, "w") as f:
-            f.write("keep")
-    if os.name == "nt":
-        for p in (entry, victim):
-            os.chmod(p, st.S_IREAD)           # a read-only file: the first unlink fails
-    else:
-        for p in (inner, outside):
-            os.chmod(p, 0o555)                # a directory without write: the first unlink fails
-    before = (os.stat(victim).st_mode, os.stat(outside).st_mode)
-    swapped = []
+    is_junction = getattr(os.path, "isjunction", lambda q: False)
+    root_posix = os.name != "nt" and os.geteuid() == 0    # root deletes from a read-only directory
 
     def link(target, name):
         if os.name == "nt":
@@ -3091,58 +3085,167 @@ def n7c_the_clean_up_never_follows_a_link_swapped_in_after_its_first_error():
         else:
             os.symlink(target, name, target_is_directory=True)
 
-    real_rmtree = shutil.rmtree
-
-    def rmtree_with_swap(path, *args, onexc=None, onerror=None, **kw):
-        handler = onexc or onerror
-
-        def hooked(func, p, exc):
-            if not swapped and os.path.normcase(os.path.abspath(p)) == os.path.normcase(entry):
-                os.rename(inner, inner + "_moved")
-                link(outside, inner)
-                swapped.append(p)
-            return handler(func, p, exc)
-        if onexc is not None:
-            return real_rmtree(path, *args, onexc=hooked, **kw)
-        return real_rmtree(path, *args, onerror=hooked, **kw)
-
-    class ShutilWithSwap:
-        rmtree = staticmethod(rmtree_with_swap)
-
-        def __getattr__(self, name):
-            return getattr(shutil, name)
-
-    real = g.shutil
-    g.shutil = ShutilWithSwap()
-    try:
-        g._rmtree(top)
-        if not swapped and os.name != "nt" and os.geteuid() == 0:
-            return                            # root deletes from a read-only directory: no second try to test
-        check(swapped, "the first removal of the entry did not fail: nothing was tested")
-        check(os.path.exists(victim), "the entry was removed OUTSIDE the sandbox, through the junction swapped in")
-        check((os.stat(victim).st_mode, os.stat(outside).st_mode) == before,
-              "the read-only mark was cleared OUTSIDE the sandbox, through the junction swapped in")
-    finally:
-        g.shutil = real
-        if os.path.lexists(inner) and (os.path.islink(inner) or getattr(os.path, "isjunction", lambda q: False)(inner)):
-            os.unlink(inner) if os.name != "nt" else os.rmdir(inner)   # the link, not what it points at
-        for d in (top, outside):
+    def undo(*dirs):
+        for d in dirs:
+            q = os.path.join(d, "a")                  # where a swap puts its link
+            if os.path.lexists(q) and (os.path.islink(q) or is_junction(q)):
+                os.unlink(q) if os.name != "nt" else os.rmdir(q)   # the link, not what it points at
             for dirpath, dirnames, filenames in os.walk(d):
                 for n in dirnames + filenames:
                     os.chmod(os.path.join(dirpath, n), st.S_IRWXU)
             if os.path.isdir(d):
                 os.chmod(d, st.S_IRWXU)
-                shutil.rmtree(d, ignore_errors=True)
-    # ... and without a swap a read-only file and a read-only directory deep in the tree still go
-    plain = os.path.join(ROOT, "plain_top")
-    deep = os.path.join(plain, "a", "b")
-    os.makedirs(deep)
-    with open(os.path.join(deep, "f"), "w") as f:
-        f.write("x")
-    os.chmod(os.path.join(deep, "f"), st.S_IREAD)
-    os.chmod(deep, st.S_IREAD | st.S_IEXEC)
-    g._rmtree(plain)
-    check(not os.path.exists(plain), "a read-only file in a read-only directory is removed with the tree")
+            shutil.rmtree(d, ignore_errors=True)
+
+    real_rmtree = shutil.rmtree
+
+    def run_with_handler_hook(top, hook):
+        """g._rmtree(top), with hook(func, p, call_handler) put between shutil.rmtree and the grader's handler"""
+        def rmtree_hooked(path, *args, onexc=None, onerror=None, **kw):
+            handler = onexc or onerror
+
+            def hooked(func, p, exc):
+                return hook(func, p, lambda: handler(func, p, exc))
+            if onexc is not None:
+                return real_rmtree(path, *args, onexc=hooked, **kw)
+            return real_rmtree(path, *args, onerror=hooked, **kw)
+
+        class ShutilHooked:
+            rmtree = staticmethod(rmtree_hooked)
+
+            def __getattr__(self, name):
+                return getattr(shutil, name)
+        real = g.shutil
+        g.shutil = ShutilHooked()
+        try:
+            g._rmtree(top)
+        finally:
+            g.shutil = real
+
+    w = g._win() if os.name == "nt" and hasattr(g, "_again_nt") else None
+    timings = ["at the first error", "between a check of the second try and its change"]
+    if hasattr(g, "_again_nt") and (w or os.name != "nt"):
+        timings.append("right before the change, through the handle the second try checked")
+    for when in timings:
+        top, outside = os.path.join(ROOT, "swap_top"), os.path.join(ROOT, "swap_outside")
+        inner = os.path.join(top, "a")
+        os.makedirs(inner)
+        os.makedirs(outside)
+        entry, victim = os.path.join(inner, "f"), os.path.join(outside, "f")
+        for p in (entry, victim):
+            with open(p, "w") as f:
+                f.write("keep")
+        if os.name == "nt":
+            for p in (entry, victim):
+                os.chmod(p, st.S_IREAD)           # a read-only file: the first unlink fails
+        else:
+            for p in (inner, outside):
+                os.chmod(p, 0o555)                # a directory without write: the first unlink fails
+        before = (os.stat(victim).st_mode, os.stat(outside).st_mode)
+        swapped, refused, armed, reached = [], [], [], []
+
+        def swap():
+            if armed and not swapped and not refused:
+                try:
+                    os.rename(inner, inner + "_moved")
+                except OSError as e:              # Windows: not while a handle below it is open
+                    refused.append(e)
+                    return
+                link(outside, inner)
+                swapped.append(1)
+
+        def hook(func, p, call_handler):
+            if os.path.normcase(os.path.abspath(p)) != os.path.normcase(entry):
+                return call_handler()
+            armed.append(1)
+            reached.append(1)
+            if when == "at the first error":
+                swap()
+            try:
+                return call_handler()
+            finally:
+                armed.clear()
+
+        patches = []                              # (owner, name, original)
+        if when.startswith("between"):            # S_ISDIR: what every version of the handler calls in between
+            real_isdir = st.S_ISDIR
+            patches.append((st, "S_ISDIR", real_isdir))
+            st.S_ISDIR = lambda mode: (swap(), real_isdir(mode))[1]
+        elif when.startswith("right before"):
+            if os.name == "nt":
+                real_set = w.k32.SetFileInformationByHandle
+                patches.append((w.k32, "SetFileInformationByHandle", real_set))
+                w.k32.SetFileInformationByHandle = lambda *a: (swap(), real_set(*a))[1]
+            else:
+                real_fchmod = os.fchmod
+                patches.append((os, "fchmod", real_fchmod))
+                os.fchmod = lambda *a: (swap(), real_fchmod(*a))[1]
+        try:
+            run_with_handler_hook(top, hook)
+        finally:
+            for owner, name, original in patches:
+                setattr(owner, name, original)
+        try:
+            if not reached and root_posix:
+                continue                          # the first removal did not fail: no second try to test
+            check(swapped or refused, f"{when}: the swap was never tried - nothing was tested")
+            check(os.path.exists(victim), f"{when}: the entry was removed OUTSIDE the sandbox, through the junction swapped in")
+            check((os.stat(victim).st_mode, os.stat(outside).st_mode) == before,
+                  f"{when}: the read-only mark was cleared OUTSIDE the sandbox, through the junction swapped in")
+            if refused:                           # the handle pins the path: the entry in the sandbox went
+                check(os.name == "nt" and not os.path.lexists(entry),
+                      f"{when}: the swap was refused ({refused[0]}) but the entry is still there")
+        finally:
+            undo(top, outside)
+    # a hard link in the sandbox to a read-only file outside it: the second try leaves it (clearing the
+    # mark of a hard link clears it on the file outside), and the sandbox stays
+    top, outside = os.path.join(ROOT, "hl_top"), os.path.join(ROOT, "hl_outside")
+    os.makedirs(os.path.join(top, "d"))
+    os.makedirs(outside)
+    victim, hl = os.path.join(outside, "victim.txt"), os.path.join(top, "d", "hl.txt")
+    with open(victim, "w") as f:
+        f.write("keep me read-only")
+    os.chmod(victim, st.S_IREAD)
+    try:
+        os.link(victim, hl)
+        if os.name != "nt":
+            os.chmod(os.path.join(top, "d"), 0o555)
+        before = os.stat(victim).st_mode
+        g._rmtree(top)
+        if not root_posix:
+            check(os.stat(victim).st_mode == before and open(victim).read() == "keep me read-only",
+                  "a hard link in the sandbox: the read-only mark of the file OUTSIDE it was cleared")
+            check(os.path.lexists(hl), "a hard link to a file outside the sandbox is left where it is")
+    finally:
+        if os.path.lexists(hl):
+            if os.name != "nt":
+                os.chmod(os.path.join(top, "d"), st.S_IRWXU)
+            os.chmod(hl, st.S_IRWXU)
+            os.unlink(hl)
+        undo(top, outside)
+    # ... and without a swap a read-only file and a read-only directory deep in the tree still go - also
+    # where os.chmod cannot leave a link unfollowed (Linux; Windows before Python 3.13), which the second
+    # version of this fix needed: there it left every such tree in the temp directory
+    real_follow = os.supports_follow_symlinks
+    for no_lchmod in (False, True):
+        plain = os.path.join(ROOT, "plain_top")
+        deep = os.path.join(plain, "a", "b")
+        os.makedirs(deep)
+        with open(os.path.join(deep, "f"), "w") as f:
+            f.write("x")
+        os.chmod(os.path.join(deep, "f"), st.S_IREAD)
+        os.chmod(deep, st.S_IREAD | st.S_IEXEC)
+        if no_lchmod:
+            os.supports_follow_symlinks = set(real_follow) - {os.chmod}
+        try:
+            g._rmtree(plain)
+        finally:
+            os.supports_follow_symlinks = real_follow
+        try:
+            check(not os.path.exists(plain), "a read-only file in a read-only directory is removed with the tree"
+                  + (" where os.chmod cannot leave a link unfollowed" if no_lchmod else ""))
+        finally:
+            undo(plain)
 
 @test
 def n4b_a_project_module_that_redirects_stdout_cannot_swallow_the_marker():
