@@ -2056,6 +2056,45 @@ Scenario "audit 2026-12-11 review runners: a reply a dying runner cut off is a s
   Reset-Mock; Clear-Bench; Clear-Side
 }
 
+# Final check of the merged fixes (2026-12-12): 2.5.q end to end in the llama.cpp suite runner. The
+# scenario "lib: stand handling ..." gives Invoke-BenchLcppFallback a meta made by hand, and the RUNNER
+# GONE scenario above runs on -Devices 0,1, where no fallback is possible - so neither saw that
+# bench_lcpp_suite.ps1 passed -Meta $meta, a variable that exists only inside its New-Cell: read in the
+# loop it was $null, the cut reply was stored as the cell's row and the run moved to both cards one cell
+# later, on the failed call that followed. The other three llama.cpp runners set $meta in their own loop
+# (the placement scenario above). Here: -Devices auto puts the model on the 32 GB card alone, the server
+# answers the second cell with an HTTP 200 without a token count and without a finish reason, and is
+# gone; a call to the dead server fails. bench_v2.ps1 runs its single-turn suites on llama.cpp through
+# the same runner.
+Scenario "audit 2026-12-11 final check: llama.cpp suite runner on -Devices auto - a reply cut with the server gone moves the run to both cards and repeats THAT cell (2.5.q)" {
+  $partial = "PARTIAL TEXT cut when the server di"
+  foreach ($c in @($ALLR | Where-Object { $_.eng -eq "lcpp" -and @("bench_lcpp_suite.ps1", "bench_v2.ps1") -contains $_.name })) {
+    $who = $c.name + $(if ($c.name -eq "bench_v2.ps1") { " (lcpp)" } else { "" }); $n = $c.ids.Count; $second = $c.ids[1]
+    Clear-Bench; Clear-Side; Reset-Mock; & $c.seed
+    $global:AuxGenN = 0; $global:AuxDead = $false
+    $global:AuxMock.lcppUp = { param($cvd) -not ($global:AuxDead -and $cvd -eq "1") }
+    $global:AuxMock.chat = { param($o) $global:AuxGenN++
+      if ($global:AuxDead -and $global:AuxMock.serverCvd -eq "1") { throw (New-Object System.Net.WebException("Unable to connect to the remote server", [System.Net.WebExceptionStatus]::ConnectFailure)) }
+      if ($global:AuxGenN -eq 2 -and $global:AuxMock.serverCvd -eq "1") { $global:AuxDead = $true; return [pscustomobject]@{ choices = @([pscustomobject]@{ finish_reason = $null; message = [pscustomobject]@{ content = "PARTIAL TEXT cut when the server di"; reasoning_content = $null } }); usage = [pscustomobject]@{ completion_tokens = $null } } }
+      & $global:OkChat $global:AuxGenN }
+    Invoke-Runner $c.name $c.p
+    $rows = Get-NewRows $c; $log = Get-LogText $c.log; $g = @(Get-Gen)
+    Check "${who}: one row per cell, none of them the cut reply or an ERROR row" ($rows.Count -eq $n -and @($rows | Where-Object { $_.response -ceq $partial -or $_.ok_http -ne $true -or ([string]$_.response).StartsWith("ERROR:") }).Count -eq 0) ((@($rows | ForEach-Object { [string]$_.response })) -join " / ")
+    Check "${who}: the cut cell itself was sent again, on both cards - requests: first cell and the cut one on card 1, then the cut one again and the rest on 0,1" ((@($g | ForEach-Object { $_.test + "@" + $_.cvd }) -join " ") -ceq ((@($c.ids[0] + "@1", $second + "@1") + @($c.ids | Select-Object -Skip 1 | ForEach-Object { $_ + "@0,1" })) -join " ")) ((@($g | ForEach-Object { $_.test + "@" + $_.cvd })) -join " ")
+    Check "${who}: server starts: one card, then both" ((Get-StartCvds) -eq "1 0,1") (Get-StartCvds)
+    Check "${who}: the cell before keeps the card it ran on; the repeated cell holds a complete answer from both cards" ($rows.Count -eq $n -and $rows[0].meta.devices -eq "1" -and $null -eq $rows[0].meta.auto_fallback -and $rows[1].test_id -eq $second -and $rows[1].ok_http -eq $true -and $rows[1].eval_count -eq 100 -and $rows[1].meta.done_reason -eq "stop" -and $null -eq $rows[1].meta.reply_cut -and $rows[1].meta.devices -eq "0,1") $(if ($rows.Count -gt 1) { $rows[1] | ConvertTo-Json -Compress -Depth 4 } else { [string]$rows.Count })
+    $d = $(if ($rows.Count -gt 1) { $rows[1].meta.discarded_attempt } else { $null })
+    Check "${who}: the repeated row says what it replaces: the cut reply on card 1, the server gone" (($null -ne $d) -and $d.reason -match "mid-generation" -and $d.devices -eq "1" -and $d.ok_http -eq $true -and $null -eq $d.eval_count -and $d.runner_state -eq "gone" -and $d.reply_cut -eq "runner_gone" -and $d.kept_in -eq "discarded_attempts.jsonl") $(if ($rows.Count -gt 1) { $rows[1].meta | ConvertTo-Json -Compress -Depth 4 } else { "" })
+    Check "${who}: every row from the repeat on says why it ran on both cards; one row carries the marker" (@($rows | Select-Object -Skip 1 | Where-Object { $_.meta.devices -eq "0,1" -and $_.meta.auto_fallback -match ("^" + [regex]::Escape($second) + ": .*mid-generation") }).Count -eq ($n - 1) -and @($rows | Where-Object { $null -ne $_.meta.discarded_attempt }).Count -eq 1)
+    $disc = @(Get-Disc)
+    Check "${who}: the cut reply is kept with its text, outside the results file" ($disc.Count -eq 1 -and $disc[0].test_id -eq $second -and $disc[0].response -ceq $partial -and $disc[0].meta.devices -eq "1" -and $disc[0].meta.reply_cut -eq "runner_gone" -and $disc[0].discard_reason -match "mid-generation") (($disc | Select-Object -First 1 | ConvertTo-Json -Compress -Depth 4))
+    Check "${who}: logged once, naming the cell; no INCOMPLETE REPLY, no RUNNER GONE, ALL DONE" (@(($log -split "`n") | Where-Object { $_ -match ("AUTO-FALLBACK " + [regex]::Escape($second) + ": .*mid-generation") }).Count -eq 1 -and @(($log -split "`n") | Where-Object { $_ -match "AUTO-FALLBACK" }).Count -eq 1 -and $log -notmatch "INCOMPLETE REPLY" -and $log -notmatch "RUNNER GONE" -and $log -match "\] ALL DONE ") ($log -split "`n" | Select-Object -Last 4 | Out-String)
+    Check "${who}: the stderr of the dead server is kept" ((Test-Path -LiteralPath (Join-Path $bench "lcpp_err_onecard.log")) -and [IO.File]::ReadAllText((Join-Path $bench "lcpp_err_onecard.log")) -eq "stderr of the server started with CUDA_VISIBLE_DEVICES=1")
+  }
+  $global:AuxDead = $false
+  Reset-Mock; Clear-Bench; Clear-Side
+}
+
 # Review of the audit fixes (2026-12-11): 2.2.b at the level the verdict asked for - the agentic suite of
 # bench_v2.ps1 refuses a case variant before the harness is called.
 Scenario "audit 2026-12-11 review: bench_v2.ps1 -Suite agentic refuses a model name in another letter case before the harness or the stand is touched (2.2.b)" {

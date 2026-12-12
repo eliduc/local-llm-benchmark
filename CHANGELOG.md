@@ -24,6 +24,8 @@ reproduced; what was found real is fixed, and what was not is answered in the do
 - **Runner set** (`_staging_runners_v2/DEPLOY.md` section 21): `repro_meta.ps1` version 10,
   exact names, a completion test that does not count a dying runner's cells, ASCII request
   bodies, stand handling, the lock. Not copied to the GPU machine while v2.0 runs there.
+  `bench_lcpp_suite.ps1` (and so the v2.0 single-turn suites on llama.cpp) repeats on both
+  cards the cell whose reply a dying server cut off, not the next one.
 - **Publication**: a PDF of an earlier build is never published, the gate reads every text of
   a PDF (pypdf 4.1.0 or later), and `repo_guard.py` finds a live head written with escaped
   letters, also on a line with an allowed one. The site is access-restricted since 2026-12-11
