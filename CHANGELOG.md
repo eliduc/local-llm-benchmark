@@ -32,8 +32,9 @@ reproduced; what was found real is fixed, and what was not is answered in the do
   (Cloudflare Access); step 9 of `publish.ps1` asks the origin over ssh for the served files and
   the public address only for the access gate. Its first real run stopped on reading ssh's
   output while a ProxyCommand child still held the file; the output is now read with shared
-  access. A docker-overrun check of the agentic selftest no longer depends on the load of
-  the machine.
+  access. The 2 s docker-overrun checks of the agentic selftest are judged by what the fake
+  docker client did: a try whose container was never created, and whose client lasted its
+  limit, is made once more with 20 s; part F4c slows the fake on purpose on every run.
 - **The answer to the auditor**: `AUDIT_RESPONSE_2026-12-12.md` (in Russian) - every claim,
   its verdict and its state, what we found in our own fixes, and what stays open.
 
