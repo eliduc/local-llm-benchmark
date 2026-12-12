@@ -1026,13 +1026,15 @@ def forbidden_calls(code: str, names):
     (_closed_module): it imports nothing but a few listed names of re, math, operator and
     typing, and names nothing that can reach the builtins module - no reflection (getattr,
     vars, globals, ...), no dunder name or attribute but __name__ / __init__ / __class__, no
-    frame or code attribute, no string that spells "builtins" or a dunder name; and nothing that
-    turns text into an attribute read, code or a class: no format, chr, compile, type or open,
-    no .format / .format_map, no class pattern of `match`, no class with keywords or a metaclass
-    (second review of the fix, 2026-12-12: "{0._" + "_globals__}".format(f) reads a dunder whose
-    name no constant holds, and type(lambda: 0)(compile('ev' + 'al', ...), {}) bound as a class's
-    eval method hands out the builtin). In such a module no expression can be the builtins
-    module, so "node.eval()" calls the model's own method. An
+    frame or code attribute, no string that spells "builtins" or a dunder name; none of the ways
+    from text to an attribute read or to code: no format, chr, compile or open, no .format /
+    .format_map, no class pattern of `match`; and neither the name type nor a class with keywords
+    or a metaclass (second review of the fix, 2026-12-12: "{0._" + "_globals__}".format(f) reads a
+    dunder whose name no constant holds, and type(lambda: 0)(compile('ev' + 'al', ...), {}) bound
+    as a class's eval method hands out the builtin). The type itself stays reachable as the class
+    of a class, x.__class__.__class__ (third review): without a code object or an attribute read
+    by text no route from it to the builtins is known. In such a module no expression is known to
+    reach the builtins module, so "node.eval()" calls the model's own method. An
     expression evaluator (t12, the one task with forbid_calls) naturally gives its node classes
     an eval method, and that was a FAIL for "forbidden call: eval" (external audit of 2026-12-11,
     6.1; no stored answer has the shape).
@@ -1087,7 +1089,9 @@ _CLOSED_IMPORTS = {
 # format (a format field "{0.attr}" reads the attribute it names, and the name can be put together
 # from pieces that hold no dunder: "{0._" + "_globals__}"), chr (text from numbers), compile and
 # type (type(f)(compile(...), {}) makes a function out of text, the 3-argument type a class out of a
-# dict of text), open
+# dict of text), open. Only the NAME type is refused: the type stays reachable as x.__class__.__class__;
+# no route from it to the builtins is known without compile, a code attribute or an attribute read by
+# text, all of which are refused (third review of 2026-12-12).
 _REFLECTIVE = frozenset("builtins getattr setattr delattr vars globals locals breakpoint exec eval "
                         "importlib import_module sys inspect format chr compile type open".split())
 # attributes a closed module may not read: dunders but these three, frames and code objects, two

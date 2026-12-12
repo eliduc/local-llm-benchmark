@@ -1919,9 +1919,11 @@ they scored the last stored row, called the graders without the row, numbered ti
   `eval` (t12), an evaluator whose node classes have their own `eval` method passes only when
   the whole module is closed - it imports nothing but listed names of `re`, `math`, `operator`
   and `typing` and uses no reflection, no dunder name or attribute but `__init__`, `__name__`
-  and `__class__`, no frame and no text that spells `builtins`, and nothing that turns text into
-  an attribute read, code or a class (`format`, `chr`, `compile`, `type`, `open`, `.format`,
-  `.format_map`, a class pattern of `match`, a class with keywords or a metaclass); any other
+  and `__class__`, no frame and no text that spells `builtins`, none of the ways from text to an
+  attribute read or to code (`format`, `chr`, `compile`, `open`, `.format`, `.format_map`, a class
+  pattern of `match`), and neither the name `type` nor a class with keywords or a metaclass. The
+  type itself stays reachable as the class of a class (`x.__class__.__class__`); without a code
+  object or an attribute read by text no route from it to the builtins is known. Any other
   `.eval` counts as the banned call, as before the audit (review of 2026-12-12: the first version
   looked only at the expression in front of `.eval`, and builtins handed over through a parameter
   passed; the second review of that day found a dunder name put together in a format field and
