@@ -120,9 +120,13 @@ eighth table, judged against the current code; its WAS column says what the grad
 (the audited commit) does with each line - "wrong" there, "same" as now - and is checked with
 --audit1211 against a copy of that commit. A minus in front of \frac or of a bracket is the sign
 of the value; ".5" is a number; a box followed by "no wait, 87" is corrected like any other final
-line; "0.4737 (approximately 9/19)" does not state the reduced fraction; "-0.499" is not a rounding
-of -1/2; "about x = 7" is an approximate value. "9/19, so 18/38" keeps its PASS on purpose (one
-spelling in lowest terms is enough - the rule METHODOLOGY.md states). With the table go more
+line - but only by a correction that takes the box back, with nothing but the corrected value
+behind it: a box followed by "(wait, 87 was my first guess)" names two values and fails, as on
+931675d (the review of 2026-12-12; the first version of the fix, f2f44d1, passed it for 87, and
+`python -B selftest_reason_audit.py <copy of f2f44d1>` fails those rows); "0.4737
+(approximately 9/19)" does not state the reduced fraction; "-0.499" is not a rounding of -1/2;
+"about x = 7" is an approximate value. "9/19, so 18/38" keeps its PASS on purpose (one spelling
+in lowest terms is enough - the rule METHODOLOGY.md states). With the table go more
 checks: a row the scoring cannot read makes the command line report the cell, not crash
 (scoring.record_problem), and per_cell.py and score_tags.py refuse such a row by name; `--code-dir`
 of the two tools refuses a code dir whose scoring.py differs from the one the tool runs with
@@ -1440,6 +1444,7 @@ FRACM = {"id": "fm", "verify_type": "fraction", "expected": [-9, 19]}
 HALF = {"id": "h", "verify_type": "fraction", "expected": [1, 2]}
 HALFM = {"id": "hm", "verify_type": "fraction", "expected": [-1, 2]}
 NUMM96 = {"id": "nm96", "verify_type": "numeric", "expected": -96}
+NUMM87 = {"id": "nm87", "verify_type": "numeric", "expected": -87}
 NUM05 = {"id": "n05", "verify_type": "numeric", "expected": 0.5}
 NUM5 = {"id": "n5", "verify_type": "numeric", "expected": 5}
 AUDIT1211 = [
@@ -1472,6 +1477,21 @@ AUDIT1211 = [
     ("r4", NUM96, "\\boxed{96}, no wait, 87", False, "same", "the boxed value is not the answer"),
     ("r4", NUM96, "\\boxed{96}, sorry for the detour", True, "same", "an apology is not a correction"),
     ("r4", NUM96, "\\boxed{96} or 87", False, "same", "a hedge stays a hedge"),
+    # r4, the review of the fix (2026-12-12): only a correction that TAKES THE BOX BACK commits to the
+    # value after it - nothing but that value behind the correction. Text there that says what the
+    # other value was leaves two values on the line, as on 931675d. The first version of the fix
+    # (f2f44d1) passed each of the next five lines for 87.
+    ("r4", NUM87, "\\boxed{96} (wait, 87 was my first guess)", False, "same", "the bracket says what 87 was: two values"),
+    ("r4", NUM87, "\\boxed{96}. Wait, 87 was the old figure", False, "same", "the old figure is no correction of the box"),
+    ("r4", NUM87, "\\boxed{96} -- wait, I first got 87", False, "same", "behind a dash"),
+    ("r4", NUM87, "\\boxed{96} (sorry, the previous draft said 87)", False, "same", "an apology for an earlier draft"),
+    ("r4", NUM87, "\\boxed{96}\nWait, 87 was my first guess.", False, "same", "on the line below"),
+    ("r4", NUM96, "\\boxed{96} (wait, 87 was my first guess)", False, "same", "... and for the boxed value: the line names two values"),
+    ("r4", NUM87, "\\boxed{96}, no wait, it is 87.", True, "wrong", "a lead that states the corrected value anew"),
+    ("r4", NUM87, "\\boxed{96}\nNo wait, it is 87.", True, "wrong", "the correction on the line below"),
+    ("r4", NUMM87, "\\boxed{96}, no wait, -87", True, "wrong", "a negative corrected value"),
+    ("r4", NUM87, "\\boxed{96} liters, no wait, 87", False, "same", "KNOWN CAUTIOUS FAIL: words between the box and the correction"),
+    ("r4", NUM87, "\\boxed{96}, no wait, 87 liters", False, "same", "KNOWN CAUTIOUS FAIL: a word behind the corrected value"),
     # r5: DISPUTED, kept: one spelling in lowest terms is enough (METHODOLOGY.md, the lowest-terms rule)
     ("r5", FRACR, "9/19, so 18/38", True, "same", "kept on purpose: the reduced fraction is stated, as in '18/38 = 9/19'"),
     # r6: an approximation mark in front of the fraction behind a decimal

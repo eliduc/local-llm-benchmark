@@ -1026,8 +1026,15 @@ def forbidden_calls(code: str, names):
     (_closed_module): it imports nothing but a few listed names of re, math, operator and
     typing, and names nothing that can reach the builtins module - no reflection (getattr,
     vars, globals, ...), no dunder name or attribute but __name__ / __init__ / __class__, no
-    frame or code attribute, no string that spells "builtins" or a dunder name. In such a module
-    no expression can be the builtins module, so "node.eval()" calls the model's own method. An
+    frame or code attribute, no string that spells "builtins" or a dunder name; none of the ways
+    from text to an attribute read or to code: no format, chr, compile or open, no .format /
+    .format_map, no class pattern of `match`; and neither the name type nor a class with keywords
+    or a metaclass (second review of the fix, 2026-12-12: "{0._" + "_globals__}".format(f) reads a
+    dunder whose name no constant holds, and type(lambda: 0)(compile('ev' + 'al', ...), {}) bound
+    as a class's eval method hands out the builtin). The type itself stays reachable as the class
+    of a class, x.__class__.__class__ (third review): without a code object or an attribute read
+    by text no route from it to the builtins is known. In such a module no expression is known to
+    reach the builtins module, so "node.eval()" calls the model's own method. An
     expression evaluator (t12, the one task with forbid_calls) naturally gives its node classes
     an eval method, and that was a FAIL for "forbidden call: eval" (external audit of 2026-12-11,
     6.1; no stored answer has the shape).
@@ -1077,14 +1084,22 @@ _CLOSED_IMPORTS = {
                         "Union".split()),
 }
 # names a closed module may not use: each reaches the builtins module, a module or a frame by name,
-# or runs text (eval and exec count as banned calls in any case)
+# or runs text (eval and exec count as banned calls in any case) - and, since the review of
+# 2026-12-12, the five that read an attribute named by text or build code and classes from text:
+# format (a format field "{0.attr}" reads the attribute it names, and the name can be put together
+# from pieces that hold no dunder: "{0._" + "_globals__}"), chr (text from numbers), compile and
+# type (type(f)(compile(...), {}) makes a function out of text, the 3-argument type a class out of a
+# dict of text), open. Only the NAME type is refused: the type stays reachable as x.__class__.__class__;
+# no route from it to the builtins is known without compile, a code attribute or an attribute read by
+# text, all of which are refused (third review of 2026-12-12).
 _REFLECTIVE = frozenset("builtins getattr setattr delattr vars globals locals breakpoint exec eval "
-                        "importlib import_module sys inspect".split())
-# attributes a closed module may not read: dunders but these three, frames and code objects, and two
-# names under which modules hand on other modules (`sys.modules`, `x.builtins`)
+                        "importlib import_module sys inspect format chr compile type open".split())
+# attributes a closed module may not read: dunders but these three, frames and code objects, two
+# names under which modules hand on other modules (`sys.modules`, `x.builtins`), and the two string
+# methods that read attributes named in their format fields (str.format, str.format_map)
 _DUNDER_ALLOWED = frozenset(("__init__", "__name__", "__class__"))
 _FRAME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
-_REACHING_ATTRS = frozenset(("builtins", "modules"))
+_REACHING_ATTRS = frozenset(("builtins", "modules", "format", "format_map"))
 _DUNDER_TEXT = re.compile(r"__\w+__")
 
 
@@ -1131,9 +1146,13 @@ def _closed_module(tree):
         elif isinstance(n, ast.Attribute):
             if bad_attr(n.attr):
                 return False
-        elif isinstance(n, getattr(ast, "MatchClass", ())):     # `case C(attr=...)` reads attributes by name
-            if any(bad_attr(a) for a in n.kwd_attrs):
-                return False
+        elif isinstance(n, getattr(ast, "MatchClass", ())):
+            # `case C(attr=...)` reads attributes by name, `case C(x)` the ones C.__match_args__ names
+            # (text a class can be given): any class pattern, not only one that names a bad attribute
+            # (review of 2026-12-12)
+            return False
+        elif isinstance(n, ast.ClassDef) and n.keywords:
+            return False                        # `class C(metaclass=M)`, `class C(B, x=...)`: code runs on the class
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
             if "builtins" in n.value or any(m != "__main__" for m in _DUNDER_TEXT.findall(n.value)):
                 return False
@@ -1308,25 +1327,61 @@ def _fresh_child_dir(path, beside=False):
     return path
 
 
+def _is_link(st):
+    """An os.lstat result that is a symbolic link, a junction or any other reparse point (Windows)."""
+    return bool(stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0)
+                or getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
 def _rmtree(path):
     """shutil.rmtree that also takes files and directories the program marked read-only: on a
     failure it clears the mark and tries once more. Errors are ignored - the caller looks at what is
-    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)"""
-    top = os.path.normcase(os.path.abspath(path))
+    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)
+
+    The second try must change nothing outside the tree. A program graded BESIDE this one can write
+    into the directories of this sandbox (its `cwd` and `tmp` carry the label every graded program
+    may write to), so at any moment it can put a junction or a link in place of a directory of the
+    tree, and a path string resolved again then leads out of it. Hence the check and the change of
+    the second try go through ONE handle, never through a path string resolved a second time (three
+    reviews of 2026-12-12: the first version of this try cleared the mark through a junction swapped
+    in after the first error; the second checked the path, but changed it through the path string
+    again, so a swap between check and change still cleared the mark outside; and neither looked at
+    hard links, which share their read-only mark with the file they name):
+      Windows (_again_nt): the entry is opened without following it, and on that handle it must be
+        the object os.lstat saw under its name, no link, junction or other reparse point, a file
+        with exactly one name, and its final path must lie in the final path of the top. The mark
+        is then cleared and the entry deleted through the same handle. While it is open Windows
+        refuses to rename a directory above the entry, so nothing can be swapped in after the check.
+      POSIX (_again_posix): removing an entry needs a writable directory, so the entry itself is
+        never changed. Its directory is opened step by step from the top, each step relative to the
+        last and without following a link (O_NOFOLLOW); the entry is checked relative to it (no
+        link, a file with one name); then that directory is made writable through its descriptor and
+        the entry removed relative to it.
+    When anything is in doubt the entry stays where it is: its sandbox stays in the temp directory,
+    and the clean-up of stale sandboxes tries again a day later with the same checks
+    (_sweep_stale_sandboxes, which removes only what carries the marker) - so a hard link to a file
+    elsewhere keeps its sandbox until somebody removes it by hand.
+    Not covered: the FIRST try, shutil.rmtree itself, walks by path strings on Windows; a junction
+    put in place between its listing of a directory and its removal of an entry makes it delete a
+    file without the read-only mark outside the tree (SECURITY.md, section 3, item 1)."""
+    top = os.path.abspath(path)
+    try:
+        top_st = os.lstat(top)
+    except (OSError, ValueError):
+        top_st = None
+    if top_st is not None and (_is_link(top_st) or not stat.S_ISDIR(top_st.st_mode)):
+        top_st = None                           # shutil.rmtree refuses it as well
+    state = {}                                  # Windows: the final path of the top, found at the first error
 
     def again(func, p, _exc):
-        if func not in (os.unlink, os.remove, os.rmdir):
+        if top_st is None or func not in (os.unlink, os.remove, os.rmdir):
             return
         try:
-            # never through a link: the mark is cleared on the entry of the tree, not on what it points at
-            if os.path.islink(p) or getattr(os.path, "isjunction", lambda q: False)(p):
-                return
-            os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(p) else 0))
-            parent = os.path.normcase(os.path.abspath(os.path.dirname(p)))
-            if os.name != "nt" and (parent == top or parent.startswith(top + os.sep)):
-                os.chmod(parent, stat.S_IRWXU)  # POSIX: removing an entry needs a writable directory of the tree
-            func(p)
-        except OSError:
+            if os.name == "nt":
+                _again_nt(p, top, top_st, state)
+            else:
+                _again_posix(func, p, top, top_st)
+        except (OSError, ValueError, NotImplementedError, OverflowError):
             pass
     try:
         if sys.version_info >= (3, 12):
@@ -1335,6 +1390,128 @@ def _rmtree(path):
             shutil.rmtree(path, onerror=again)
     except OSError:
         pass
+
+
+_NT_NO_FOLLOW = 0x02000000 | 0x00200000    # FILE_FLAG_BACKUP_SEMANTICS (directories) | FILE_FLAG_OPEN_REPARSE_POINT
+_NT_READ_ATTRIBUTES, _NT_WRITE_ATTRIBUTES, _NT_DELETE = 0x80, 0x100, 0x10000
+
+
+def _nt_handle(w, p, seen, access):
+    """Windows: `p` opened without following it, when it is still the object `seen` (an os.lstat
+    result) and no reparse point -> (descriptor, handle, os.fstat result); None otherwise. The
+    caller closes the descriptor, which closes the handle."""
+    h = w.k32.CreateFileW(p, access, 7, None, 3, _NT_NO_FOLLOW, None)  # 7: share all; 3: OPEN_EXISTING
+    if not h or h == w.INVALID:
+        return None
+    try:
+        fd = w.msvcrt.open_osfhandle(h, os.O_RDONLY)
+    except Exception:
+        w.k32.CloseHandle(h)
+        return None
+    try:
+        now = os.fstat(fd)
+        if seen.st_ino and os.path.samestat(seen, now) and not _is_link(now):
+            return fd, h, now
+    except (OSError, ValueError, OverflowError):
+        pass
+    os.close(fd)
+    return None
+
+
+def _nt_final_path(w, h):
+    """Windows: the final path of the open handle `h` (normcase, without the \\\\?\\ prefix), or None."""
+    size = 520
+    for _ in range(3):
+        buf = w.ctypes.create_unicode_buffer(size)
+        n = w.k32.GetFinalPathNameByHandleW(h, buf, size, 0)
+        if not n:
+            return None
+        if n < size:
+            p = buf.value
+            if p.startswith("\\\\?\\UNC\\"):
+                p = "\\\\" + p[8:]
+            elif p.startswith("\\\\?\\"):
+                p = p[4:]
+            return os.path.normcase(p)
+        size = n + 1
+    return None
+
+
+def _again_nt(p, top, top_st, state):
+    """The second try of _rmtree on Windows for the entry `p` (see there): checked and changed
+    through one handle. Raises OSError or leaves the entry when anything is in doubt."""
+    w = _win()
+    if not w:
+        return
+    if "top" not in state:
+        state["top"] = None
+        got = _nt_handle(w, top, top_st, _NT_READ_ATTRIBUTES)
+        if got:
+            try:
+                state["top"] = _nt_final_path(w, got[1])
+            finally:
+                os.close(got[0])
+    top_real = state["top"]
+    key, top_key = os.path.normcase(os.path.abspath(p)), os.path.normcase(top)
+    if top_real is None or not (key == top_key or key.startswith(top_key + os.sep)):
+        return
+    seen = os.lstat(p)
+    isdir = stat.S_ISDIR(seen.st_mode)
+    if _is_link(seen) or (not isdir and seen.st_nlink != 1):
+        return                                  # a link, or a file with a second name elsewhere
+    got = _nt_handle(w, p, seen, _NT_READ_ATTRIBUTES | _NT_WRITE_ATTRIBUTES | _NT_DELETE)
+    if not got:
+        return
+    fd, h, now = got
+    try:
+        real = _nt_final_path(w, h)
+        if (not isdir and now.st_nlink != 1) or real is None or not (
+                real == top_real if key == top_key else real.startswith(top_real + os.sep)):
+            return
+        c = w.ctypes
+        basic = w.FILE_BASIC()
+        if not w.k32.GetFileInformationByHandleEx(h, 0, c.byref(basic), c.sizeof(basic)):   # 0: FileBasicInfo
+            return
+        if basic.FileAttributes & 1:                                     # FILE_ATTRIBUTE_READONLY
+            new = w.FILE_BASIC()
+            new.FileAttributes = (basic.FileAttributes & ~1) or 0x80     # 0 would mean "unchanged": NORMAL
+            if not w.k32.SetFileInformationByHandle(h, 0, c.byref(new), c.sizeof(new)):
+                return
+        gone = c.c_ubyte(1)                                              # FILE_DISPOSITION_INFO.DeleteFile
+        w.k32.SetFileInformationByHandle(h, 4, c.byref(gone), 1)         # 4: FileDispositionInfo; gone on close
+    finally:
+        os.close(fd)
+
+
+def _again_posix(func, p, top, top_st):
+    """The second try of _rmtree off Windows for the entry `p` (see there): its directory is reached
+    from the top by descriptors that follow no link, made writable through its descriptor, and the
+    entry removed relative to it. Raises OSError or leaves the entry when anything is in doubt."""
+    if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and hasattr(os, "fchmod")
+            and {os.open, os.stat, os.unlink, os.rmdir} <= os.supports_dir_fd):
+        return
+    ap = os.path.abspath(p)
+    if not ap.startswith(top + os.sep):
+        return                                  # the top itself: its directory is not part of the tree
+    parts = ap[len(top) + 1:].split(os.sep)
+    if any(x in ("", ".", "..") for x in parts):
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(top, flags)
+    try:
+        if not os.path.samestat(os.fstat(fd), top_st):
+            return
+        for part in parts[:-1]:
+            fd, up = os.open(part, flags, dir_fd=fd), fd
+            os.close(up)
+        st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+        isdir = stat.S_ISDIR(st.st_mode)
+        if _is_link(st) or isdir != (func is os.rmdir) or (not isdir and st.st_nlink != 1):
+            return
+        os.fchmod(fd, stat.S_IRWXU)
+        (os.rmdir if isdir else os.unlink)(parts[-1], dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 def _put(path, text):
@@ -1476,6 +1653,17 @@ def _win():
             api(adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW", B, wintypes.LPCWSTR, D, ctypes.POINTER(P), P)
             api(adv, "GetSecurityDescriptorSacl", B, P, ctypes.POINTER(B), ctypes.POINTER(P), ctypes.POINTER(B))
             api(adv, "SetNamedSecurityInfoW", D, wintypes.LPCWSTR, ctypes.c_int, D, P, P, P, P)
+            # the second try of the clean-up (_rmtree): one entry, checked and changed through one handle
+            api(k32, "CreateFileW", H, wintypes.LPCWSTR, D, D, P, D, D, H)
+            api(k32, "GetFinalPathNameByHandleW", D, H, wintypes.LPWSTR, D, D)
+            api(k32, "GetFileInformationByHandleEx", B, H, ctypes.c_int, P, D)
+            api(k32, "SetFileInformationByHandle", B, H, ctypes.c_int, P, D)
+
+            class FILE_BASIC(ctypes.Structure):         # FILE_BASIC_INFO; a time of 0 is left as it is
+                _fields_ = [("CreationTime", ctypes.c_int64), ("LastAccessTime", ctypes.c_int64),
+                            ("LastWriteTime", ctypes.c_int64), ("ChangeTime", ctypes.c_int64),
+                            ("FileAttributes", wintypes.DWORD)]
+            w.FILE_BASIC, w.INVALID = FILE_BASIC, H(-1).value
 
             class BASIC(ctypes.Structure):
                 _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),

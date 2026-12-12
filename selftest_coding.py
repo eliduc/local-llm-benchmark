@@ -160,6 +160,19 @@ expectation the audit changed on purpose (text in front of a reasoning block tha
 never closed is the answer, as in response_norm.delivered_text), and k7 (three names whose '..' appears only
 once '<>:"|?*' are taken out). The PATH of a graded program off Windows is held against the
 metered child of the WTF selftests by selftest_wtf.py (d7).
+  n5c, n7c   the second review of those fixes (2026-12-12):
+                python -B selftest_coding.py --grader <copy of commit f2f44d1>/grader.py
+That grader fails these two and passes every other test. n5c: a module that turns text into an
+attribute read or into code - a format field whose dunder is split over two constants,
+type(lambda: 0)(compile('ev' + 'al', ...)) bound as a class's eval, chr, open, a class pattern,
+a metaclass - counted as closed, its .eval attributes were exempt, and every case passed (the
+compile case by computing with the builtin eval). n7c: after the first failed removal the
+clean-up cleared the read-only mark on, and removed the file from, a directory OUTSIDE the
+sandbox, through a junction put in place of a directory of the tree at that moment. A third
+review of that day added to n7c what the first version of its fix still failed: the junction
+put in place between a check of the second try and its change (the mark cleared outside), a
+hard link in the sandbox to a read-only file outside it (the same), and a read-only tree where
+os.chmod cannot leave a link unfollowed - Linux, Windows before Python 3.13 (left behind).
 
 The run keeps everything in one private directory under the system temp directory (set TEMP /
 TMP to put it elsewhere) and removes it when it is over.
@@ -2948,6 +2961,45 @@ def n5b_builtins_handed_over_any_other_way_is_still_a_banned_call():
         level = nxt
     check(not found, f"a closed module can reach a module, a frame or the builtin eval: {found[:5]}")
 
+# Second review of the fix (2026-12-12): a module that names nothing reflective could still turn
+# text into an attribute read or into code. Each case is a working evaluator - node classes with an
+# eval method - next to one of those routes; each must stay "forbidden call: eval". The first two
+# are the review's probes: on the grader of f2f44d1 the module counted as closed, the .eval
+# attributes were exempt, and the second one computed with the builtin eval and PASSED.
+SECOND_REVIEW = {
+    "a format field, its dunder split over two constants (the review's probe)":
+        EVALUATOR + "\nSEEN = ('{0._' + '_globals__}').format(calc)\n",
+    "type(lambda: 0)(compile('ev' + 'al', ...)) bound as a class's eval (the review's probe)":
+        "class H:\n    def eval(self):\n        return 0\n\n\n"
+        "H.eval = type(lambda: 0)(compile('ev' + 'al', '<s>', 'eval'), {})\n\n\n"
+        "def calc(s):\n    return H.eval()(s)\n",
+    "str.format_map": EVALUATOR + "\nSEEN = '{f._' + '_globals__}'\nSEEN = SEEN.format_map({'f': calc})\n",
+    "the builtin format": EVALUATOR + "\nSEEN = format(1, 'd')\n",
+    "chr": EVALUATOR + "\nNAME = chr(95) * 2 + 'globals' + chr(95) * 2\n",
+    "compile": EVALUATOR + "\nCODE = compile('1', '<s>', 'eval')\n",
+    "open": EVALUATOR + "\nREAD = open\n",
+    "the 3-argument type": EVALUATOR + "\nK = type('K', (), {})\n",
+    "a class pattern without a bad attribute": EVALUATOR + "\ndef kind(x):\n    match x:\n        case Num(v=v):\n"
+                                                         "            return v\n    return None\n",
+    "a positional class pattern": EVALUATOR + "\ndef kind(x):\n    match x:\n        case str(t):\n"
+                                              "            return t\n    return None\n",
+    "a metaclass": "class Meta(type):\n    pass\n\n\nclass Base(metaclass=Meta):\n    pass\n\n\n" + EVALUATOR,
+    "a class keyword": "class Base:\n    def __init_subclass__(cls, **kw):\n        pass\n\n\n"
+                       "class Tagged(Base, tag=1):\n    pass\n\n\n" + EVALUATOR,
+}
+
+@test
+def n5c_text_turned_into_an_attribute_or_code_ends_the_exemption():
+    for what, code in SECOND_REVIEW.items():
+        check(g.forbidden_calls(code, ["eval"]) == ["eval"], f"{what}: the .eval attributes are exempt: {g.forbidden_calls(code, ['eval'])}")
+        passed, reason = g.grade_one(T_EVAL, fence(code))
+        check(not passed and "forbidden call: eval" in reason, f"{what}: {passed} {reason}")
+    # ... and what stays closed: an f-string, %-formatting, str() and a class with plain bases
+    plain = (EVALUATOR + "\nclass Neg(Num):\n    def eval(self):\n        return -self.v\n\n"
+             "def show(n):\n    return f'{n.v:>4}' + ' %d' % n.v + str(n.v)\n")
+    check(g.forbidden_calls(plain, ["eval"]) == [] and ok(T_EVAL, fence(plain)),
+          f"an evaluator with f-strings, %-formatting and a subclass is still closed: {g.forbidden_calls(plain, ['eval'])}")
+
 @test
 def n6_a_sql_answer_reads_the_tables():
     # DELETE / UPDATE / INSERT ... RETURNING passed when the rows it returned were the expected
@@ -3009,6 +3061,191 @@ def n7b_what_a_program_leaves_in_its_sandbox_is_never_the_hosts_failure():
     finally:
         g.RESTRICTED_TOKEN = real
     check(passed, f"the names of the next cases taken by the program: graded all the same: {reason}")
+
+@test
+def n7c_the_clean_up_never_follows_a_link_swapped_in_after_its_first_error():
+    # Two reviews of 2026-12-12: after a failure _rmtree cleared the read-only mark of the entry and
+    # removed it once more, through its path string. A program graded beside this one may write into
+    # this sandbox's cwd and tmp, so between the first error and the second try it could put a junction
+    # (off Windows a symbolic link) in place of a directory of the tree: the mark was then cleared on,
+    # and the entry removed from, a directory OUTSIDE the sandbox. The swap is made here at that very
+    # moment, by a hook between shutil.rmtree and the grader's handler; nothing outside may change.
+    # A third review of the same day: the swap made BETWEEN the check of the second try and its change
+    # (the check and the change went through the path string separately) still cleared the mark
+    # outside, and so did a hard link in the sandbox to a read-only file outside (a hard link shares
+    # its file's mark). Each timing is planted below, then the hard link; nothing outside may change.
+    import stat as st
+    is_junction = getattr(os.path, "isjunction", lambda q: False)
+    root_posix = os.name != "nt" and os.geteuid() == 0    # root deletes from a read-only directory
+
+    def link(target, name):
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(target, name)
+        else:
+            os.symlink(target, name, target_is_directory=True)
+
+    def undo(*dirs):
+        for d in dirs:
+            q = os.path.join(d, "a")                  # where a swap puts its link
+            if os.path.lexists(q) and (os.path.islink(q) or is_junction(q)):
+                os.unlink(q) if os.name != "nt" else os.rmdir(q)   # the link, not what it points at
+            for dirpath, dirnames, filenames in os.walk(d):
+                for n in dirnames + filenames:
+                    os.chmod(os.path.join(dirpath, n), st.S_IRWXU)
+            if os.path.isdir(d):
+                os.chmod(d, st.S_IRWXU)
+            shutil.rmtree(d, ignore_errors=True)
+
+    real_rmtree = shutil.rmtree
+
+    def run_with_handler_hook(top, hook):
+        """g._rmtree(top), with hook(func, p, call_handler) put between shutil.rmtree and the grader's handler"""
+        def rmtree_hooked(path, *args, onexc=None, onerror=None, **kw):
+            handler = onexc or onerror
+
+            def hooked(func, p, exc):
+                return hook(func, p, lambda: handler(func, p, exc))
+            if onexc is not None:
+                return real_rmtree(path, *args, onexc=hooked, **kw)
+            return real_rmtree(path, *args, onerror=hooked, **kw)
+
+        class ShutilHooked:
+            rmtree = staticmethod(rmtree_hooked)
+
+            def __getattr__(self, name):
+                return getattr(shutil, name)
+        real = g.shutil
+        g.shutil = ShutilHooked()
+        try:
+            g._rmtree(top)
+        finally:
+            g.shutil = real
+
+    w = g._win() if os.name == "nt" and hasattr(g, "_again_nt") else None
+    timings = ["at the first error", "between a check of the second try and its change"]
+    if hasattr(g, "_again_nt") and (w or os.name != "nt"):
+        timings.append("right before the change, through the handle the second try checked")
+    for when in timings:
+        top, outside = os.path.join(ROOT, "swap_top"), os.path.join(ROOT, "swap_outside")
+        inner = os.path.join(top, "a")
+        os.makedirs(inner)
+        os.makedirs(outside)
+        entry, victim = os.path.join(inner, "f"), os.path.join(outside, "f")
+        for p in (entry, victim):
+            with open(p, "w") as f:
+                f.write("keep")
+        if os.name == "nt":
+            for p in (entry, victim):
+                os.chmod(p, st.S_IREAD)           # a read-only file: the first unlink fails
+        else:
+            for p in (inner, outside):
+                os.chmod(p, 0o555)                # a directory without write: the first unlink fails
+        before = (os.stat(victim).st_mode, os.stat(outside).st_mode)
+        swapped, refused, armed, reached = [], [], [], []
+
+        def swap():
+            if armed and not swapped and not refused:
+                try:
+                    os.rename(inner, inner + "_moved")
+                except OSError as e:              # Windows: not while a handle below it is open
+                    refused.append(e)
+                    return
+                link(outside, inner)
+                swapped.append(1)
+
+        def hook(func, p, call_handler):
+            if os.path.normcase(os.path.abspath(p)) != os.path.normcase(entry):
+                return call_handler()
+            armed.append(1)
+            reached.append(1)
+            if when == "at the first error":
+                swap()
+            try:
+                return call_handler()
+            finally:
+                armed.clear()
+
+        patches = []                              # (owner, name, original)
+        if when.startswith("between"):            # S_ISDIR: what every version of the handler calls in between
+            real_isdir = st.S_ISDIR
+            patches.append((st, "S_ISDIR", real_isdir))
+            st.S_ISDIR = lambda mode: (swap(), real_isdir(mode))[1]
+        elif when.startswith("right before"):
+            if os.name == "nt":
+                real_set = w.k32.SetFileInformationByHandle
+                patches.append((w.k32, "SetFileInformationByHandle", real_set))
+                w.k32.SetFileInformationByHandle = lambda *a: (swap(), real_set(*a))[1]
+            else:
+                real_fchmod = os.fchmod
+                patches.append((os, "fchmod", real_fchmod))
+                os.fchmod = lambda *a: (swap(), real_fchmod(*a))[1]
+        try:
+            run_with_handler_hook(top, hook)
+        finally:
+            for owner, name, original in patches:
+                setattr(owner, name, original)
+        try:
+            if not reached and root_posix:
+                continue                          # the first removal did not fail: no second try to test
+            check(swapped or refused, f"{when}: the swap was never tried - nothing was tested")
+            check(os.path.exists(victim), f"{when}: the entry was removed OUTSIDE the sandbox, through the junction swapped in")
+            check((os.stat(victim).st_mode, os.stat(outside).st_mode) == before,
+                  f"{when}: the read-only mark was cleared OUTSIDE the sandbox, through the junction swapped in")
+            if refused:                           # the handle pins the path: the entry in the sandbox went
+                check(os.name == "nt" and not os.path.lexists(entry),
+                      f"{when}: the swap was refused ({refused[0]}) but the entry is still there")
+        finally:
+            undo(top, outside)
+    # a hard link in the sandbox to a read-only file outside it: the second try leaves it (clearing the
+    # mark of a hard link clears it on the file outside), and the sandbox stays
+    top, outside = os.path.join(ROOT, "hl_top"), os.path.join(ROOT, "hl_outside")
+    os.makedirs(os.path.join(top, "d"))
+    os.makedirs(outside)
+    victim, hl = os.path.join(outside, "victim.txt"), os.path.join(top, "d", "hl.txt")
+    with open(victim, "w") as f:
+        f.write("keep me read-only")
+    os.chmod(victim, st.S_IREAD)
+    try:
+        os.link(victim, hl)
+        if os.name != "nt":
+            os.chmod(os.path.join(top, "d"), 0o555)
+        before = os.stat(victim).st_mode
+        g._rmtree(top)
+        if not root_posix:
+            check(os.stat(victim).st_mode == before and open(victim).read() == "keep me read-only",
+                  "a hard link in the sandbox: the read-only mark of the file OUTSIDE it was cleared")
+            check(os.path.lexists(hl), "a hard link to a file outside the sandbox is left where it is")
+    finally:
+        if os.path.lexists(hl):
+            if os.name != "nt":
+                os.chmod(os.path.join(top, "d"), st.S_IRWXU)
+            os.chmod(hl, st.S_IRWXU)
+            os.unlink(hl)
+        undo(top, outside)
+    # ... and without a swap a read-only file and a read-only directory deep in the tree still go - also
+    # where os.chmod cannot leave a link unfollowed (Linux; Windows before Python 3.13), which the second
+    # version of this fix needed: there it left every such tree in the temp directory
+    real_follow = os.supports_follow_symlinks
+    for no_lchmod in (False, True):
+        plain = os.path.join(ROOT, "plain_top")
+        deep = os.path.join(plain, "a", "b")
+        os.makedirs(deep)
+        with open(os.path.join(deep, "f"), "w") as f:
+            f.write("x")
+        os.chmod(os.path.join(deep, "f"), st.S_IREAD)
+        os.chmod(deep, st.S_IREAD | st.S_IEXEC)
+        if no_lchmod:
+            os.supports_follow_symlinks = set(real_follow) - {os.chmod}
+        try:
+            g._rmtree(plain)
+        finally:
+            os.supports_follow_symlinks = real_follow
+        try:
+            check(not os.path.exists(plain), "a read-only file in a read-only directory is removed with the tree"
+                  + (" where os.chmod cannot leave a link unfollowed" if no_lchmod else ""))
+        finally:
+            undo(plain)
 
 @test
 def n4b_a_project_module_that_redirects_stdout_cannot_swallow_the_marker():
