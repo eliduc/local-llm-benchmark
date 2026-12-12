@@ -1689,7 +1689,11 @@ runs with isolation `none` and says so in the rows it produces.
   limits that cannot be read - the cgroup files, and likewise the size of `/tmp`, `NoNewPrivs`
   and `CapBnd` - are recorded as unverified; a full run and a `checker.py` replay
   through containers; a command that overruns (CPU read from the container, then removal by
-  name; a starved `run_tests` is retried, one that worked is not); each row of the table in
+  name; a starved `run_tests` is retried, one that worked is not; each of these 2 s cases is
+  judged by what the fake client did - a try whose container the fake never created, as on a
+  loaded machine, is set aside and made once more with 20 s, a container it did create never
+  is, and part F4c proves this on every run with the first `run` of each case slower than the
+  limit and the second try given 10 s); each row of the table in
   "Isolation" by itself - no container id, exit code 125 before and after creation, exit code
   127 and 126 with docker's own message after creation (for 127 also `run_tests`, the hidden
   battery of the reference and the checker's replay), exit code 125 with `error waiting for
