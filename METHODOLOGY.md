@@ -770,7 +770,7 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 | the line "семейства свёрнуты: ..." attached to the switch (read out by screen readers) | with families collapsed | positions in every table count each family once; while some rows do not fit the GPU-memory setting the line adds that the matrices and the integral table can then print different places (2.10) |
 
 **The first screen.** The page opens on the question "which model is best for this much GPU
-memory": a choice of memory (presets 8 to 48 GB and a slider, 16 GB by default) and of the
+memory": a choice of memory (presets 4 to 48 GB and a slider, 16 GB by default) and of the
 ranking (the integral score at equal weights, or one suite), then the tie groups whose first
 place is 10 or better among the models that fit, each with its memory, `I`, its interval and
 the three suite scores. Places, ties and families there are those of the integral table at

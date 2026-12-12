@@ -35,6 +35,13 @@ reproduced; what was found real is fixed, and what was not is answered in the do
   access. The 2 s docker-overrun checks of the agentic selftest are judged by what the fake
   docker client did: a try whose container was never created, and whose client lasted its
   limit, is made once more with 20 s; part F4c slows the fake on purpose on every run.
+- **Web page**: the memory choice starts at 4 GB. The presets are 4, 8, 12, 16, 24, 32 and
+  48 GB; the slider, and a value from the address or the browser's memory, go down to 4 GB
+  (they started at 8 and 6 GB). At 4 GB the page lists 30 of its 230 models.
+- **Selftests in a clone**: `selftest_publish.ps1` skips the checks that need a file the
+  public repository leaves out on purpose (`gen_okf.py`, `selftest_runners.ps1` and its
+  staged copy, `wtf_oracles/selftest_wtf.py`). Each skip prints its reason, and the end of the
+  run names them again. In the working folder, where these files exist, nothing is skipped.
 - **The answer to the auditor**: `AUDIT_RESPONSE_2026-12-12.md` (in Russian) - every claim,
   its verdict and its state, what we found in our own fixes, and what stays open.
 

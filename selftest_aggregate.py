@@ -5880,6 +5880,12 @@ def test_redesign(root, html):
           "says what was opened (old: the fold line was removed and the focus fell to the page)")
     check("!/^-?\\d+$/.test(String(g).trim())" in html,
           "?gb=-3 is clamped to the smallest memory like any integer out of range (old: ignored)")
+    pres = re.findall(r'<button type="button" data-gb="(\d+)" aria-pressed="(?:true|false)">\1</button>', html)
+    check(pres == ["4", "8", "12", "16", "24", "32", "48"]
+          and '<input type="range" id="gb" min="4" max="48" step="1" value="16"' in html
+          and "return Math.max(4,Math.min(48,parseInt(g,10)));" in html,
+          "the memory can be chosen from 4 GB: the presets are 4, 8, 12, 16, 24, 32 and 48, the slider and a value from "
+          "the address or the browser's memory go down to 4 (old: presets from 8, slider from 6): %s" % (pres,))
     check("@media (hover:hover) and (pointer:fine){.ans tr.r:hover>*{background:var(--mist)}.fam:hover{background:var(--mist)}}" in html
           and html.count(".ans tr.r:hover") == 1 and html.count(".fam:hover") == 1,
           "the answer list's hover colours apply only where there is a mouse (old: a tapped row stayed grey on a phone)")
@@ -5949,7 +5955,7 @@ def test_redesign(root, html):
     script = re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
     STR = json.loads(re.search(r"const STR=(.*?);\nfunction tr\(", script, re.S).group(1).replace("<\\/", "</"))
     ns = _py_answer(os.path.join(BENCH, "build_combined.py"), STR)
-    cases = [(g, mo, l) for g in (8, 12, 16, 24, 48) for mo in ("I", "c", "t", "r") for l in ("ru", "en")]
+    cases = [(g, mo, l) for g in (4, 8, 12, 16, 24, 48) for mo in ("I", "c", "t", "r") for l in ("ru", "en")]
     py = []
     for g, mo, l in cases:
         A = ns["answer_model_py"](MD, g, mo)

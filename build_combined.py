@@ -2128,7 +2128,7 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 <div class="prow">
 <div class="presets" role="group" aria-label="@@presets_aria@@" data-i18n-label="presets_aria">__PRESETS__</div>
 <span class="unit" data-i18n="gb">@@gb@@</span>
-<div class="slide"><input type="range" id="gb" min="6" max="48" step="1" value="16" aria-label="@@slider_aria@@" data-i18n-label="slider_aria"/><output id="gbo" for="gb">16 @@gb@@</output></div>
+<div class="slide"><input type="range" id="gb" min="4" max="48" step="1" value="16" aria-label="@@slider_aria@@" data-i18n-label="slider_aria"/><output id="gbo" for="gb">16 @@gb@@</output></div>
 <span id="gcnt" role="status" aria-live="polite">__GCNT__</span>
 </div>
 <div class="ranksw" role="group" aria-label="@@rank_aria@@" data-i18n-label="rank_aria"><button type="button" data-mode="I" aria-pressed="true" data-i18n="rank_i">@@rank_i@@</button><button type="button" data-mode="c" aria-pressed="false" data-i18n="rank_c">@@rank_c@@</button><button type="button" data-mode="t" aria-pressed="false" data-i18n="rank_t">@@rank_t@@</button><button type="button" data-mode="r" aria-pressed="false" data-i18n="rank_r">@@rank_r@@</button></div>
@@ -2227,9 +2227,9 @@ document.querySelector('.tabs').addEventListener('keydown',e=>{
 // ---- the reader's choices: the address first, then what this browser remembers, then the defaults
 let uiLang=(function(){ const l=uiParam('lang')||uiGet('bench-lang'); return (l==='en'||l==='ru')?l:'ru'; })();
 let uiMode=(function(){ const r=uiParam('rank'); return (r==='c'||r==='t'||r==='r')?r:'I'; })();
-// an integer is clamped to 6..48, a negative one too (?gb=-3 is 6: live check of 2026-12-11); anything else is ignored
+// an integer is clamped to 4..48, a negative one too (?gb=-3 is 4: live check of 2026-12-11); anything else is ignored
 const uiGbStart=(function(){ let g=uiParam('gb'); if(g===null||g==='') g=uiGet('bench-gb');
-  if(g===null||g===undefined||!/^-?\d+$/.test(String(g).trim())) return null; return Math.max(6,Math.min(48,parseInt(g,10))); })();
+  if(g===null||g===undefined||!/^-?\d+$/.test(String(g).trim())) return null; return Math.max(4,Math.min(48,parseInt(g,10))); })();
 const uiI18n=(function(){ try{ const o=JSON.parse(document.getElementById('i18n').textContent); return (o&&typeof o==='object')?o:{}; }catch(e){ return {}; } })();
 function uiT(k){ const d=(uiLang==='en'?uiI18n.ui:uiI18n.ru)||{}; return (k in d)?d[k]:tr(uiLang,k); }
 const sl=document.getElementById('gb'),ou=document.getElementById('gbo'),cn=document.getElementById('gcnt');
@@ -2955,7 +2955,7 @@ if(uiLang==='en') applyLang('en');
 </html>"""
 
 # ============================ putting the page together ============================
-PRESETS = (8, 12, 16, 24, 32, 48)
+PRESETS = (4, 8, 12, 16, 24, 32, 48)   # 4 GB since 2026-12-12 (30 models of the page fit in it)
 _presets_html = "".join('<button type="button" data-gb="%d" aria-pressed="%s">%d</button>' % (g, "true" if g == GB_START else "false", g)
                         for g in PRESETS)
 _famsize = {}
