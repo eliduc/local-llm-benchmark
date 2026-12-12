@@ -2551,12 +2551,19 @@ def check_isolation(doc, index, tests_file):
                  ("hang", None, ["run", "exec", "rm"], "a result: timed out, CPU time read")]
         for mode, fragment, calls, result in waits:
             fake.mode(mode)
-            try:
-                res = iso.run(["{python}", "-B", "show.py"], work, 2)
-                err = None
-            except harness.IsolationError as e:
-                err, res = str(e), None
-            seen = fake.calls(clear=True)
+            for limit in (2, 20):
+                try:
+                    res = iso.run(["{python}", "-B", "show.py"], work, limit)
+                    err = None
+                except harness.IsolationError as e:
+                    err, res = str(e), None
+                seen = fake.calls(clear=True)
+                # A loaded machine: the fake client had not even written its container id when 2 s ended. That is no
+                # verdict either, but not the branch this case is for - once more, with room for the fake to start.
+                if mode == "hang_not_created" or err is None or "docker had not created the container yet" not in err:
+                    break
+                iso.sweep()
+                fake.calls(clear=True)
             if fragment:
                 check(err is not None and err.startswith("isolation failure: ") and fragment in err and [c[0] for c in seen] == calls,
                       "docker overrun [%s]: the wall clock ended the command and the daemon does not say that the container "
@@ -2568,14 +2575,20 @@ def check_isolation(doc, index, tests_file):
                       "docker overrun [%s]: a container that IS running when its limit ends is code that takes too long - %s"
                       % (mode, result), (err, res, [c[0] for c in seen]))
         slow = copy.deepcopy(t1)
-        slow["hidden"]["timeout_s"] = 2
         fake.mode("hang_gone")
-        try:
-            v = harness.run_hidden(slow, sol1, isolation=iso)
-            err = None
-        except harness.IsolationError as e:
-            err, v = str(e), None
-        fake.calls(clear=True)
+        for limit in (2, 20):
+            slow["hidden"]["timeout_s"] = limit
+            try:
+                v = harness.run_hidden(slow, sol1, isolation=iso)
+                err = None
+            except harness.IsolationError as e:
+                err, v = str(e), None
+            fake.calls(clear=True)
+            # the same retry as above: on a loaded machine the fake may not have created its container within 2 s
+            if err is None or "docker had not created the container yet" not in err:
+                break
+            iso.sweep()
+            fake.calls(clear=True)
         check(err is not None and "was not running" in err,
               "docker overrun: a hidden battery whose container was not running at the limit is no verdict (harness 1.4: "
               "'killed after 2 s of wall clock (? CPU seconds used ...): too slow' - a FAIL of the reference answer)", (err, v))
