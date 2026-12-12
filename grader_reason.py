@@ -118,6 +118,10 @@ The rules now, identical for every verify_type:
      way: in brackets behind the answer - "96 (no wait, 87)", "96 (actually 87)" - and on the
      line below the final line: "Final answer: 96" / "No wait, it is 87." commits to 87. A
      correction with nothing put in its place leaves no answer: "96" / "Wait, that's not right."
+     Behind a box a correction commits to the value after it only when it takes the box back -
+     nothing but that value behind the correction (_takes_box_back): "\\boxed{96}, no wait, 87"
+     and "\\boxed{96} (no wait, it is 87)" read 87; "\\boxed{96} (wait, 87 was my first guess)"
+     names two values and fails whichever is expected (review of 2026-12-12).
      SELF_CORRECTION_STANDS = False makes every line with a self-correction fail instead.
      THE LINE BELOW. Text behind the final line is rationale and is not read - except the next
      line that holds text, when it is no longer than three words or opens with a word that
@@ -1732,8 +1736,9 @@ def _read_value(answer, percent, var, fraction):
 
     A box is the answer (see _unbox) - and since rule 6 the line around it must not state
     something else ("\\boxed{96} or 87"); a line with several boxes is read as a whole. A
-    self-correction behind the box commits to the value after it ("\\boxed{96}, no wait, 87"
-    reads 87, with SELF_CORRECTION_STANDS; since 2026-12-11).
+    self-correction behind the box that takes the box back commits to the value after it
+    ("\\boxed{96}, no wait, 87" reads 87, with SELF_CORRECTION_STANDS; since 2026-12-11; only
+    such a correction since 2026-12-12: _takes_box_back).
     """
     boxes = len(_BOX.findall(answer))
     box = _last_box(answer) if boxes == 1 else None
@@ -1752,10 +1757,46 @@ def _read_value(answer, percent, var, fraction):
         # as it does on a line without a box ("96, no wait, 87" reads 87) - the line around the box
         # was read through _after_correction already, so `seen` is that value. Until the external
         # audit of 2026-12-11 (6.2) the line failed as "several values" whichever value was expected.
-        if SELF_CORRECTION_STANDS and _CORRECTION.search(answer, box[1]):
+        # Only a correction that takes the box back (_takes_box_back): "\\boxed{96} (wait, 87 was my
+        # first guess)" passed for 87 with the first version of the fix (review of 2026-12-12).
+        if SELF_CORRECTION_STANDS and _takes_box_back(answer, box[1], seen, percent):
             return seen, None
         return None, SEVERAL + ": the line goes on to state %s after its box" % seen[1]
     return got, None
+
+
+# What may stand between a correction behind a box and the value it puts in place of the box: a
+# few words that state the value anew, and nothing else (_takes_box_back)
+_BOX_TAKEBACK_LEAD = re.compile(
+    r"[\W_]*(?:(?:(?:it|that|this)(?:['’]s|\s+is)|(?:it\s+)?(?:should|must)\s+be"
+    r"|the\s+(?:(?:correct|right|real|final)\s+)?answer\s+is)[\W_]*)?", re.I)
+_WORD_CHAR = re.compile(r"[^\W_]")
+
+
+def _takes_box_back(answer, end, seen, percent):
+    """True when the text behind the box that ends at `end` is ONE self-correction that takes the box
+    back and puts the value `seen` in its place: nothing but punctuation between the box and the
+    correction, and behind the correction nothing but that value - at most after a lead of
+    _BOX_TAKEBACK_LEAD ("it is", "the answer is") - and punctuation.
+    "\\boxed{96}, no wait, 87", "\\boxed{96} (no wait, 87)", "\\boxed{96}, actually it is 87." do;
+    "\\boxed{96} (wait, 87 was my first guess)", "\\boxed{96}. Wait, 87 was the old figure",
+    "\\boxed{96} -- wait, I first got 87" and "\\boxed{96} (sorry, the previous draft said 87)" do
+    not: there the text behind the correction says what the other value was, and the line fails as
+    several values whichever of the two is expected, as on 931675d (review of 2026-12-12: the first
+    version of the fix, 2026-12-11, let any correction word behind the box commit to the value after
+    it, and those lines passed for 87). Anything in doubt is no take-back - the line then fails."""
+    if len(answer) - end > MAX_LINE:
+        return False
+    m = _CORRECTION.search(answer, end)
+    if m is None or _WORD_CHAR.search(answer, end, m.start()):
+        return False
+    rest = _plain(answer[m.end():])
+    if not percent:
+        rest = re.sub(r"(?<=\d)\s*%(?!\s*\d)", " ", rest)      # as _line_value reads it
+    vals = _values(rest)
+    if len(vals) != 1 or abs(vals[0][2] - seen[0]) >= 1e-9:
+        return False                                            # (a sign in front of it is punctuation here)
+    return bool(_BOX_TAKEBACK_LEAD.fullmatch(rest, 0, vals[0][0])) and not _WORD_CHAR.search(rest, vals[0][1])
 
 
 def stated_value(answer, percent=True, var=None, fraction=False):

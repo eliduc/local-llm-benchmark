@@ -496,7 +496,10 @@ receive the full stored row, so they can see whether the generation finished by 
   line below the final line. That line is read together with the final line only when it is
   at most three words long or opens with one of a closed list of words (no wait, actually,
   the answer is, it is, so, thus, therefore ...); longer text behind the final line is not
-  read.
+  read. Behind a boxed answer a correction counts only when it takes the box back - nothing
+  but the corrected value behind it: "\boxed{96}, no wait, 87" reads 87 (since the external
+  audit of 2026-12-11), "\boxed{96} (wait, 87 was my first guess)" names two values and fails
+  whichever is expected (review of 2026-12-12; the first version of that fix passed it for 87).
   Until the third report "96 or 861" and "96, no wait, 87" passed for 96. The rule reads
   words, not meaning: `grader_reason.py` lists its limits next to it (a side fact with a
   number or a label of its own fails the line, a full solution among them; a second value
