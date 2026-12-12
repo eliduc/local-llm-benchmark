@@ -1572,11 +1572,19 @@ section says of them holds in the folder the tables are published from, not in a
    first line of a local file `publish_target.local.txt`, and with `-Publish` and no target
    it stops with exit code 2 before step 1. Then it copies the three published files to the site folder on the GPU
    machine (the page as `index.html`, `benchmark_combined_report.pdf`, `knowledge.html`;
-   exit code 14), then asks the public site for the page and compares the build stamp it
-   serves with the stamp of the file that was copied, and asks it for the PDF and the
-   knowledge page (exit code 15). The static server there has been found dead right after a
-   copy more than once, and the copy succeeds either way; asking the site is the only proof.
-   Each of the three requests is made up to five times, six seconds apart, so that one
+   exit code 14), then asks the static server on the GPU machine (the origin) for the page,
+   over ssh on the host of the copy target, and compares the build stamp it serves with the
+   stamp of the file that was copied, and asks it for the PDF and the knowledge page (exit
+   code 15). The static server there has been found dead right after a copy more than once,
+   and the copy succeeds either way; asking the origin is the only proof. Since 2026-12-11
+   the site is behind Cloudflare Access (the owner's decision: a visitor signs in with a
+   one-time code), so the public address no longer serves the page to an anonymous request.
+   The script then asks the public address for the three files as an anonymous visitor,
+   without following a redirect, and each answer must be the redirect to the login of
+   Cloudflare Access; a 200 means the gate is missing and the site is open to anyone (exit
+   code 17). No credential of any kind is sent. (Until 2026-12-12 the script asked the public
+   address for the page and its build stamp; behind the gate that check could not pass.)
+   Each of these requests is made up to five times, six seconds apart, so that one
    failed connection does not fail a publication whose copy is already done. (Until the
    fifth review, 2026-12-09, only the request for the page was repeated; the reviewer saw a
    single request for the knowledge page fail and succeed a second later.)
@@ -1591,9 +1599,10 @@ the file whose copy failed and the files not copied; the site may then hold a mi
 and new files. The same exit code is given when a file changed after the gate had read it
 while the copy step was running: the stop names that file as not copied. (A file that
 changed before the first copy stops the run with exit code 16, and nothing is copied.)
-A stop with exit code 15 says that all three files were copied and that it
-is the check of the site that failed. (Until the review of 2026-12-07 these two stops also
-ended with "Nothing was copied".)
+A stop with exit code 15 or 17 says that all three files were copied and that it
+is the check of the site that failed (15: the origin; 17: the access gate). (Until the
+review of 2026-12-07 the stops with exit codes 14 and 15 also ended with "Nothing was
+copied".)
 
 `selftest_publish.ps1` tests the wrapper. It runs `publish.ps1` against stub benchmark
 directories in a scratch folder: with a stub selftest that fails, or one that does not end,
@@ -1602,15 +1611,19 @@ nothing after it runs, nothing is built and the copy step is not reached, with o
 file changed during the run or during the build, and an unlisted selftest file anywhere in
 the tree. It never copies anything: a run of `publish.ps1` on another directory than its
 own, or with a replaced selftest list, is a test run. Such a run walks the same copy loop
-and the same site check, but where the copy tool would be started and the site asked it
-only writes a line to a marker file; four options that exist for the selftest make it
-report a failed copy, a failed site check, requests for the PDF and the knowledge page
-that fail a given number of times before they succeed, or a file that changes in front of
-its copy, so that what the script then says
-and the retry loop of the site check are tested, and all four are refused outside a test
-run. The selftest also shows that the WARNING lines of a selftest that passes are repeated
+and the same site check, but where the copy tool or ssh would be started or the site asked
+it only writes a line to a marker file; six options that exist for the selftest make it
+report a failed copy, an origin that does not answer, the build stamp the origin serves,
+requests for the PDF and the knowledge page that fail a given number of times before they
+succeed, what the public address answers (the redirect to the login of Cloudflare Access,
+200, 502, a redirect elsewhere, no answer), or a file that changes in front of its copy, so
+that what the script then says and the retry loop of the site check are tested, and all
+six are refused outside a test run. The code of a real request (ssh to the origin, the
+anonymous request to the public address) is run as well, against stand-ins on the machine
+that runs the selftest: an ssh stub and a small server on 127.0.0.1. The selftest also
+shows that the WARNING lines of a selftest that passes are repeated
 and stop nothing, and that they are repeated in front of the line `PUBLISH STOPPED` when
-the run is stopped after that selftest, for each of the exit codes 10 to 16. For the gate
+the run is stopped after that selftest, for each of the exit codes 10 to 17. For the gate
 of step 6 the stub directories hold a copy of the real `publish_gate.py`, and the stub build
 writes files the gate can read: a page, a PDF with page text, a knowledge page. The selftest
 plants a made-up private item of every kind the gate lists in one of the three files and

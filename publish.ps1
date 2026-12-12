@@ -55,12 +55,19 @@
 #      the variable REPO_GUARD_PRIVATE names) - and without that list it ends with exit code 2;
 #   8. only with -Publish: checks that each of the three files is still, byte for byte, the file the gate
 #      read (its SHA-256 is taken before the gate is started and compared again before the first copy and
-#      before each copy), copies the three published files to the site folder on the GPU machine, then asks
-#      the public site for the page and compares its build stamp with the file that was copied, and asks it
-#      for the PDF and the knowledge page. Each of the three requests is made up to five times, six seconds
-#      apart: the copy is done by then, and one failed connection must not fail the publication. (Until the
-#      fifth external review, 2026-12-09, finding 3.5, only the request for the page was repeated; the other
-#      two were made once.)
+#      before each copy), copies the three published files to the site folder on the GPU machine;
+#   9. then asks the ORIGIN - the static server on the GPU machine, -OriginUrl (http://127.0.0.1:8787/ there),
+#      over ssh on the host of the copy target - for the page and compares its build stamp with the file that
+#      was copied, and asks it for the PDF and the knowledge page; then asks the PUBLIC address (-SiteUrl) for
+#      the three files as an anonymous visitor, and each must answer 302 with a redirect to the login of
+#      Cloudflare Access (https, a host under cloudflareaccess.com, the path /cdn-cgi/access/login): the
+#      access gate is in place. A 200 there means the site is open to anyone, and stops the run (exit code 17),
+#      like any other answer. No credential of any kind is used. Since 2026-12-11 the site is behind that gate
+#      (the owner's decision: a one-time code by e-mail); until 2026-12-12 this step asked the public address
+#      for the files, got the redirect, and stopped every publication after the copy.
+#      Each request is made up to five times, six seconds apart: the copy is done by then, and one failed
+#      connection must not fail the publication. (Until the fifth external review, 2026-12-09, finding 3.5,
+#      only the request for the page was repeated; the other two were made once.)
 #
 # -Publish is the only way to the copy step. Without it steps 1-7 run and the script says that nothing was
 # published. With -WhatIf nothing that is published changes: the build goes into a scratch folder under
@@ -75,40 +82,51 @@
 #      .gitignore ignores it, and it is never committed.
 # -Publish without a target ends at once with exit code 2 and one line that says so, before the selftest
 # list is printed or checked and before anything is run or built. A run without -Publish needs no target.
+# The host part of the target (before the first colon; one letter is a drive, not a host) is the host step 9
+# asks over ssh (-SshTool) for the origin: -Publish with a target that names no host ends the same way.
 #
 # What a stop says about the site. Every stop before the copy step (exit codes 2, 10-13, 16) ends with the line
-# "Nothing was copied to the site." A stop IN the copy step (14) or after it (15) says instead which files
-# are already on the site: after 14 the site may hold a mix of old and new files, after 15 it holds all
+# "Nothing was copied to the site." A stop IN the copy step (14) or after it (15, 17) says instead which files
+# are already on the site: after 14 the site may hold a mix of old and new files, after 15 and 17 it holds all
 # three new files and only the check of the site failed. (Until the review of 2026-12-07 every stop ended
 # with "Nothing was copied", also these two.)
 #
 # The copy and the site check are REAL only when the script works on its own directory with its own
 # selftest list. A run with -BenchDir pointing elsewhere or with -SelftestList (both exist for
 # selftest_publish.ps1, which drives this script with stub selftests in a scratch folder) is a test run:
-# it walks the same copy loop and the same site check, but where the copy tool would be started and where
-# the site would be asked it writes a line to the file named by -TestMarker and touches neither the copy
-# tool nor the network. -TestCopyFailAt N makes the N-th copy of a test run "fail", -TestSiteAnswer TEXT
-# makes its site check "fail" with that text, -TestHeadFailures N makes the first N attempts at the PDF
-# and at the knowledge page "fail", so that the retry loop of the site check is walked without a network,
-# and -TestChangeBeforeCopy N appends a byte to the N-th file in the copy loop, after the gate has read it;
-# all four are refused outside a test run. So the selftests can show that the copy step is reached exactly
+# it walks the same copy loop and the same site check, but where the copy tool or ssh would be started and
+# where the public address would be asked it writes a line to the file named by -TestMarker and touches
+# neither the copy tool, nor ssh, nor the network. What an answer means is decided by the same code in a test
+# run and in a real one; the test options only give the answers. -TestCopyFailAt N makes the N-th copy of a
+# test run "fail"; -TestSiteAnswer TEXT makes every request for the page at the origin "fail" with that text
+# (ssh or the origin does not answer); -TestOriginStamp TEXT is the build stamp the page at the origin
+# carries (default: the stamp of this build); -TestHeadFailures N makes the first N attempts at the PDF and
+# at the knowledge page at the origin "fail", so that the retry loop is walked without a network;
+# -TestPublicAnswer "STATUS [LOCATION]" is what the public address answers (default: 302 to the login of a
+# made-up Cloudflare Access team), or a text that is no status: it does not answer; and
+# -TestChangeBeforeCopy N appends a byte to the N-th file in the copy loop, after the gate has read it.
+# All six are refused outside a test run. So the selftests can show that the copy step is reached exactly
 # when it should be, and what the script says when the copy or the site check fails, without ever copying
 # anything - and a shortened selftest list cannot be used to publish.
 #
 # Exit codes:  0  done (published, or built and not published, or the dry run finished)
 #              2  the command line or the selftest list is wrong (a listed file is missing, a selftest
-#                 file on disk is not in the list, -Publish with -OutDir, -Publish without a copy target,
-#                 a test option outside a test run)
+#                 file on disk is not in the list, -Publish with -OutDir, -Publish without a copy target
+#                 or with one that names no host, a test option outside a test run)
 #             10  a selftest failed, or did not end within its time limit
 #             11  a tracked file changed while the selftests ran or while the page was built
 #             12  the summary of METHODOLOGY.md 4.5 does not match the data
 #             13  the build failed
 #             14  a copy failed, or a file changed after the gate had read it while the copy step was running
 #                 (the site may hold a mix)
-#             15  the files were copied, and the site does not answer or does not serve the page that was copied
+#             15  the files were copied, and the origin (asked over ssh) does not answer or does not serve the
+#                 page that was copied, or the PDF or the knowledge page
 #             16  the gate: a file that would be published holds a private item, the knowledge page is not the
 #                 public product, the gate could not check a file, did not end in time or did not say PASSED,
 #                 or a file changed between the gate and the first copy (nothing is copied)
+#             17  the files were copied and the origin serves them, and the public address does not answer with
+#                 the login of the access gate (Cloudflare Access): a 200 (the site is open to anyone), an error
+#                 status, a redirect elsewhere, or no answer
 #
 # Windows PowerShell 5.1. ASCII only (a script without a byte order mark is read as ANSI there).
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -121,12 +139,16 @@ param(
   [string]$TestMarker = "",
   [int]$TestCopyFailAt = 0,
   [string]$TestSiteAnswer = "",
+  [string]$TestOriginStamp = "",
   [int]$TestHeadFailures = 0,
+  [string]$TestPublicAnswer = "",
   [int]$TestChangeBeforeCopy = 0,
   [string]$Target = "",
   [string]$SiteUrl = "https://locallm.fregene.ai/",
+  [string]$OriginUrl = "http://127.0.0.1:8787/",
   [string]$Python = "python",
   [string]$CopyTool = "scp",
+  [string]$SshTool = "ssh",
   [string]$LogDir = "",
   [double]$SelftestTimeoutMin = 180,
   [double]$GateTimeoutMin = 30
@@ -246,8 +268,8 @@ if (-not $BenchDir) { $BenchDir = $Here }
 $BenchDir = (Resolve-Path -LiteralPath $BenchDir).Path.TrimEnd('\')
 # A test run: not this script's own directory, or not its own list. See the header.
 $TestRun = ($BenchDir -ne $Here.TrimEnd('\')) -or [bool]$SelftestList
-if ((-not $TestRun) -and (($TestCopyFailAt -ne 0) -or $TestSiteAnswer -or ($TestHeadFailures -ne 0) -or ($TestChangeBeforeCopy -ne 0))) {
-  Stop-Run 2 "-TestCopyFailAt, -TestSiteAnswer, -TestHeadFailures and -TestChangeBeforeCopy simulate a failed copy, a failed site check and a file that changes after the gate has read it, for selftest_publish.ps1; they work in a test run only (-BenchDir elsewhere, or -SelftestList) and are refused on the real benchmark directory."
+if ((-not $TestRun) -and (($TestCopyFailAt -ne 0) -or $TestSiteAnswer -or $TestOriginStamp -or ($TestHeadFailures -ne 0) -or $TestPublicAnswer -or ($TestChangeBeforeCopy -ne 0))) {
+  Stop-Run 2 "-TestCopyFailAt, -TestSiteAnswer, -TestOriginStamp, -TestHeadFailures, -TestPublicAnswer and -TestChangeBeforeCopy simulate a failed copy, the answers of the origin and of the public address, and a file that changes after the gate has read it, for selftest_publish.ps1; they work in a test run only (-BenchDir elsewhere, or -SelftestList) and are refused on the real benchmark directory."
 }
 
 # ---- the copy target (see the header): -Target, else the environment variable BENCH_PUBLISH_TARGET, else
@@ -272,6 +294,14 @@ if (-not $Target.Trim()) {
 $Target = $Target.Trim()
 if ($Publish -and (-not $Target)) {
   Stop-Run 2 ("-Publish needs a copy target and none is set: give -Target <host>:<folder>, or set the environment variable BENCH_PUBLISH_TARGET, or write the target into the first line of {0} next to this script. Nothing was checked, run or built." -f $TargetFile)
+}
+# The host step 9 asks over ssh for the origin: the host part of the copy target (the copy tool reaches the GPU
+# machine under the same name). One letter before the colon is a drive, not a host; a host that begins with '-'
+# would reach ssh as an option, and is no host either.
+$OriginHost = ""
+if ($Target -match '^([^:\\/\s-][^:\\/\s]+):') { $OriginHost = $Matches[1] }
+if ($Publish -and (-not $OriginHost)) {
+  Stop-Run 2 ("-Publish checks the copied files at the origin over ssh, on the host of the copy target, and the copy target ({0}) names no host: give it as <host>:<folder>. Nothing was checked, run or built." -f $TargetFrom)
 }
 
 # ---- the list in force
@@ -371,6 +401,7 @@ Say ("benchmark directory: {0}{1}" -f $BenchDir, $(if ($TestRun) { "   [TEST RUN
 Say ("logs:                {0}" -f $LogDir)
 Say ("mode:                {0}" -f $(if ($DryRun) { "dry run (-WhatIf): nothing that is published changes" } elseif ($Publish) { "publish" } else { "check and build; no copy (-Publish not given)" }))
 if ($Target) { Say ("copy target:         {0}   (from {1})" -f $Target, $TargetFrom) }
+if ($Publish) { Say ("site check:          the origin {0} over ssh on {1}; the access gate of {2}" -f $OriginUrl, $OriginHost, $SiteUrl) }
 
 # ---- the state of the files the result depends on
 # In the benchmark directory: every script, the test definitions, the result rows, the registry, the
@@ -663,7 +694,7 @@ Say ""
 if (-not $Publish) {
   if ($DryRun) {
     foreach ($c in $plan) { Say ("What if: with -Publish, would copy {0} -> {1}" -f $c[0], $c[1]) }
-    Say ("What if: with -Publish, would then ask {0} for the page and compare its build stamp" -f $SiteUrl)
+    Say ("What if: with -Publish, would then ask the origin {0} over ssh on the host of the copy target for the three files and compare the build stamp of the page, and check that {1} answers with the login of Cloudflare Access" -f $OriginUrl, $SiteUrl)
     Show-WarningsAgain
     Say ("DRY RUN FINISHED: every selftest passed, the build succeeded in {0} and the gate found no private item in the three files. Nothing was published; the benchmark directory was not changed." -f $BuildDir)
   } else {
@@ -676,7 +707,7 @@ if (-not $Publish) {
 if ($DryRun) {
   Say "[8] dry run (-WhatIf): the copy plan, not carried out"
   foreach ($c in $plan) { Say ("What if: would copy {0} -> {1}" -f $c[0], $c[1]) }
-  Say ("What if: would then ask {0} for the page and compare its build stamp" -f $SiteUrl)
+  Say ("What if: would then ask the origin {0} over ssh on {1} for the three files and compare the build stamp of the page, and check that {2} answers with the login of Cloudflare Access" -f $OriginUrl, $OriginHost, $SiteUrl)
   Show-WarningsAgain
   Say ("DRY RUN FINISHED: every selftest passed, the build succeeded in {0} and the gate found no private item in the three files. Nothing was published; the benchmark directory was not changed." -f $BuildDir)
   exit 0
@@ -696,10 +727,24 @@ function Copy-ToSite([string]$Source, [string]$Destination, [int]$Index) {
   $script:CopyExit = $LASTEXITCODE
 }
 
-# Does the site serve what was copied? -> "" when it does, else the reason. A TEST RUN asks nobody: it
-# records the step in the marker file and answers what the test gave it with -TestSiteAnswer.
-# (The static server on the GPU machine has died while a served file was being replaced more than once;
-# the copy succeeds either way, so the only proof that the site serves the new page is to ask it.)
+# Step 9 asks two questions (2026-12-12).
+#   1. Does the ORIGIN serve what was copied? The static server on the GPU machine ($OriginUrl there) is asked
+#      over ssh, on the host of the copy target ($OriginHost; the copy tool reaches the machine under the same
+#      name), with curl.exe on that machine: the page must carry the build stamp of the file that was copied
+#      (the same <meta name="bench-build"> as the built page), and the PDF and the knowledge page must be there
+#      (status 200). (The static server has died while a served file was being replaced more than once; the
+#      copy succeeds either way, so the only proof that the new page is served is to ask for it.)
+#   2. Is the ACCESS GATE in place? The public address ($SiteUrl) is asked for the three files as an anonymous
+#      visitor asks, without following a redirect: each answer must be 302 to the login of Cloudflare Access
+#      (https, a host under cloudflareaccess.com, the path /cdn-cgi/access/login). A 200 means the site is open
+#      to anyone. No credential of any kind is sent: the gate is seen as a visitor sees it.
+# Until 2026-12-12 step 9 asked the public address for the three files. Since 2026-12-11 the site is behind
+# Cloudflare Access (the owner's decision: a one-time code by e-mail), so the public address answers every
+# anonymous request with the redirect to the login, and every publication stopped after the copy.
+# A TEST RUN starts neither ssh nor a request: Request-Origin and Request-Public record each attempt in the
+# marker file and give the answer the test named (-TestSiteAnswer, -TestOriginStamp, -TestHeadFailures,
+# -TestPublicAnswer). What an answer MEANS is decided by the same functions in a test run and in a real one
+# (Test-OriginAnswer, Test-PublicAnswer).
 #
 # EVERY request is repeated when it fails: up to $SiteAttempts attempts, $SitePauseSec seconds apart
 # (Invoke-SiteAsk). The files are on the site by then, so a request that fails once - a connection reset,
@@ -722,55 +767,139 @@ function Invoke-SiteAsk([scriptblock]$Ask, [int]$Attempts, [int]$PauseSec) {
   return ("{0} ({1} attempts, {2} s apart)" -f $reason, $Attempts, $PauseSec)
 }
 
-# One HEAD request for one of the further published files -> "" when the site has it, else the reason.
-# A TEST RUN asks nobody: it records the attempt in the marker file, and the first -TestHeadFailures
-# attempts at each file "fail".
-function Request-SiteFile([string]$Url, [int]$Attempt) {
+# One request to the origin -> @{ Status = the HTTP status (0: no answer); Body = what was served; Error = why
+# there is no answer ("" when there is one) }. $Head: a HEAD request (the PDF and the knowledge page), else a
+# GET of the page, the status line and the headers in front of it. A TEST RUN records the attempt in the marker
+# file and starts no ssh: the page is answered with a page that carries -TestOriginStamp (default: the stamp of
+# this build), or fails with -TestSiteAnswer; the first -TestHeadFailures attempts at each further file fail.
+function Request-Origin([string]$Url, [bool]$Head, [int]$Attempt) {
   if ($TestRun) {
-    $failed = ($Attempt -le $TestHeadFailures)
-    if ($TestMarker) { Add-Content -LiteralPath $TestMarker -Value ("{0} {1} attempt {2}" -f $(if ($failed) { "SITE-HEAD-FAILED" } else { "SITE-HEAD" }), $Url, $Attempt) -Encoding UTF8 }
-    if ($failed) { return ("{0} does not answer: simulated failure of attempt {1}" -f $Url, $Attempt) }
-    return ""
+    if ($Head) {
+      $failed = ($Attempt -le $TestHeadFailures)
+      if ($TestMarker) { Add-Content -LiteralPath $TestMarker -Value ("{0} {1} {2} attempt {3}" -f $(if ($failed) { "ORIGIN-HEAD-FAILED" } else { "ORIGIN-HEAD" }), $OriginHost, $Url, $Attempt) -Encoding UTF8 }
+      if ($failed) { return @{ Status = 0; Body = ""; Error = ("simulated failure of attempt {0}" -f $Attempt) } }
+      return @{ Status = 200; Body = ""; Error = "" }
+    }
+    if ($TestMarker) { Add-Content -LiteralPath $TestMarker -Value ("ORIGIN-PAGE {0} {1} attempt {2}" -f $OriginHost, $Url, $Attempt) -Encoding UTF8 }
+    if ($TestSiteAnswer) { return @{ Status = 0; Body = ""; Error = $TestSiteAnswer } }
+    $served = $(if ($TestOriginStamp) { $TestOriginStamp } else { $stamp })
+    return @{ Status = 200; Body = ('<html><head><meta name="bench-build" content="{0}"></head><body>stub page</body></html>' -f $served); Error = "" }
   }
-  try {
-    $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 60 -Method Head
-    if ($resp.StatusCode -ne 200) { return ("{0} answers with status {1}" -f $Url, $resp.StatusCode) }
-  } catch {
-    return ("{0} does not answer: {1}" -f $Url, $_.Exception.Message)
+  # ssh without input (-n), without a prompt (BatchMode) and with a bounded wait for the connection; on the GPU machine curl.exe,
+  # silent, with a time limit. ssh ends with the exit code of curl.exe (7: no connection to the origin, 28: no
+  # answer in time), or with its own (255: no connection to the machine).
+  $curl = $(if ($Head) { "-s -I -m 30" } else { "-s -i -m 60" })
+  $r = Invoke-Step $SshTool ('-n -o BatchMode=yes -o ConnectTimeout=20 {0} curl.exe {1} {2}' -f $OriginHost, $curl, $Url) ("site_origin_{0}_{1}" -f ($Url -replace '[^A-Za-z0-9]+', '_'), $Attempt) 3
+  if ($r.TimedOut) { return @{ Status = 0; Body = ""; Error = "ssh did not end within 3 minutes and was stopped" } }
+  if ($r.Code -ne 0) {
+    $last = ""
+    if (Test-Path -LiteralPath $r.Err) { $last = (@(Get-Content -LiteralPath $r.Err -Tail 1 -Encoding UTF8) -join " ").Trim() }
+    if ($r.Code -eq -1) { return @{ Status = 0; Body = ""; Error = ("ssh could not be started: {0}" -f $last) } }
+    return @{ Status = 0; Body = ""; Error = ("ssh ended with exit code {0} (of curl.exe on the GPU machine, or of ssh){1}" -f $r.Code, $(if ($last) { ": " + $last } else { "" })) }
+  }
+  $out = ""
+  if (Test-Path -LiteralPath $r.Out) { $out = [IO.File]::ReadAllText($r.Out, [Text.Encoding]::UTF8) }
+  $m = [regex]::Match($out, '^HTTP/\S+\s+(\d{3})')
+  if (-not $m.Success) { return @{ Status = 0; Body = ""; Error = "the answer has no HTTP status line" } }
+  $body = ""
+  $sep = [regex]::Match($out, '\r?\n\r?\n')
+  if ($sep.Success) { $body = $out.Substring($sep.Index + $sep.Length) }
+  return @{ Status = [int]$m.Groups[1].Value; Body = $body; Error = "" }
+}
+
+# What an answer of the origin means -> "" when it is the one wanted, else the reason. $Page: the answer to the
+# GET of the page, which must carry the build stamp of the file that was copied, exactly; else the answer for a
+# further file, which must be there. The same in a test run and in a real one.
+function Test-OriginAnswer($A, [string]$Url, [bool]$Page) {
+  $where = ("{0} (the origin, asked over ssh on {1})" -f $Url, $OriginHost)
+  if ($A.Error) { return ("{0} does not answer: {1}" -f $where, $A.Error) }
+  if ($A.Status -ne 200) { return ("{0} answers with status {1}" -f $where, $A.Status) }
+  if ($Page) {
+    $served = [regex]::Match([string]$A.Body, '<meta name="bench-build" content="([^"]*)"')
+    if ((-not $served.Success) -or ($served.Groups[1].Value -cne $stamp)) {
+      return ("{0}: the page served there does not carry the build stamp of the file that was copied (an older page, or another one)" -f $where)
+    }
   }
   return ""
 }
 
-# The PDF and the knowledge page: each asked for through the retry loop. The same loop in a real run and
-# in a test run - only the single attempt differs (Request-SiteFile), and a test run does not pause.
-function Test-SiteFiles {
+# One anonymous request to the public address, without following a redirect -> @{ Status (0: no answer);
+# Location; Error }. No credential and no cookie is sent. A TEST RUN records the attempt in the marker file and
+# sends no request: it answers -TestPublicAnswer ("STATUS [LOCATION]", or a text that is no status: the address
+# does not answer), and without it 302 to the login of a made-up team of Cloudflare Access.
+function Request-Public([string]$Url, [int]$Attempt) {
+  if ($TestRun) {
+    if ($TestMarker) { Add-Content -LiteralPath $TestMarker -Value ("PUBLIC {0} attempt {1}" -f $Url, $Attempt) -Encoding UTF8 }
+    $answer = $TestPublicAnswer
+    if (-not $answer) { $answer = ("302 https://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/{0}?kid=0&redirect_url=%2F" -f ([Uri]$SiteUrl).Host) }
+    $m = [regex]::Match($answer, '^\s*(\d{3})(?:\s+(\S+))?\s*$')
+    if (-not $m.Success) { return @{ Status = 0; Location = ""; Error = $answer } }
+    return @{ Status = [int]$m.Groups[1].Value; Location = $m.Groups[2].Value; Error = "" }
+  }
+  $resp = $null
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $req = [Net.WebRequest]::Create($Url)
+    $req.AllowAutoRedirect = $false
+    $req.Method = "GET"
+    $req.Timeout = 30000
+    $req.Headers.Add("Cache-Control", "no-cache")
+    try {
+      $resp = $req.GetResponse()
+    } catch {
+      # an answer with an error status (4xx, 5xx) comes as an exception that holds the answer
+      $ex = $_.Exception
+      while (($null -ne $ex) -and (-not ($ex -is [Net.WebException]))) { $ex = $ex.InnerException }
+      if (($null -eq $ex) -or ($null -eq $ex.Response)) { throw }
+      $resp = $ex.Response
+    }
+    return @{ Status = [int]$resp.StatusCode; Location = [string]$resp.Headers["Location"]; Error = "" }
+  } catch {
+    return @{ Status = 0; Location = ""; Error = $_.Exception.Message }
+  } finally {
+    if ($null -ne $resp) { $resp.Close() }
+  }
+}
+
+# What an answer of the public address means -> "" when it is the redirect to the login of Cloudflare Access,
+# else the reason. The host of a login is not printed (it names the team). The same in a test run and in a real one.
+function Test-PublicAnswer($A, [string]$Url) {
+  if ($A.Error) { return ("{0} does not answer: {1}" -f $Url, $A.Error) }
+  if ($A.Status -eq 200) { return ("{0} answers with status 200 and no login: THE ACCESS GATE IS NOT IN PLACE, the site is open to anyone (it is behind Cloudflare Access since 2026-12-11)" -f $Url) }
+  if ($A.Status -ne 302) { return ("{0} answers with status {1}, not with the redirect to the login of Cloudflare Access" -f $Url, $A.Status) }
+  $u = $null
+  if (-not [Uri]::TryCreate([string]$A.Location, [UriKind]::Absolute, [ref]$u)) { return ("{0} answers 302 without an absolute address to go to: not the login of Cloudflare Access" -f $Url) }
+  $access = $u.Host.ToLowerInvariant().EndsWith(".cloudflareaccess.com", [StringComparison]::Ordinal)
+  if (($u.Scheme -ne "https") -or (-not $access) -or (-not $u.AbsolutePath.StartsWith("/cdn-cgi/access/login", [StringComparison]::Ordinal))) {
+    return ("{0} answers 302, and not to the login of Cloudflare Access (https, a host under cloudflareaccess.com, the path /cdn-cgi/access/login): to {1}://{2}{3}" -f $Url, $u.Scheme, $(if ($access) { "<a host under cloudflareaccess.com>" } else { $u.Host }), $u.AbsolutePath)
+  }
+  return ""
+}
+
+# Step 9, the first question: the page, then the PDF and the knowledge page, at the origin. -> "" or the reason.
+# The same loop in a real run and in a test run - only the single attempt differs, and a test run does not pause.
+function Test-Origin {
+  $pause = $(if ($TestRun) { 0 } else { $SitePauseSec })
+  $pageUrl = $OriginUrl.TrimEnd('/') + "/"
+  $why = Invoke-SiteAsk { param($n) Test-OriginAnswer (Request-Origin $pageUrl $false $n) $pageUrl $true } $SiteAttempts $pause
+  if ($why) { return $why }
   foreach ($f in @($PublishedFiles | Select-Object -Skip 1)) {
-    $u = $SiteUrl.TrimEnd('/') + "/" + $f[1]
-    $why = Invoke-SiteAsk { param($n) Request-SiteFile $u $n } $SiteAttempts $(if ($TestRun) { 0 } else { $SitePauseSec })
+    $u = $OriginUrl.TrimEnd('/') + "/" + $f[1]
+    $why = Invoke-SiteAsk { param($n) Test-OriginAnswer (Request-Origin $u $true $n) $u $false } $SiteAttempts $pause
     if ($why) { return $why }
   }
   return ""
 }
 
-function Test-Site {
-  if ($TestRun) {
-    if ($TestMarker) { Add-Content -LiteralPath $TestMarker -Value ("SITE-CHECK {0} {1}" -f $SiteUrl, $stamp) -Encoding UTF8 }
-    # the two further files are walked only when the test asks for it: every other test run keeps its four marker lines
-    if ((-not $TestSiteAnswer) -and ($TestHeadFailures -gt 0)) { return (Test-SiteFiles) }
-    return $TestSiteAnswer
+# Step 9, the second question: the three files at the public address, each answered with the login of the gate.
+function Test-Gate {
+  $pause = $(if ($TestRun) { 0 } else { $SitePauseSec })
+  foreach ($f in $PublishedFiles) {
+    $u = $SiteUrl.TrimEnd('/') + "/" + $(if ($f[1] -eq "index.html") { "" } else { $f[1] })
+    $why = Invoke-SiteAsk { param($n) Test-PublicAnswer (Request-Public $u $n) $u } $SiteAttempts $pause
+    if ($why) { return $why }
   }
-  $why = Invoke-SiteAsk { param($n)
-    try {
-      $resp = Invoke-WebRequest -Uri $SiteUrl -UseBasicParsing -TimeoutSec 30 -Headers @{ "Cache-Control" = "no-cache" }
-      if ($resp.StatusCode -ne 200) { return ("{0} answers with status {1}" -f $SiteUrl, $resp.StatusCode) }
-      if (-not $resp.Content.Contains($stamp)) { return ("the page {0} serves does not carry the build stamp of the file that was copied (an older page, or a cache in between)" -f $SiteUrl) }
-    } catch {
-      return ("{0} does not answer: {1}" -f $SiteUrl, $_.Exception.Message)
-    }
-    return ""
-  } $SiteAttempts $SitePauseSec
-  if ($why) { return $why }
-  return (Test-SiteFiles)
+  return ""
 }
 
 # Before anything is copied: all three files must still be the ones the gate read. A file that changed
@@ -801,18 +930,25 @@ foreach ($c in $plan) {
 }
 Say "    copied"
 
-Say ("[9] asking {0}" -f $SiteUrl)
-$why = Test-Site
+Say ("[9] asking the origin {0} over ssh on {1}{2}" -f $OriginUrl, $OriginHost, $(if ($TestRun) { "   [TEST RUN: recorded, not carried out]" } else { "" }))
+$why = Test-Origin
 if ($why) {
   Say "    If the static server on the GPU machine is down, restart it there."
-  Stop-Run 15 ("the files were copied, but the site was not seen serving them: {0}." -f $why)
+  Stop-Run 15 ("the files were copied, but the origin was not seen serving them: {0}." -f $why)
 }
+Say ("    the origin serves the page with build stamp: {0}, and the PDF and the knowledge page" -f $stamp)
+Say ("[9] asking {0} as an anonymous visitor: the access gate (Cloudflare Access) must answer with its login{1}" -f $SiteUrl, $(if ($TestRun) { "   [TEST RUN: recorded, not carried out]" } else { "" }))
+$why = Test-Gate
+if ($why) {
+  Say "    The site is to be reached through Cloudflare Access only (the owner's decision of 2026-12-11). Check the access application of the site in Cloudflare."
+  Stop-Run 17 ("the files were copied and the origin serves them, but the public address does not show the access gate: {0}." -f $why)
+}
+Say "    the public address answers with the redirect to the login of Cloudflare Access: the gate is in place"
 if ($TestRun) {
   Show-WarningsAgain
   Say "TEST RUN FINISHED: the copy step was reached."
   exit 0
 }
-Say ("    the site serves the page with build stamp: {0}" -f $stamp)
 Say ""
 Show-WarningsAgain
 Say "PUBLISHED."

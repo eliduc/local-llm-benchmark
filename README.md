@@ -1,8 +1,9 @@
 # Local LLM benchmark
 
 A benchmark of open-weight language models that run on one local GPU machine, through Ollama
-or llama.cpp. This repository holds its code and its rules. The results are on the public
-site: <https://locallm.fregene.ai>
+or llama.cpp. This repository holds its code and its rules. The results are on the
+site: <https://locallm.fregene.ai>. Since 2026-12-11 the site is access-restricted (Cloudflare
+Access: a visitor signs in with a one-time code).
 
 **The published tables.** About 220 models, each of them one set of weights in one
 quantisation on one engine. Three scored suites - coding (32 tasks), reasoning (10) and text
