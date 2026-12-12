@@ -437,7 +437,7 @@ Left as they are:
   removes by construction: an answer is read only in the one form the prompt asks for, and anything else is OPEN, not a
   guess. A repair of the reader now would change it while Benchmark v2.0 is being run with it.
 - 4.4.h: `[] (no conflicts)` fails as "no JSON array" while `[]` passes. No list task of the suite has the empty list
-  for its answer (0 of 192: 186 in 31 generated sets and 6 in the public one; c01 plants five conflicts), so the
+  for its answer (0 of 192: 186 in 31 generated sets and 6 in the public one; c01 plants five or six conflicts), so the
   FAIL is right in substance; the reply also breaks the prompt's "JSON only".
 - 3.1.1.b (the close-only Inkling form in `bench/grader.py`'s v1 path) is not a question of this checker.
 
