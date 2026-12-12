@@ -1204,6 +1204,19 @@ Write-Output "S2 step 9 as a real run asks: the code that starts ssh and the cod
   $SshTool = New-SshStub "curl_fails" "" 7 "curl: (7) Failed to connect to 127.0.0.1 port 8787"
   $a = Request-Origin "http://127.0.0.1:8787/" $false 1
   Check "ssh ends with exit code 7 (curl.exe found no server at the origin): no answer, and the reason holds the exit code and the last line ssh wrote" (($a.Status -eq 0) -and ($a.Error -eq "ssh ended with exit code 7 (of curl.exe on the GPU machine, or of ssh): curl: (7) Failed to connect to 127.0.0.1 port 8787") -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/" $true) -like "* does not answer: ssh ended with exit code 7 *")) $a.Error
+  # 2026-12-12, the first real publish run with step 9: ssh to the GPU machine goes through a ProxyCommand, and that
+  # child (cloudflared) inherits ssh's standard output and may still hold the file open when ssh has ended. The stand-in
+  # starts a child that inherits its output and lives 8 s more; publish.ps1 used to stop there with "being used by
+  # another process".
+  $holder = New-SshStub "page_held" $page 0 ""
+  $held = [IO.File]::ReadAllText($holder)
+  [IO.File]::WriteAllText($holder, $held.Replace("@echo off`r`n", "@echo off`r`nstart /b `"`" python -B -I -c `"import time; time.sleep(8)`"`r`n"))
+  $SshTool = $holder
+  $t0 = Get-Date
+  $a = $null; $thrown = ""
+  try { $a = Request-Origin "http://127.0.0.1:8787/" $false 1 } catch { $thrown = $_.Exception.Message }
+  Check "a child of ssh that still holds ssh's output open (a ProxyCommand such as cloudflared) does not stop step 9: the answer is read while it is held" ((-not $thrown) -and $a -and ($a.Status -eq 200) -and (-not $a.Error) -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/" $true) -eq "") -and (((Get-Date) - $t0).TotalSeconds -lt 7)) ("thrown '{0}'; status {1}; error '{2}'" -f $thrown, $(if ($a) { $a.Status }), $(if ($a) { $a.Error }))
+  Start-Sleep -Seconds 8
   $SshTool = New-SshStub "no_status" "something that is not an answer of a web server" 0 ""
   $a = Request-Origin "http://127.0.0.1:8787/" $false 1
   Check "ssh ends with 0 but prints no HTTP status line: no answer (never taken as a page)" (($a.Status -eq 0) -and ($a.Error -eq "the answer has no HTTP status line")) $a.Error

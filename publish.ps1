@@ -798,7 +798,22 @@ function Request-Origin([string]$Url, [bool]$Head, [int]$Attempt) {
     return @{ Status = 0; Body = ""; Error = ("ssh ended with exit code {0} (of curl.exe on the GPU machine, or of ssh){1}" -f $r.Code, $(if ($last) { ": " + $last } else { "" })) }
   }
   $out = ""
-  if (Test-Path -LiteralPath $r.Out) { $out = [IO.File]::ReadAllText($r.Out, [Text.Encoding]::UTF8) }
+  # Read with FileShare ReadWrite, not with ReadAllText: ssh to the GPU machine can go through a ProxyCommand
+  # (cloudflared), a child that inherits ssh's standard output - this file - and may hold it open for a moment after
+  # ssh has ended. ReadAllText then fails with "being used by another process" (the first real publish run with
+  # step 9, 2026-12-12). ssh has ended, so what it printed is all there; a few tries cover any other short hold.
+  if (Test-Path -LiteralPath $r.Out) {
+    for ($try = 1; $true; $try++) {
+      try {
+        $fs = [IO.FileStream]::new($r.Out, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        try { $out = [IO.StreamReader]::new($fs, [Text.Encoding]::UTF8).ReadToEnd() } finally { $fs.Dispose() }
+        break
+      } catch {
+        if ($try -ge 10) { return @{ Status = 0; Body = ""; Error = ("the answer that ssh printed could not be read: {0}" -f $_.Exception.Message) } }
+        Start-Sleep -Milliseconds 500
+      }
+    }
+  }
   $m = [regex]::Match($out, '^HTTP/\S+\s+(\d{3})')
   if (-not $m.Success) { return @{ Status = 0; Body = ""; Error = "the answer has no HTTP status line" } }
   $body = ""
