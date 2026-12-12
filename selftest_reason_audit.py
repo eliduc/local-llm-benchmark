@@ -123,7 +123,9 @@ of the value; ".5" is a number; a box followed by "no wait, 87" is corrected lik
 line - but only by a correction that takes the box back, with nothing but the corrected value
 behind it: a box followed by "(wait, 87 was my first guess)" names two values and fails, as on
 931675d (the review of 2026-12-12; the first version of the fix, f2f44d1, passed it for 87, and
-`python -B selftest_reason_audit.py <copy of f2f44d1>` fails those rows); "0.4737
+`python -B selftest_reason_audit.py <copy of f2f44d1>` fails those rows), and so does a box
+followed by "wait, 87?" - a question mark behind the correction asks, it does not take the box
+back (2026-12-12; d0de52e passed it for 87); "0.4737
 (approximately 9/19)" does not state the reduced fraction; "-0.499" is not a rounding of -1/2;
 "about x = 7" is an approximate value. "9/19, so 18/38" keeps its PASS on purpose (one spelling
 in lowest terms is enough - the rule METHODOLOGY.md states). With the table go more
@@ -1492,6 +1494,13 @@ AUDIT1211 = [
     ("r4", NUMM87, "\\boxed{96}, no wait, -87", True, "wrong", "a negative corrected value"),
     ("r4", NUM87, "\\boxed{96} liters, no wait, 87", False, "same", "KNOWN CAUTIOUS FAIL: words between the box and the correction"),
     ("r4", NUM87, "\\boxed{96}, no wait, 87 liters", False, "same", "KNOWN CAUTIOUS FAIL: a word behind the corrected value"),
+    # r4, a question behind the box (2026-12-12): a correction with a question mark behind it asks, it
+    # does not take the box back - the line fails as several values, as on 931675d. d0de52e passed
+    # the first three of these lines for 87.
+    ("r4", NUM87, "\\boxed{96}, wait, 87?", False, "same", "a question mark behind the corrected value: a question, not a take-back"),
+    ("r4", NUM87, "\\boxed{96} (no wait, 87)?", False, "same", "... behind the closing bracket"),
+    ("r4", NUM87, "\\boxed{96}\nWait, 87?", False, "same", "... on the line below"),
+    ("r4", NUM96, "\\boxed{96}, wait, 87?", False, "same", "... and the box does not pass either: the line names two values"),
     # r5: DISPUTED, kept: one spelling in lowest terms is enough (METHODOLOGY.md, the lowest-terms rule)
     ("r5", FRACR, "9/19, so 18/38", True, "same", "kept on purpose: the reduced fraction is stated, as in '18/38 = 9/19'"),
     # r6: an approximation mark in front of the fraction behind a decimal

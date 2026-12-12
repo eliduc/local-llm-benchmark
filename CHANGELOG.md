@@ -14,6 +14,7 @@ reproduced; what was found real is fixed, and what was not is answered in the do
   normaliser pairs each reasoning terminator with its block; a row in a form no runner writes
   is refused. All stored answers were graded again: no verdict, score or place of the
   published tables moved. What stays as it was is listed in `METHODOLOGY.md` 6.2.
+  A correction followed by a question mark does not take a box back: `\boxed{96}, wait, 87?` fails.
 - **Benchmark v2.0.** The league rule of `v2/aggregate.py` (Holm-adjusted, leagues that
   never reverse the order of `I`, co-leaders), the interval of `I` and the loop reading of
   `v2/pilot_check.py` changed (`v2/README.md`, dated 2026-12-11). The checkers of the five

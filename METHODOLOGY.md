@@ -500,6 +500,8 @@ receive the full stored row, so they can see whether the generation finished by 
   but the corrected value behind it: "\boxed{96}, no wait, 87" reads 87 (since the external
   audit of 2026-12-11), "\boxed{96} (wait, 87 was my first guess)" names two values and fails
   whichever is expected (review of 2026-12-12; the first version of that fix passed it for 87).
+  A correction followed by a question mark does not take the box back either:
+  "\boxed{96}, wait, 87?" fails whichever is expected, as on 931675d.
   Until the third report "96 or 861" and "96, no wait, 87" passed for 96. The rule reads
   words, not meaning: `grader_reason.py` lists its limits next to it (a side fact with a
   number or a label of its own fails the line, a full solution among them; a second value
@@ -1295,7 +1297,10 @@ were checked the same way: graded once more (coding grader fingerprint `6f7c838e
 one of the 7,170 cells has the same verdict and numbers as in the published `master_cells.json`
 (the same 21 failing cells give another reason), and the old and the new graders give all 4,956
 stored text and reasoning rows (with the 150 of `results_reason` and `results_reason2`) the
-same verdict and reason.
+same verdict and reason. A last follow-up narrows the box rule once more: a correction behind a
+box that is followed by a question mark (`\boxed{96}, wait, 87?`) does not take the box back, and
+the line fails whichever value is expected, as on 931675d; the stored rows keep every verdict and
+reason.
 
 ## 4. Measured effect
 
@@ -1444,7 +1449,7 @@ under it; WTF is counted over the tasks that are not annulled (2.2).
 <!-- summary_table.py: begin (derived - regenerate with: python -B summary_table.py --update-doc) -->
 Derived by `summary_table.py` from the data the published tables are built from: the coding cells of
 `master_cells.json` written 2026-12-12 under scoring protocol `v4.2` (coding grader fingerprint `6f7c838e476e`), and the text
-and reasoning rows graded by the graders of fingerprint `6526825020fe` and `2e74873feb91`. Place ranges are tie groups (2.4).
+and reasoning rows graded by the graders of fingerprint `6526825020fe` and `6b0374322b5f`. Place ranges are tie groups (2.4).
 
 | Suite | Models with a row | Ranked (ran the whole suite; unranked rows excluded) | Passed cells | Best score groups (score: ranked models) |
 |---|---|---|---|---|

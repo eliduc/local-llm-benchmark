@@ -121,7 +121,9 @@ The rules now, identical for every verify_type:
      Behind a box a correction commits to the value after it only when it takes the box back -
      nothing but that value behind the correction (_takes_box_back): "\\boxed{96}, no wait, 87"
      and "\\boxed{96} (no wait, it is 87)" read 87; "\\boxed{96} (wait, 87 was my first guess)"
-     names two values and fails whichever is expected (review of 2026-12-12).
+     names two values and fails whichever is expected (review of 2026-12-12), and so does a
+     correction with a question mark behind it: "\\boxed{96}, wait, 87?" asks, it does not take
+     the box back.
      SELF_CORRECTION_STANDS = False makes every line with a self-correction fail instead.
      THE LINE BELOW. Text behind the final line is rationale and is not read - except the next
      line that holds text, when it is no longer than three words or opens with a word that
@@ -1771,6 +1773,9 @@ _BOX_TAKEBACK_LEAD = re.compile(
     r"[\W_]*(?:(?:(?:it|that|this)(?:['’]s|\s+is)|(?:it\s+)?(?:should|must)\s+be"
     r"|the\s+(?:(?:correct|right|real|final)\s+)?answer\s+is)[\W_]*)?", re.I)
 _WORD_CHAR = re.compile(r"[^\W_]")
+# A question mark behind the correction makes it a question, not a take-back (_takes_box_back);
+# also the full-width one
+_QUESTION_MARK = re.compile(r"[?\N{FULLWIDTH QUESTION MARK}]")
 
 
 def _takes_box_back(answer, end, seen, percent):
@@ -1784,13 +1789,18 @@ def _takes_box_back(answer, end, seen, percent):
     not: there the text behind the correction says what the other value was, and the line fails as
     several values whichever of the two is expected, as on 931675d (review of 2026-12-12: the first
     version of the fix, 2026-12-11, let any correction word behind the box commit to the value after
-    it, and those lines passed for 87). Anything in doubt is no take-back - the line then fails."""
+    it, and those lines passed for 87). Nor does a correction with a question mark behind it:
+    "\\boxed{96}, wait, 87?" and "\\boxed{96} (no wait, 87)?" ask whether it is 87 and fail as
+    several values, as on 931675d (from the first version of the fix on they passed for 87; closed
+    on 2026-12-12). Anything in doubt is no take-back - the line then fails."""
     if len(answer) - end > MAX_LINE:
         return False
     m = _CORRECTION.search(answer, end)
     if m is None or _WORD_CHAR.search(answer, end, m.start()):
         return False
     rest = _plain(answer[m.end():])
+    if _QUESTION_MARK.search(rest):
+        return False                                            # "\\boxed{96}, wait, 87?": a question
     if not percent:
         rest = re.sub(r"(?<=\d)\s*%(?!\s*\d)", " ", rest)      # as _line_value reads it
     vals = _values(rest)
