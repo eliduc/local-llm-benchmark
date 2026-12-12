@@ -445,7 +445,10 @@ for ($s=1; $s -le $Samples; $s++) {
       # long generation, so "it loaded" is not "it fits". The old default would have run this cell, so
       # go back to both cards and repeat it, once. Decided by the server being gone (a failed call that
       # was not the client's own timeout, and /health no longer answering), never by an answer.
-      $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id -Meta $meta
+      # The cell's meta is $cell.meta: $meta exists only inside New-Cell, and read here it was $null, so
+      # a reply cut with the server gone was kept and the fallback came one cell later (2.5.q; final
+      # check of the merged fixes, 2026-12-12).
+      $fb = Invoke-BenchLcppFallback -P $P -Rec $rec -CallErr $callErr -TimedOut $timedOut -TestId $id -Meta $cell.meta
       if (($null -ne $fb) -and $fb.repeat) { $discarded = $fb.note; continue }
       break
     }

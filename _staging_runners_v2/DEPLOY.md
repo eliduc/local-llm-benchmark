@@ -71,15 +71,18 @@ state in a folder of its own:
 
 What a copy replaced on the GPU machine is kept there; the receipt names the folder.
 
-**The selftests of the set as it is.** Run on the workstation on 2026-12-12, in a working copy
-of the repository with all fixes of the external audit of 2026-12-11 merged (section 21), the
-set as it stands in this folder and the selftest files that are not published copied in:
-`python -B selftest_runner_deploy.py` ended `RUNNER DEPLOY OK`; `selftest_runners.ps1` ended
-`RUNNERS SELFTEST OK (2534 checks)`; `selftest_aux_runners.ps1` ended `SELFTEST OK` with 1071
-checks passed and none failed. The scenario of the first selftest that starts the real agentic
-harness met the `v2\agentic\harness.py` of that copy (1.8.1); if that file changes afterwards,
-that one scenario speaks about the earlier file. Whoever changes a file of the set replaces
-this paragraph after the new runs (section 9).
+**The selftests of the set as it is.** Run on the workstation on 2026-12-12, in a clone of the
+repository with all fixes of the external audit of 2026-12-11 merged and the change of section
+21, item 12, the set as it stands in this folder and the files of the set that are not
+published copied in: `python -B selftest_runner_deploy.py` ended `RUNNER DEPLOY OK` (with the
+`RECEIPT gpu-host:` line `STALE`); `selftest_runners.ps1` ended `RUNNERS SELFTEST OK (2534
+checks)`; `selftest_aux_runners.ps1` ended `SELFTEST OK` with 1089 checks passed and none
+failed, both from this folder and from the copy in the benchmark directory. The clone holds no
+`v2\agentic\tests.json`, so the scenario of the first selftest that starts the real agentic
+harness printed `note: not run` there. It last met a harness in the run before that change, in
+the working copy of the integration: the `v2\agentic\harness.py` of that copy (1.8.1); neither
+that harness nor `selftest_runners.ps1` changed since. Whoever changes a file of the set
+replaces this paragraph after the new runs (section 9).
 
 **The GPU machine holds an older set.** 17 of the 21 files listed in `SHA256SUMS.txt` changed
 after the copy of 2026-12-09 (section 21; the list was regenerated on 2026-12-12). Benchmark
@@ -2231,7 +2234,8 @@ written stay as they are.
 6. **Stand handling (2.5.e, 2.5.k, 2.5.o-t).** A GGUF path with a blank reaches llama-server as
    one argument; failed `/api/show` / `/api/version` / `/api/tags` answers are asked again; the
    idle reading waits for drained, stable cards (`meta.idle_not_drained` when it gave up); the
-   llama.cpp fallback also follows a reply cut with the server gone, and a failed restart leaves
+   llama.cpp fallback also follows a reply cut with the server gone (in `bench_lcpp_suite.ps1`
+   since item 12), and a failed restart leaves
    no reading of the dead server in the rows (and, as before, no `auto_fallback`); an HTTP error
    before the model was ever in place (a 400, a template 500) no longer moves the model to both
    cards - only one whose text names memory or a runner that died while loading does (2.5.r);
@@ -2280,3 +2284,19 @@ written stay as they are.
     `bench_new_text.ps1` / `bench_new_reason.ps1` (the llama.cpp runners never cut a bare
     `</think>`), `retrunc_lcpp.ps1` and `bench_lock.ps1` (a pull may take 12 h) say what the code
     does.
+12. **The final check of the merged fixes (2026-12-12).** `bench_lcpp_suite.ps1` - and with it
+    the single-turn suites of `bench_v2.ps1` on llama.cpp - handed `-Meta $meta` to
+    `Invoke-BenchLcppFallback`, a variable that exists only inside its `New-Cell`. Read in the
+    loop it was `$null` (PowerShell takes a variable the script's scope does not hold for empty
+    and says nothing), so the 2.5.q part of item 6 did not work in this runner: a reply cut with
+    the server gone was stored as the cell's row, and the run moved to both cards one cell later,
+    on the failed call that followed - as on 931675d. The runner now hands over `$cell.meta`.
+    `bench_lcpp_wtf.ps1`, `retrunc_lcpp.ps1` and `retrunc_lcpp_coding.ps1` set `$meta` in their
+    own loop and were right. The library scenario gives the function a meta made by hand, and the
+    RUNNER GONE scenario of item 3 runs on `-Devices 0,1`, where nothing falls back, so neither
+    saw it. `selftest_aux_runners.ps1` now runs `bench_lcpp_suite.ps1` and `bench_v2.ps1 -Gguf`
+    end to end on `-Devices auto` against a server that answers the second cell with a cut
+    HTTP 200 and is gone: the cut cell itself is sent again on both cards (the set as it was
+    before fails 14 of the 18 checks of that scenario). Every script of the set was searched for
+    the same kind of fault - a variable that a script reads at its own level, in a loop or as an
+    argument, and that only a function assigns: this was the only one.

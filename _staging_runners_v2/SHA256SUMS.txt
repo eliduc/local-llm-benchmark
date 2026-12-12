@@ -3,7 +3,8 @@
 # 2026-12-09, after the copy that receipt records: repro_meta.ps1 - COMMENTS ONLY were reworded (what a vendor-card value is: the strict rule of METHODOLOGY.md 2.13 instead of 'published on the model card'); no line of code changed, the file version is still 9. The GPU machine holds the file as it was until the set is copied there again.
 # 2026-12-09 and 2026-12-10: bench_v2.ps1, repro_meta.ps1 and bench_lcpp_wtf.ps1 - COMMENTS ONLY were reworded; no line of code changed, and the file version of repro_meta.ps1 is the same. The GPU machine holds the three files as they were until the set is copied there again.
 # 2026-12-12, integration of the fixes of the external audit of 2026-12-11 (DEPLOY.md section 21): the list regenerated for the set as it is now - code and comments of runners, the library and the lock changed, and the held selftest_runners.ps1 was brought up to the new code. NOT copied to the GPU machine: Benchmark v2.0 runs there, and the coordinator copies this set after that run. Until then the GPU machine holds the set of its receipt, and the RECEIPT line says STALE.
-7cbc5827076f63cadbe49c70017e5c85a1ab5b91796f14ed873e9ac4d28675bf  bench_lcpp_suite.ps1
+# 2026-12-12, final check of the merged fixes (DEPLOY.md section 21, item 12): bench_lcpp_suite.ps1 hands the cell's own meta to the llama.cpp fallback (until then it passed a variable that exists only inside its New-Cell, so a reply cut with the server gone did not move the run to both cards), and selftest_aux_runners.ps1 runs that case end to end; the list regenerated. NOT copied to the GPU machine, for the reason given above.
+4d8551d3e0ac34f61bd7ff68ba98e104f4a393ddb7c6ccf039b9c00da086a002  bench_lcpp_suite.ps1
 98e4e8e654cbb0112878a13af94617602f07b2a1643cc08e3d213bdebcfa9a25  bench_lcpp_wtf.ps1
 132e3cb9b7c3f2af6b356fead444e77b60cd3c1eb6fbbd4c93899b49dcc75746  bench_lock.ps1
 bc1d4913160aa30fce80a790c533b6dd08e4c0d122b7609079be442a47476ade  bench_new_model.ps1
@@ -20,7 +21,7 @@ ed478f2cac617c34ffa7ebeee810a9661ab39f411781b062edfeec910469b249  repro_meta.ps1
 f7fc9e94376c439823a993b311282195399e0fb9501ac0daacfd5659dc7f138c  retrunc_lcpp_coding.ps1
 71437bbf7087f180d860e1f36fc80a16cbd93abc995c367a7bad81da8473deb4  retrunc_minicpm.ps1
 4bb413a3179316e2e4749b3635b060b85c0a57b144f8007f7729b4b3ab70b6ae  runbench_retrunc.ps1
-00089ead41fdb635bd93eaf78aebf5670dc1617360dd4815a20857c8a6d0176f  selftest_aux_runners.ps1
+7148356769ad0c3df6994437a23084730259a2a42872d7e97795ad5f68e2ff70  selftest_aux_runners.ps1
 653411128ff26f2b6d4cef96329ea84ed7edd2f3d184d930083935fee3168ab0  selftest_runners.ps1
 88f3815dc97bf45bf1eca6ed9a0b05dab13d36bcde3cbd71c55abb295b41b03d  tools/make_reason.py
 d145d8b4a473950f68e57d6ac8f5398950f66bb58a381ade7c2c3a63d962a7d7  vendor_cards.json
