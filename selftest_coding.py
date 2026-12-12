@@ -160,6 +160,15 @@ expectation the audit changed on purpose (text in front of a reasoning block tha
 never closed is the answer, as in response_norm.delivered_text), and k7 (three names whose '..' appears only
 once '<>:"|?*' are taken out). The PATH of a graded program off Windows is held against the
 metered child of the WTF selftests by selftest_wtf.py (d7).
+  n5c, n7c   the second review of those fixes (2026-12-12):
+                python -B selftest_coding.py --grader <copy of commit f2f44d1>/grader.py
+That grader fails these two and passes every other test. n5c: a module that turns text into an
+attribute read or into code - a format field whose dunder is split over two constants,
+type(lambda: 0)(compile('ev' + 'al', ...)) bound as a class's eval, chr, open, a class pattern,
+a metaclass - counted as closed, its .eval attributes were exempt, and every case passed (the
+compile case by computing with the builtin eval). n7c: after the first failed removal the
+clean-up cleared the read-only mark on, and removed the file from, a directory OUTSIDE the
+sandbox, through a junction put in place of a directory of the tree at that moment.
 
 The run keeps everything in one private directory under the system temp directory (set TEMP /
 TMP to put it elsewhere) and removes it when it is over.
@@ -3048,6 +3057,92 @@ def n7b_what_a_program_leaves_in_its_sandbox_is_never_the_hosts_failure():
     finally:
         g.RESTRICTED_TOKEN = real
     check(passed, f"the names of the next cases taken by the program: graded all the same: {reason}")
+
+@test
+def n7c_the_clean_up_never_follows_a_link_swapped_in_after_its_first_error():
+    # Two reviews of 2026-12-12: after a failure _rmtree cleared the read-only mark of the entry and
+    # removed it once more, through its path string. A program graded beside this one may write into
+    # this sandbox's cwd and tmp, so between the first error and the second try it could put a junction
+    # (off Windows a symbolic link) in place of a directory of the tree: the mark was then cleared on,
+    # and the entry removed from, a directory OUTSIDE the sandbox. The swap is made here at that very
+    # moment, by a hook between shutil.rmtree and the grader's handler; nothing outside may change.
+    import stat as st
+    top, outside = os.path.join(ROOT, "swap_top"), os.path.join(ROOT, "swap_outside")
+    inner = os.path.join(top, "a")
+    os.makedirs(inner)
+    os.makedirs(outside)
+    entry, victim = os.path.join(inner, "f"), os.path.join(outside, "f")
+    for p in (entry, victim):
+        with open(p, "w") as f:
+            f.write("keep")
+    if os.name == "nt":
+        for p in (entry, victim):
+            os.chmod(p, st.S_IREAD)           # a read-only file: the first unlink fails
+    else:
+        for p in (inner, outside):
+            os.chmod(p, 0o555)                # a directory without write: the first unlink fails
+    before = (os.stat(victim).st_mode, os.stat(outside).st_mode)
+    swapped = []
+
+    def link(target, name):
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(target, name)
+        else:
+            os.symlink(target, name, target_is_directory=True)
+
+    real_rmtree = shutil.rmtree
+
+    def rmtree_with_swap(path, *args, onexc=None, onerror=None, **kw):
+        handler = onexc or onerror
+
+        def hooked(func, p, exc):
+            if not swapped and os.path.normcase(os.path.abspath(p)) == os.path.normcase(entry):
+                os.rename(inner, inner + "_moved")
+                link(outside, inner)
+                swapped.append(p)
+            return handler(func, p, exc)
+        if onexc is not None:
+            return real_rmtree(path, *args, onexc=hooked, **kw)
+        return real_rmtree(path, *args, onerror=hooked, **kw)
+
+    class ShutilWithSwap:
+        rmtree = staticmethod(rmtree_with_swap)
+
+        def __getattr__(self, name):
+            return getattr(shutil, name)
+
+    real = g.shutil
+    g.shutil = ShutilWithSwap()
+    try:
+        g._rmtree(top)
+        if not swapped and os.name != "nt" and os.geteuid() == 0:
+            return                            # root deletes from a read-only directory: no second try to test
+        check(swapped, "the first removal of the entry did not fail: nothing was tested")
+        check(os.path.exists(victim), "the entry was removed OUTSIDE the sandbox, through the junction swapped in")
+        check((os.stat(victim).st_mode, os.stat(outside).st_mode) == before,
+              "the read-only mark was cleared OUTSIDE the sandbox, through the junction swapped in")
+    finally:
+        g.shutil = real
+        if os.path.lexists(inner) and (os.path.islink(inner) or getattr(os.path, "isjunction", lambda q: False)(inner)):
+            os.unlink(inner) if os.name != "nt" else os.rmdir(inner)   # the link, not what it points at
+        for d in (top, outside):
+            for dirpath, dirnames, filenames in os.walk(d):
+                for n in dirnames + filenames:
+                    os.chmod(os.path.join(dirpath, n), st.S_IRWXU)
+            if os.path.isdir(d):
+                os.chmod(d, st.S_IRWXU)
+                shutil.rmtree(d, ignore_errors=True)
+    # ... and without a swap a read-only file and a read-only directory deep in the tree still go
+    plain = os.path.join(ROOT, "plain_top")
+    deep = os.path.join(plain, "a", "b")
+    os.makedirs(deep)
+    with open(os.path.join(deep, "f"), "w") as f:
+        f.write("x")
+    os.chmod(os.path.join(deep, "f"), st.S_IREAD)
+    os.chmod(deep, st.S_IREAD | st.S_IEXEC)
+    g._rmtree(plain)
+    check(not os.path.exists(plain), "a read-only file in a read-only directory is removed with the tree")
 
 @test
 def n4b_a_project_module_that_redirects_stdout_cannot_swallow_the_marker():

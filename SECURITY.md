@@ -504,6 +504,17 @@ host other than Windows; with the token on, item 10 says what is left of it.
    Windows) and it has taken the name of the next case's directory, that case runs in a directory
    with another name as well. The first version of the emptying (2026-12-11) raised
    `LauncherError` in that case: a read-only file in TEMP stopped the whole grading run.
+   The second try of the clean-up never works through a link: a program graded beside this one
+   can write into this sandbox's working directory and TEMP, and could put a junction in place
+   of one of its directories between the first failed removal and the second try - the first
+   version of that try (2026-12-12) then cleared the read-only mark on, and removed the file
+   from, the directory the junction points at (measured, `n7c`). Right before each change the
+   entry is checked again - it lies in the tree by name and by real path, and neither it nor any
+   directory above it up to the sandbox is a link, a junction or another reparse point - and the
+   mark is cleared without following a link (Python 3.13 or later on Windows; where that is not
+   possible it is not cleared). An entry in doubt stays, and so does its sandbox, until the
+   clean-up of stale sandboxes tries again. A swap in the instant between the check and the
+   change is not excluded.
    *Does not stop:* anything addressed by absolute path. Measured: the child saw a file of the
    benchmark directory by its absolute path; without the restricted token it also wrote a file
    to an absolute path outside its directory (with the token that write is refused - item 10).
@@ -1098,7 +1109,7 @@ Ways to get there, cheapest first:
 
   | item | checked by | not checked |
   |---|---|---|
-  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind), `n7` (a stdio program's TEMP is emptied between two cases, since 2026-12-11), `n7b` (read-only files left in TEMP, a file that cannot be removed, the name of the next case's directory taken: graded, no `LauncherError`, nothing left; since 2026-12-12) | - |
+  | 1 working directory, clean-up | `f1` to `f4b` (a fresh directory on every execution path; a write to `..` is refused under the token and, with the token off, goes with the sandbox), `k3` (stale sandboxes go only with the marker and only when a day old; nothing is deleted through a junction), `z` (the run leaves nothing behind), `n7` (a stdio program's TEMP is emptied between two cases, since 2026-12-11), `n7b` (read-only files left in TEMP, a file that cannot be removed, the name of the next case's directory taken: graded, no `LauncherError`, nothing left; since 2026-12-12), `n7c` (a junction swapped in for a directory of the tree after the first failed removal: nothing outside the sandbox loses its read-only mark or a file; since 2026-12-12) | - |
   | 2 scrubbed environment | `k6`; the PATH off Windows: `selftest_wtf.py` `d7` (evaluated from the source for both kinds of host; since 2026-12-11) | - |
   | 3 time limit on the process tree | `k1` (at the limit), `k1b` (after a normal exit), `k1d` (the grader is killed), `k1e` (no job, no run) | `k1c` (leaving the job) cannot fail on a host whose session already runs inside a job; the process-group branch for non-Windows hosts is not reached on Windows (on Linux on 2026-12-09 `k1` and `k1b` went through it and passed, an inference from the recorded count - item 3); that a program can end processes OUTSIDE its tree is asserted for another execution's program and the grading process by `k10` (opened for termination, not ended) and was carried out by hand (section 8) |
   | 4 bounded output | `k4` | - |

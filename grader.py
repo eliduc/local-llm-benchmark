@@ -1323,25 +1323,82 @@ def _fresh_child_dir(path, beside=False):
     return path
 
 
+def _is_link(st):
+    """An os.lstat result that is a symbolic link, a junction or any other reparse point (Windows)."""
+    return bool(stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0)
+                or getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
 def _rmtree(path):
     """shutil.rmtree that also takes files and directories the program marked read-only: on a
     failure it clears the mark and tries once more. Errors are ignored - the caller looks at what is
-    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)"""
-    top = os.path.normcase(os.path.abspath(path))
+    left. (shutil.rmtree(ignore_errors=True) leaves a read-only file, and its directory, in place.)
+
+    The second try goes through a path string, and a program graded BESIDE this one can write into
+    the directories of this sandbox (its `cwd` and `tmp` carry the label every graded program may
+    write to): between the first error and the second try it could put a link or a junction in
+    place of a directory of the tree, and the mark would be cleared on - and the entry removed from -
+    a directory outside the sandbox (two reviews of 2026-12-12). So right before EACH change -
+    clearing the mark on the entry, on POSIX on its directory, and the second removal - the entry is
+    checked again: it lies in the tree by name; neither it nor any directory between the top of the
+    tree and it is a link, a junction or another reparse point (os.lstat); and its real path, and
+    that of its directory, lie in the real path of the top. The mark is cleared without following a
+    link (follow_symlinks=False; on Windows since Python 3.13), and where that is not possible it is
+    not cleared at all. When anything is in doubt the entry stays where it is: the sandbox stays in
+    the temp directory, and the clean-up of stale sandboxes tries again a day later
+    (_sweep_stale_sandboxes, which removes only what carries the marker)."""
+    top = os.path.abspath(path)
+    top_key = os.path.normcase(top)
+    try:
+        top_real = os.path.normcase(os.path.realpath(top))
+    except (OSError, ValueError):
+        top_real = None
+    nofollow = os.chmod in os.supports_follow_symlinks
+
+    def inside(p):
+        """True when `p` (the top, or an entry under it) is a plain entry of the tree right now."""
+        ap = os.path.abspath(p)
+        key = os.path.normcase(ap)
+        if top_real is None or not (key == top_key or key.startswith(top_key + os.sep)):
+            return False
+        cur, rest = top, ap[len(top):].split(os.sep)
+        if _is_link(os.lstat(cur)):
+            return False
+        for part in rest:
+            if part:
+                cur = os.path.join(cur, part)
+                if _is_link(os.lstat(cur)):     # the entry itself, and every directory above it
+                    return False
+        real = os.path.normcase(os.path.realpath(ap))
+        if key == top_key:
+            return real == top_real
+        parent = os.path.normcase(os.path.realpath(os.path.dirname(ap)))
+        return (real.startswith(top_real + os.sep)
+                and (parent == top_real or parent.startswith(top_real + os.sep)))
+
+    def chmod(p, mode):
+        if not nofollow:
+            raise NotImplementedError("chmod cannot leave a link unfollowed here")
+        os.chmod(p, mode, follow_symlinks=False)
 
     def again(func, p, _exc):
         if func not in (os.unlink, os.remove, os.rmdir):
             return
         try:
-            # never through a link: the mark is cleared on the entry of the tree, not on what it points at
-            if os.path.islink(p) or getattr(os.path, "isjunction", lambda q: False)(p):
+            if not inside(p):
                 return
-            os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(p) else 0))
-            parent = os.path.normcase(os.path.abspath(os.path.dirname(p)))
-            if os.name != "nt" and (parent == top or parent.startswith(top + os.sep)):
-                os.chmod(parent, stat.S_IRWXU)  # POSIX: removing an entry needs a writable directory of the tree
+            isdir = stat.S_ISDIR(os.lstat(p).st_mode)
+            chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if isdir else 0))
+            parent = os.path.dirname(os.path.abspath(p))
+            if os.name != "nt" and os.path.normcase(os.path.abspath(p)) != top_key:
+                # POSIX: removing an entry needs a writable directory of the tree
+                if not inside(parent):
+                    return
+                chmod(parent, stat.S_IRWXU)
+            if not inside(p):
+                return
             func(p)
-        except OSError:
+        except (OSError, ValueError, NotImplementedError):
             pass
     try:
         if sys.version_info >= (3, 12):
