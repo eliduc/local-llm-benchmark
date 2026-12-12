@@ -16,20 +16,26 @@
 # Nothing is ever copied anywhere and no network is touched:
 #   * every run of publish.ps1 made here names a stub directory (-BenchDir) and a stub list
 #     (-SelftestList). publish.ps1 treats such a run as a TEST RUN: it walks its copy loop and its
-#     site check, but where the copy tool would be started and the site asked it writes a line to the
-#     file named by -TestMarker and does nothing else. -TestCopyFailAt / -TestSiteAnswer make such a
-#     run report a failed copy or a failed site check, so that what the script then SAYS can be read,
-#     and -TestHeadFailures makes the first requests for the PDF and the knowledge page "fail", so
-#     that the retry loop of the site check is walked (section R; section W: a selftest that passes
-#     with WARNING lines, in a run that ends well and in a run that a later step stops - both sections
-#     added after the fifth external review, 2026-12-09);
-#   * on top of that the copy tool is replaced by a stub (-CopyTool) that would leave a file behind if
-#     it were ever started. The checks assert that it never was;
+#     site check, but where the copy tool would be started, ssh started or the site asked it writes a
+#     line to the file named by -TestMarker and does nothing else. -TestCopyFailAt / -TestSiteAnswer make
+#     such a run report a failed copy or an origin that does not answer, so that what the script then
+#     SAYS can be read, and -TestHeadFailures makes the first requests for the PDF and the knowledge page
+#     "fail", so that the retry loop of the site check is walked (section R; section W: a selftest that
+#     passes with WARNING lines, in a run that ends well and in a run that a later step stops - both
+#     sections added after the fifth external review, 2026-12-09). -TestOriginStamp names the build stamp
+#     the origin serves, -TestPublicAnswer what the public address answers (section S, 2026-12-12: since
+#     2026-12-11 the site is behind Cloudflare Access, and step 9 asks the origin over ssh and checks that
+#     the public address answers with the login of the gate);
+#   * on top of that the copy tool and ssh are replaced by stubs (-CopyTool, -SshTool) that would leave a
+#     file behind if they were ever started. The checks assert that they never were;
+#   * section S2 takes the code of a REAL request from publish.ps1 and runs it against stand-ins on this
+#     computer only: ssh stubs that print what curl.exe would print, and a server on 127.0.0.1 that
+#     answers as the public address can;
 #   * two calls look at the REAL benchmark directory: -ListSelftests, which prints the list, compares
 #     it with the disk and stops, and this script's own listing of the selftest files there (A2).
 #     Neither runs a selftest or builds anything;
-#   * section H runs a COPY of publish.ps1 from an empty scratch folder, to show that the three test
-#     options are refused when the script works on its own directory. Nothing is listed there, so the
+#   * section H runs a COPY of publish.ps1 from an empty scratch folder, to show that the six
+#     test options are refused when the script works on its own directory. Nothing is listed there, so the
 #     run cannot get past the check of the list either way.
 #   * section X (added 2026-12-09) does the same with a second copy, in a scratch folder of its own:
 #     publish.ps1 looks for the local file publish_target.local.txt next to itself, and the tests of the
@@ -88,6 +94,10 @@ $null = New-Item -ItemType Directory -Force -Path $Root
 $CopyStub = Join-Path $Root "copytool_stub.cmd"
 $CopyStubTrace = Join-Path $Root "REAL_COPY_TOOL_WAS_STARTED.txt"
 [IO.File]::WriteAllText($CopyStub, "@echo off`r`necho %* >> `"$CopyStubTrace`"`r`nexit /b 0`r`n")
+# the same for ssh, which step 9 starts in a real run to ask the origin on the GPU machine
+$SshStub = Join-Path $Root "sshtool_stub.cmd"
+$SshStubTrace = Join-Path $Root "REAL_SSH_WAS_STARTED.txt"
+[IO.File]::WriteAllText($SshStub, "@echo off`r`necho %* >> `"$SshStubTrace`"`r`nexit /b 0`r`n")
 
 function Write-Text([string]$Path, [string]$Text) {
   $dir = Split-Path -Parent $Path
@@ -348,7 +358,7 @@ function Invoke-Publish([string]$Bench, [string[]]$More = @(), [string]$Target =
   $marker = Join-Path $Bench "marker.txt"
   $logs = Join-Path $Bench "_logs"
   $all = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $Script, "-BenchDir", $Bench, "-SelftestList", (Join-Path $Bench "list.json"),
-           "-TestMarker", $marker, "-CopyTool", $CopyStub, "-LogDir", $logs) + $More
+           "-TestMarker", $marker, "-CopyTool", $CopyStub, "-SshTool", $SshStub, "-LogDir", $logs) + $More
   if ($Target) { $all += @("-Target", $Target) }
   $out = (& powershell.exe @all 2>&1 | Out-String)
   $code = $LASTEXITCODE
@@ -368,7 +378,21 @@ function Invoke-Publish([string]$Bench, [string[]]$More = @(), [string]$Target =
 function Steps($R) { return (@($R.Ran | ForEach-Object { ($_ -split ' ')[0] }) -join ",") }
 function Built([string]$Bench) { return (Test-Path -LiteralPath (Join-Path $Bench "benchmark_combined.html")) }
 function Never-Copied { return (-not (Test-Path -LiteralPath $CopyStubTrace)) }
+function Never-Ssh { return (-not (Test-Path -LiteralPath $SshStubTrace)) }
 $NothingCopied = "Nothing was copied to the site."
+# Step 9 in a test run (2026-12-12): the origin is asked for the page, the PDF and the knowledge page (over ssh on
+# the host of the copy target), then the public address for the three files. The marker lines of a run that passes.
+$OriginHostStub = "stubhost.example.org"
+$OriginPage = "http://127.0.0.1:8787/"
+$OriginPdf = "http://127.0.0.1:8787/benchmark_combined_report.pdf"
+$OriginKn = "http://127.0.0.1:8787/knowledge.html"
+$PublicPage = "https://locallm.fregene.ai/"
+$PublicPdf = "https://locallm.fregene.ai/benchmark_combined_report.pdf"
+$PublicKn = "https://locallm.fregene.ai/knowledge.html"
+$SiteLinesOk = @(("ORIGIN-PAGE " + $OriginHostStub + " " + $OriginPage + " attempt 1"), ("ORIGIN-HEAD " + $OriginHostStub + " " + $OriginPdf + " attempt 1"),
+                 ("ORIGIN-HEAD " + $OriginHostStub + " " + $OriginKn + " attempt 1"), ("PUBLIC " + $PublicPage + " attempt 1"),
+                 ("PUBLIC " + $PublicPdf + " attempt 1"), ("PUBLIC " + $PublicKn + " attempt 1"))
+function Site-Lines($R) { return @($R.Marker | Where-Object { $_ -notlike "COPY*" }) }
 
 Write-Output ("publish.ps1 under test: " + $PublishScript)
 Write-Output ("scratch folder:         " + $Root)
@@ -507,9 +531,10 @@ Check "-WhatIf without -Publish: the same dry run, and it says what -Publish wou
 $b = New-Bench "pass_publish"
 $r = Invoke-Publish $b @("-Publish")
 $copies = @($r.Marker | Where-Object { $_ -like "COPY *" })
-Check "-Publish with everything passing: the copy step IS reached, after the build - three COPY lines and the site check, in that order" (($r.Code -eq 0) -and ((Steps $r) -eq "st_a,st_b,st_c,summary,build,okf") -and ($copies.Count -eq 3) -and ($r.Marker.Count -eq 4) -and ($r.Marker[3] -like "SITE-CHECK https://locallm.fregene.ai/ protocol=vT.0; cells=stub")) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "-Publish with everything passing: the copy step IS reached, after the build - three COPY lines, then the site check: the origin (over ssh on the host of the copy target) for the page, the PDF and the knowledge page, then the public address for the three files, in that order" (($r.Code -eq 0) -and ((Steps $r) -eq "st_a,st_b,st_c,summary,build,okf") -and ($copies.Count -eq 3) -and ($r.Marker.Count -eq 9) -and (@($r.Marker | Select-Object -First 3 | Where-Object { $_ -like "COPY *" }).Count -eq 3) -and (((Site-Lines $r) -join "|") -eq ($SiteLinesOk -join "|"))) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "... and it says that the origin serves the page with the build stamp of the build, and that the public address answers with the login of the access gate" ($r.Out.Contains("the origin serves the page with build stamp: protocol=vT.0; cells=stub, and the PDF and the knowledge page") -and $r.Out.Contains("the public address answers with the redirect to the login of Cloudflare Access: the gate is in place")) $r.Out
 Check "... page -> index.html, PDF -> benchmark_combined_report.pdf, knowledge_public\knowledge.html -> knowledge.html (the PUBLIC knowledge page, never a file of the local bundle under knowledge\), all from the benchmark directory" (($copies.Count -eq 3) -and ($copies[0] -eq ("COPY " + (Join-Path $b "benchmark_combined.html") + " -> " + $StubTarget + "/index.html")) -and ($copies[1] -eq ("COPY " + (Join-Path $b "benchmark_combined_report.pdf") + " -> " + $StubTarget + "/benchmark_combined_report.pdf")) -and ($copies[2] -eq ("COPY " + (Join-Path $b "knowledge_public\knowledge.html") + " -> " + $StubTarget + "/knowledge.html"))) ($r.Marker -join "`n")
-Check "... and it was a TEST RUN: the plan was recorded, the copy tool was not started and no site was asked" (($r.Out -match "TEST RUN FINISHED: the copy step was reached") -and ($r.Out -notmatch "(?m)^PUBLISHED\.") -and ($r.Out -notmatch "PUBLISH STOPPED") -and (Never-Copied)) $r.Out
+Check "... and it was a TEST RUN: the plan was recorded, the copy tool and ssh were not started and no site was asked" (($r.Out -match "TEST RUN FINISHED: the copy step was reached") -and ($r.Out -notmatch "(?m)^PUBLISHED\.") -and ($r.Out -notmatch "PUBLISH STOPPED") -and (Never-Copied) -and (Never-Ssh)) $r.Out
 
 # --------------------------------------------------------------------------------- what a stop in or after the copy step says
 # The defect of the review: every stop ended with "Nothing was copied to the site." - also the stop after
@@ -518,7 +543,7 @@ Check "... and it was a TEST RUN: the plan was recorded, the copy tool was not s
 Write-Output "G  a stop in the copy step or after it says which files are already on the site - never 'Nothing was copied'"
 $b = New-Bench "copy_fails_at_2"
 $r = Invoke-Publish $b @("-Publish", "-TestCopyFailAt", "2")
-Check "the second copy fails: exit code 14; the first file was copied, the second was tried, the third was not, and the site was not asked" (($r.Code -eq 14) -and ($r.Marker.Count -eq 2) -and ($r.Marker[0] -like "COPY *index.html") -and ($r.Marker[1] -like "COPY-FAILED *benchmark_combined_report.pdf") -and (@($r.Marker | Where-Object { $_ -like "SITE-CHECK*" }).Count -eq 0)) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "the second copy fails: exit code 14; the first file was copied, the second was tried, the third was not, and the site was not asked" (($r.Code -eq 14) -and ($r.Marker.Count -eq 2) -and ($r.Marker[0] -like "COPY *index.html") -and ($r.Marker[1] -like "COPY-FAILED *benchmark_combined_report.pdf") -and (@(Site-Lines $r).Count -eq 0)) (($r.Marker -join "`n") + "`n" + $r.Out)
 Check "... and the stop says so: index.html was copied before the failure, the copy of the PDF failed and may be incomplete, knowledge.html was not copied - and it does NOT say 'Nothing was copied to the site.' (old: it did)" (($r.Out -match "PUBLISH STOPPED \(exit code 14\): the copy of benchmark_combined_report\.pdf to $([regex]::Escape($StubTarget))/benchmark_combined_report\.pdf ended with exit code 7 \(file 2 of 3\)") -and $r.Out.Contains("THE SITE FOLDER MAY HAVE CHANGED. Copied before the failure: index.html. The copy of benchmark_combined_report.pdf failed and may have left an incomplete file. Not copied: knowledge.html.") -and (-not $r.Out.Contains($NothingCopied))) $r.Out
 $b = New-Bench "copy_fails_at_1"
 $r = Invoke-Publish $b @("-Publish", "-TestCopyFailAt", "1")
@@ -527,39 +552,81 @@ $b = New-Bench "copy_fails_at_3"
 $r = Invoke-Publish $b @("-Publish", "-TestCopyFailAt", "3")
 Check "the third copy fails: exit code 14; two files copied before it, 'Not copied: none'" (($r.Code -eq 14) -and ($r.Marker.Count -eq 3) -and $r.Out.Contains("Copied before the failure: index.html, benchmark_combined_report.pdf. The copy of knowledge.html failed and may have left an incomplete file. Not copied: none.") -and (-not $r.Out.Contains($NothingCopied))) (($r.Marker -join "`n") + "`n" + $r.Out)
 $b = New-Bench "site_fails"
-$r = Invoke-Publish $b @("-Publish", "-TestSiteAnswer", "https://locallm.fregene.ai/ answers with status 502")
-Check "all three copies succeed and the site check fails: exit code 15, after three COPY lines and the site check" (($r.Code -eq 15) -and ($r.Marker.Count -eq 4) -and (@($r.Marker | Where-Object { $_ -like "COPY *" }).Count -eq 3) -and ($r.Marker[3] -like "SITE-CHECK *")) (($r.Marker -join "`n") + "`n" + $r.Out)
-Check "... and the stop says that all three files WERE copied and that it is the check of the site that failed - not 'Nothing was copied to the site.' (old: it did)" (($r.Out -match "PUBLISH STOPPED \(exit code 15\): the files were copied, but the site was not seen serving them: https://locallm\.fregene\.ai/ answers with status 502\.") -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied (index.html, benchmark_combined_report.pdf, knowledge.html). What failed is the check of the site, not the copy.") -and (-not $r.Out.Contains($NothingCopied)) -and ($r.Out -notmatch "TEST RUN FINISHED") -and ($r.Out -notmatch "(?m)^PUBLISHED\.")) $r.Out
-Check "none of these runs started the copy tool" (Never-Copied) ""
+$r = Invoke-Publish $b @("-Publish", "-TestSiteAnswer", "ssh ended with exit code 7")
+$site = @(Site-Lines $r)
+Check "all three copies succeed and the origin does not answer for the page: exit code 15, after three COPY lines and five attempts at the page; the PDF, the knowledge page and the public address are not asked" (($r.Code -eq 15) -and ($r.Marker.Count -eq 8) -and (@($r.Marker | Where-Object { $_ -like "COPY *" }).Count -eq 3) -and ($site.Count -eq 5) -and (@($site | Where-Object { $_ -like ("ORIGIN-PAGE " + $OriginHostStub + " " + $OriginPage + " attempt *") }).Count -eq 5)) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "... and the stop says that all three files WERE copied and that it is the check of the site that failed - not 'Nothing was copied to the site.' (old: it did)" ($r.Out.Contains("PUBLISH STOPPED (exit code 15): the files were copied, but the origin was not seen serving them: " + $OriginPage + " (the origin, asked over ssh on " + $OriginHostStub + ") does not answer: ssh ended with exit code 7 (5 attempts, 0 s apart).") -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied (index.html, benchmark_combined_report.pdf, knowledge.html). What failed is the check of the site, not the copy.") -and (-not $r.Out.Contains($NothingCopied)) -and ($r.Out -notmatch "TEST RUN FINISHED") -and ($r.Out -notmatch "(?m)^PUBLISHED\.")) $r.Out
+Check "none of these runs started the copy tool or ssh" ((Never-Copied) -and (Never-Ssh)) ""
 $b = New-Bench "test_options_no_publish"
-$r = Invoke-Publish $b @("-TestCopyFailAt", "1", "-TestSiteAnswer", "down", "-TestHeadFailures", "5")
-Check "without -Publish the three test options change nothing: the run builds, says NOT PUBLISHED and never enters the copy loop" (($r.Code -eq 0) -and ($r.Marker.Count -eq 0) -and ($r.Out -match "NOT PUBLISHED")) $r.Out
+$r = Invoke-Publish $b @("-TestCopyFailAt", "1", "-TestSiteAnswer", "down", "-TestHeadFailures", "5", "-TestOriginStamp", "protocol=vOLD", "-TestPublicAnswer", "200")
+Check "without -Publish the test options change nothing: the run builds, says NOT PUBLISHED and never enters the copy loop" (($r.Code -eq 0) -and ($r.Marker.Count -eq 0) -and ($r.Out -match "NOT PUBLISHED")) $r.Out
 
 # --------------------------------------------------------------------------------- the site check repeats a failed request
 # Fifth external review (2026-12-09), finding 3.5: the request for the page was repeated up to five times,
 # the requests for the PDF and the knowledge page were made once each - one failed connection after the
 # copy failed the publication. A test run with -TestHeadFailures N walks the real loop over the two files
 # and the real retry loop; only the single attempt is simulated (and nothing pauses).
-Write-Output "R  the site check repeats a request that fails: the PDF and the knowledge page are asked for up to five times, like the page"
-$pdfUrl = "https://locallm.fregene.ai/benchmark_combined_report.pdf"
-$knUrl = "https://locallm.fregene.ai/knowledge.html"
+Write-Output "R  the site check repeats a request that fails: the PDF and the knowledge page are asked for up to five times at the origin, like the page"
+$pdfHead = ("ORIGIN-HEAD " + $OriginHostStub + " " + $OriginPdf)
+$pdfHeadFailed = ("ORIGIN-HEAD-FAILED " + $OriginHostStub + " " + $OriginPdf)
+$knHead = ("ORIGIN-HEAD " + $OriginHostStub + " " + $OriginKn)
+$knHeadFailed = ("ORIGIN-HEAD-FAILED " + $OriginHostStub + " " + $OriginKn)
 $b = New-Bench "head_fails_once"
 $r = Invoke-Publish $b @("-Publish", "-TestHeadFailures", "1")
-$heads = @($r.Marker | Where-Object { $_ -like "SITE-HEAD*" })
-Check "the first request for each of the two files fails: exit code 0 - each is asked a second time, and the run ends as a publication does (old: one failed request stopped it with exit code 15)" (($r.Code -eq 0) -and ($r.Out -match "TEST RUN FINISHED: the copy step was reached") -and ($r.Out -notmatch "PUBLISH STOPPED") -and ($r.Marker.Count -eq 8) -and ($r.Marker[3] -like "SITE-CHECK *") -and ($heads.Count -eq 4) -and ($heads[0] -eq ("SITE-HEAD-FAILED " + $pdfUrl + " attempt 1")) -and ($heads[1] -eq ("SITE-HEAD " + $pdfUrl + " attempt 2")) -and ($heads[2] -eq ("SITE-HEAD-FAILED " + $knUrl + " attempt 1")) -and ($heads[3] -eq ("SITE-HEAD " + $knUrl + " attempt 2"))) (($r.Marker -join "`n") + "`n" + $r.Out)
+$heads = @($r.Marker | Where-Object { $_ -like "ORIGIN-HEAD*" })
+Check "the first request for each of the two files fails: exit code 0 - each is asked a second time, and the run ends as a publication does (old: one failed request stopped it with exit code 15)" (($r.Code -eq 0) -and ($r.Out -match "TEST RUN FINISHED: the copy step was reached") -and ($r.Out -notmatch "PUBLISH STOPPED") -and ($r.Marker.Count -eq 11) -and ($r.Marker[3] -like "ORIGIN-PAGE *") -and ($heads.Count -eq 4) -and ($heads[0] -eq ($pdfHeadFailed + " attempt 1")) -and ($heads[1] -eq ($pdfHead + " attempt 2")) -and ($heads[2] -eq ($knHeadFailed + " attempt 1")) -and ($heads[3] -eq ($knHead + " attempt 2"))) (($r.Marker -join "`n") + "`n" + $r.Out)
 $b = New-Bench "head_fails_four_times"
 $r = Invoke-Publish $b @("-Publish", "-TestHeadFailures", "4")
-$heads = @($r.Marker | Where-Object { $_ -like "SITE-HEAD*" })
-Check "four failures in a row: the fifth attempt is still made, for each file, and the run ends with exit code 0 (as many attempts as the page gets)" (($r.Code -eq 0) -and ($heads.Count -eq 10) -and (@($heads | Where-Object { $_ -like "SITE-HEAD-FAILED *" }).Count -eq 8) -and ($heads[4] -eq ("SITE-HEAD " + $pdfUrl + " attempt 5")) -and ($heads[9] -eq ("SITE-HEAD " + $knUrl + " attempt 5")) -and ($r.Out -match "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
+$heads = @($r.Marker | Where-Object { $_ -like "ORIGIN-HEAD*" })
+Check "four failures in a row: the fifth attempt is still made, for each file, and the run ends with exit code 0 (as many attempts as the page gets)" (($r.Code -eq 0) -and ($heads.Count -eq 10) -and (@($heads | Where-Object { $_ -like "ORIGIN-HEAD-FAILED *" }).Count -eq 8) -and ($heads[4] -eq ($pdfHead + " attempt 5")) -and ($heads[9] -eq ($knHead + " attempt 5")) -and ($r.Out -match "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
 $b = New-Bench "head_fails_always"
 $r = Invoke-Publish $b @("-Publish", "-TestHeadFailures", "5")
-$heads = @($r.Marker | Where-Object { $_ -like "SITE-HEAD*" })
-Check "five failures in a row: exit code 15 after five attempts at the PDF; the knowledge page is not asked for any more" (($r.Code -eq 15) -and ($heads.Count -eq 5) -and (@($heads | Where-Object { $_ -like ("SITE-HEAD-FAILED " + $pdfUrl + " attempt *") }).Count -eq 5) -and ($r.Out -notmatch "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
-Check "... and the stop names the file, the last reason and the number of attempts, and says that all three files were copied" ($r.Out.Contains("PUBLISH STOPPED (exit code 15): the files were copied, but the site was not seen serving them: " + $pdfUrl + " does not answer: simulated failure of attempt 5 (5 attempts, 0 s apart).") -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied (index.html, benchmark_combined_report.pdf, knowledge.html). What failed is the check of the site, not the copy.") -and (-not $r.Out.Contains($NothingCopied))) $r.Out
+$heads = @($r.Marker | Where-Object { $_ -like "ORIGIN-HEAD*" })
+Check "five failures in a row: exit code 15 after five attempts at the PDF; the knowledge page and the public address are not asked any more" (($r.Code -eq 15) -and ($heads.Count -eq 5) -and (@($heads | Where-Object { $_ -like ($pdfHeadFailed + " attempt *") }).Count -eq 5) -and (@($r.Marker | Where-Object { $_ -like "PUBLIC *" }).Count -eq 0) -and ($r.Out -notmatch "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "... and the stop names the file, the last reason and the number of attempts, and says that all three files were copied" ($r.Out.Contains("PUBLISH STOPPED (exit code 15): the files were copied, but the origin was not seen serving them: " + $OriginPdf + " (the origin, asked over ssh on " + $OriginHostStub + ") does not answer: simulated failure of attempt 5 (5 attempts, 0 s apart).") -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied (index.html, benchmark_combined_report.pdf, knowledge.html). What failed is the check of the site, not the copy.") -and (-not $r.Out.Contains($NothingCopied))) $r.Out
 $b = New-Bench "page_fails_before_heads"
-$r = Invoke-Publish $b @("-Publish", "-TestSiteAnswer", "https://locallm.fregene.ai/ answers with status 502", "-TestHeadFailures", "1")
-Check "the page itself is not served: exit code 15 for the page, and the two files are not asked for" (($r.Code -eq 15) -and ($r.Marker.Count -eq 4) -and (@($r.Marker | Where-Object { $_ -like "SITE-HEAD*" }).Count -eq 0) -and ($r.Out -match "answers with status 502\.")) (($r.Marker -join "`n") + "`n" + $r.Out)
-Check "none of these runs started the copy tool" (Never-Copied) ""
+$r = Invoke-Publish $b @("-Publish", "-TestSiteAnswer", "ssh ended with exit code 255", "-TestHeadFailures", "1")
+Check "the page itself is not served: exit code 15 for the page, and the two files are not asked for" (($r.Code -eq 15) -and ($r.Marker.Count -eq 8) -and (@($r.Marker | Where-Object { $_ -like "ORIGIN-HEAD*" }).Count -eq 0) -and ($r.Out -match "does not answer: ssh ended with exit code 255 \(5 attempts")) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "none of these runs started the copy tool or ssh" ((Never-Copied) -and (Never-Ssh)) ""
+
+# --------------------------------------------------------------------------------- the origin and the access gate
+# Since 2026-12-11 the site is behind Cloudflare Access (the owner's decision): asked anonymously, the public
+# address answers with a redirect to the login. Step 9 asks the ORIGIN over ssh for what was copied, and the
+# public address for the gate. A test run gives the answers: -TestOriginStamp (the stamp of the page at the
+# origin), -TestPublicAnswer (the status and the address of a redirect of the public address). What an answer
+# means is decided by the same functions as in a real run (section S2 runs those on a local server).
+Write-Output "S  step 9: the origin must serve the page that was copied, and the public address must answer with the login of the access gate"
+$b = New-Bench "origin_stamp_right"
+$r = Invoke-Publish $b @("-Publish", "-TestOriginStamp", "protocol=vT.0; cells=stub")
+Check "the origin serves a page with the build stamp of this build (named): exit code 0, the site check as in a run that passes" (($r.Code -eq 0) -and (((Site-Lines $r) -join "|") -eq ($SiteLinesOk -join "|")) -and ($r.Out -match "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
+foreach ($case in @(@("an older page", "protocol=vT.0; cells=older"), @("the stamp of this build with more after it - it holds the stamp, and is not it", "protocol=vT.0; cells=stub2"), @("the first part of the stamp of this build", "protocol=vT.0; cells=stu"))) {
+  $b = New-Bench ("origin_stamp_wrong_" + ($case[0] -replace '\W+', '_'))
+  $r = Invoke-Publish $b @("-Publish", "-TestOriginStamp", $case[1])
+  $site = @(Site-Lines $r)
+  Check ("the origin serves a page with another build stamp ({0}): exit code 15 after five attempts at the page; the further files and the public address are not asked; the stop says that the page there does not carry the build stamp of the file that was copied, and that all three files were copied" -f $case[0]) (($r.Code -eq 15) -and ($site.Count -eq 5) -and (@($site | Where-Object { $_ -like "ORIGIN-PAGE *" }).Count -eq 5) -and $r.Out.Contains("PUBLISH STOPPED (exit code 15): the files were copied, but the origin was not seen serving them: " + $OriginPage + " (the origin, asked over ssh on " + $OriginHostStub + "): the page served there does not carry the build stamp of the file that was copied (an older page, or another one) (5 attempts, 0 s apart).") -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied") -and ($r.Out -notmatch "TEST RUN FINISHED")) (($r.Marker -join "`n") + "`n" + $r.Out)
+}
+$okLogin = "302 https://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/locallm.fregene.ai?kid=0&redirect_url=%2F"
+$b = New-Bench "public_gate_named"
+$r = Invoke-Publish $b @("-Publish", "-TestPublicAnswer", $okLogin)
+Check "the public address answers 302 to the login of Cloudflare Access (named): exit code 0; the three files are asked for at the origin, then at the public address" (($r.Code -eq 0) -and (((Site-Lines $r) -join "|") -eq ($SiteLinesOk -join "|")) -and $r.Out.Contains("the gate is in place") -and ($r.Out -notmatch "PUBLISH STOPPED")) (($r.Marker -join "`n") + "`n" + $r.Out)
+$gateStop = "PUBLISH STOPPED (exit code 17): the files were copied and the origin serves them, but the public address does not show the access gate: " + $PublicPage
+foreach ($case in @(
+    @("public_200",          "200",                                                           " answers with status 200 and no login: THE ACCESS GATE IS NOT IN PLACE, the site is open to anyone", "status 200: the gate is missing, the site is open to anyone"),
+    @("public_502",          "502",                                                           " answers with status 502, not with the redirect to the login of Cloudflare Access",                  "status 502 (an error of the edge or of the tunnel)"),
+    @("public_503",          "503",                                                           " answers with status 503, not with the redirect to the login of Cloudflare Access",                  "status 503"),
+    @("public_403",          "403",                                                           " answers with status 403, not with the redirect to the login of Cloudflare Access",                  "status 403 (a block, not the login)"),
+    @("public_302_site",     "302 https://locallm.fregene.ai/elsewhere",                      " answers 302, and not to the login of Cloudflare Access (https, a host under cloudflareaccess.com, the path /cdn-cgi/access/login): to https://locallm.fregene.ai/elsewhere", "302 to the site itself"),
+    @("public_302_lookalike", "302 https://cloudflareaccess.com.example.org/cdn-cgi/access/login/x", " answers 302, and not to the login of Cloudflare Access", "302 to a host that only begins with cloudflareaccess.com"),
+    @("public_302_http",     "302 http://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/x", " answers 302, and not to the login of Cloudflare Access (https, a host under cloudflareaccess.com, the path /cdn-cgi/access/login): to http://<a host under cloudflareaccess.com>/cdn-cgi/access/login/x", "302 to the login over plain http (the host of a login is not printed)"),
+    @("public_302_path",     "302 https://plantedteam.cloudflareaccess.com/some/other/page",   " answers 302, and not to the login of Cloudflare Access", "302 to a host of Cloudflare Access, but not to its login"),
+    @("public_302_relative", "302 /cdn-cgi/access/login/x",                                   " answers 302 without an absolute address to go to: not the login of Cloudflare Access",              "302 without an absolute address"),
+    @("public_down",         "the connection was refused",                                    " does not answer: the connection was refused",                                                       "no answer"))) {
+  $b = New-Bench $case[0]
+  $r = Invoke-Publish $b @("-Publish", "-TestPublicAnswer", $case[1])
+  $site = @(Site-Lines $r)
+  Check ("the public address answers with {0}: exit code 17 after five attempts at the page there; the origin was asked first and serves the files; the stop says what the address answered and that all three files were copied; no host of a login is printed" -f $case[3]) (($r.Code -eq 17) -and ($site.Count -eq 8) -and ((($site | Select-Object -First 3) -join "|") -eq (($SiteLinesOk | Select-Object -First 3) -join "|")) -and (@($site | Where-Object { $_ -like ("PUBLIC " + $PublicPage + " attempt *") }).Count -eq 5) -and $r.Out.Contains($gateStop + $case[2]) -and $r.Out.Contains("THE SITE FOLDER WAS CHANGED: all 3 files were copied") -and (-not $r.Out.Contains("plantedteam")) -and ($r.Out -notmatch "TEST RUN FINISHED") -and ($r.Out -notmatch "the gate is in place")) (($r.Marker -join "`n") + "`n" + $r.Out)
+}
+Check "none of these runs started the copy tool or ssh" ((Never-Copied) -and (Never-Ssh)) ""
 
 # --------------------------------------------------------------------------------- a selftest that passes with a warning
 # selftest_text.py reports a stored answer that passes text t04 with a first word nobody has classified as
@@ -576,11 +643,12 @@ Check "... both WARNING lines stand under the 'ok' line of the selftest that pri
 Check "... a line that only holds the word is not repeated, and a run without warnings prints no such block" (($r.Out -notmatch "a line that only holds the word") -and ((Invoke-Publish (New-Bench "warns_none")).Out -notmatch "WARNING")) $r.Out
 $b = New-Bench "warns_publish" @{ WarnA = $true }
 $r = Invoke-Publish $b @("-Publish")
-Check "-Publish: the warning does not keep the run from the copy step - three COPY lines, the site check, exit code 0 - and it is repeated in front of the last line" (($r.Code -eq 0) -and (@($r.Marker | Where-Object { $_ -like "COPY *" }).Count -eq 3) -and ($r.Marker.Count -eq 4) -and ($r.Out.IndexOf("2 WARNING line(s) of the selftests") -gt $r.Out.IndexOf("[9] asking")) -and ($r.Out.IndexOf("[9] asking") -gt 0) -and ($r.Out.IndexOf("TEST RUN FINISHED") -gt $r.Out.IndexOf("2 WARNING line(s) of the selftests"))) (($r.Marker -join "`n") + "`n" + $r.Out)
+Check "-Publish: the warning does not keep the run from the copy step - three COPY lines, the site check, exit code 0 - and it is repeated in front of the last line" (($r.Code -eq 0) -and (@($r.Marker | Where-Object { $_ -like "COPY *" }).Count -eq 3) -and ($r.Marker.Count -eq 9) -and ($r.Out.IndexOf("2 WARNING line(s) of the selftests") -gt $r.Out.IndexOf("[9] asking")) -and ($r.Out.IndexOf("[9] asking") -gt 0) -and ($r.Out.IndexOf("TEST RUN FINISHED") -gt $r.Out.IndexOf("2 WARNING line(s) of the selftests"))) (($r.Marker -join "`n") + "`n" + $r.Out)
 # ... and in a run that is STOPPED after the selftest that printed them. (Check of 2026-12-09: the lines were
 # repeated on the five endings of a run that is not stopped only; Stop-Run did not repeat them, so a run that
 # a later step stopped showed a warning once, far above its last lines, while the documents said "once more"
-# of every run.) One case per stop that can follow a passed selftest: exit codes 10 to 16 (16: the gate).
+# of every run.) One case per stop that can follow a passed selftest: exit codes 10 to 17 (16: the gate; 17: the
+# access gate of the public address, 2026-12-12).
 $again = "2 WARNING line(s) of the selftests - they stopped nothing"
 $lastWarn = "  st_a.py: WARNING:   first word Zorbs - model stub-model (results_x.jsonl)"
 function Count-Of([string]$Text, [string]$Needle) { return ([regex]::Matches($Text, [regex]::Escape($Needle))).Count }
@@ -591,7 +659,8 @@ foreach ($case in @(
     @(13, "warns_stop_13", @{ WarnA = $true; BuildExit = 1 },   @(),                                    "the build fails",                                 "Nothing was copied to the site."),
     @(14, "warns_stop_14", @{ WarnA = $true },                  @("-TestCopyFailAt", "2"),              "the second copy fails",                           "THE SITE FOLDER MAY HAVE CHANGED."),
     @(15, "warns_stop_15", @{ WarnA = $true },                  @("-TestSiteAnswer", "the site is down"), "the site check fails",                          "THE SITE FOLDER WAS CHANGED:"),
-    @(16, "warns_stop_16", @{ WarnA = $true; PlantPage = "the stand answers at 203.0.113.7 today" }, @(), "the gate refuses a file",                     "Nothing was copied to the site."))) {
+    @(16, "warns_stop_16", @{ WarnA = $true; PlantPage = "the stand answers at 203.0.113.7 today" }, @(), "the gate refuses a file",                     "Nothing was copied to the site."),
+    @(17, "warns_stop_17", @{ WarnA = $true },                  @("-TestPublicAnswer", "200"),          "the public address shows no access gate",         "THE SITE FOLDER WAS CHANGED:"))) {
   $b = New-Bench $case[1] $case[2]
   $r = Invoke-Publish $b (@("-Publish") + $case[3])
   $stopLine = "PUBLISH STOPPED (exit code {0})" -f $case[0]
@@ -618,11 +687,14 @@ Check "publish_gate.py lies next to this script, and its two markers for a knowl
 # The PDF cases of the external audit 5.2 (2026-12-11), read with each installed reader by the gate's own test: a stream of
 # UTF-8 Cyrillic text, a Cyrillic part after 4000 ASCII bytes, XMP metadata (also with pypdf, and behind /ASCIIHexDecode, which
 # only the reader's own XMP read decodes), an incremental update, /Annots as a reference or to null, reader 'fitz' asked for
-# without PyMuPDF, and a pypdf too old to have PdfReader.attachments. 14 lines with one reader installed, 25 with both.
+# without PyMuPDF, and a pypdf too old to have PdfReader.attachments. Since 2026-12-12 also: the text of an annotation behind a
+# reference, a pypdf whose str() of a reference does not give the text (before 4.1.0), the branches that fail closed (/Annots
+# not an array, an element of it not a dictionary, /Metadata not a stream, a reader of another name) and UTF-8 XMP behind
+# /ASCIIHexDecode. 19 lines with PyMuPDF alone, 25 with pypdf alone, 39 with both.
 $pt = Invoke-Python @($GateScript, "--pdf-self-test")
 $ptOk = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+ok\s' }).Count
 $ptFail = @(($pt.Out -split "`r?`n") | Where-Object { $_ -match '^\s+FAIL\s' }).Count
-Check ("the gate's PDF self-test passes with every installed reader ({0} cases ok): a stream of UTF-8 Cyrillic text and a Cyrillic part after 4000 ASCII bytes are read as UTF-8, XMP metadata is read with pypdf too (also ASCII XMP behind /ASCIIHexDecode, which the stream pass does not decode), the old revision of an incremental update is read, /Annots as a reference, to nothing or to null is read with pypdf, reader 'fitz' without PyMuPDF is an error, and a pypdf without PdfReader.attachments is an error that names the pypdf needed (old: each of them passed a private item, or stopped the gate with an AttributeError)" -f $ptOk) (($pt.Code -eq 0) -and ($ptFail -eq 0) -and ($ptOk -ge 14) -and ($pt.Out -match "publish gate: PDF self-test OK")) ($pt.Out + "`n" + $pt.Err)
+Check ("the gate's PDF self-test passes with every installed reader ({0} cases ok): a stream of UTF-8 Cyrillic text and a Cyrillic part after 4000 ASCII bytes are read as UTF-8, XMP metadata is read with pypdf too (also ASCII XMP behind /ASCIIHexDecode, which the stream pass does not decode), the old revision of an incremental update is read, /Annots as a reference, to nothing or to null is read with pypdf, reader 'fitz' without PyMuPDF is an error, and a pypdf without PdfReader.attachments is an error that names the pypdf needed (old: each of them passed a private item, or stopped the gate with an AttributeError); and (2026-12-12) the text of an annotation behind a reference is read, a pypdf whose str() of a reference does not give the text is an error that names pypdf 4.1.0, /Annots that is no array, an element of it that is no dictionary, /Metadata that is no stream and a reader of another name are errors, and UTF-8 XMP behind /ASCIIHexDecode is read as UTF-8" -f $ptOk) (($pt.Code -eq 0) -and ($ptFail -eq 0) -and ($ptOk -ge 19) -and ($pt.Out -match "publish gate: PDF self-test OK") -and ($pt.Out -match "naming pypdf 4\.1\.0")) ($pt.Out + "`n" + $pt.Err)
 
 # The lines the gate printed about one file: from its "ok" / "REFUSED" / "CANNOT CHECK" line to the next one.
 function Gate-Block([string]$Text, [string]$FileName) {
@@ -951,13 +1023,13 @@ if (Test-Path -LiteralPath $pidFile) {
 Check ("a gate that does not end (it sleeps for two minutes) under a limit of a tenth of a minute: exit code 16 after {0} s - it is stopped, the message says that this is the time limit and not a verdict of the gate, the stopped process is gone, and nothing is copied (old: the run never ended)" -f $took) (($r.Code -eq 16) -and ($took -lt 90) -and ($r.Out -match "PUBLISH STOPPED \(exit code 16\): the gate did not end within the time limit of 0\.1 minute\(s\) and was stopped\. That is not a verdict of the gate") -and (-not $alive) -and ($r.Marker.Count -eq 0) -and $r.Out.Contains($NothingCopied)) $r.Out
 
 # --------------------------------------------------------------------------------- the test options on the script's own directory
-Write-Output "H  -TestCopyFailAt / -TestSiteAnswer / -TestHeadFailures / -TestChangeBeforeCopy are refused when the script works on its own directory (they cannot touch a real publication)"
+Write-Output "H  -TestCopyFailAt / -TestSiteAnswer / -TestOriginStamp / -TestHeadFailures / -TestPublicAnswer / -TestChangeBeforeCopy are refused when the script works on its own directory (they cannot touch a real publication)"
 $own = Join-Path $Root "own_dir"
 $null = New-Item -ItemType Directory -Force -Path $own
 $ownScript = Join-Path $own "publish.ps1"
 Copy-Item -LiteralPath $PublishScript -Destination $ownScript
-foreach ($opt in @(@("-TestCopyFailAt", "1"), @("-TestSiteAnswer", "down"), @("-TestHeadFailures", "1"), @("-TestChangeBeforeCopy", "1"))) {
-  $all = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $ownScript, "-Publish", "-WhatIf", "-CopyTool", $CopyStub, "-Target", $StubTarget) + $opt
+foreach ($opt in @(@("-TestCopyFailAt", "1"), @("-TestSiteAnswer", "down"), @("-TestOriginStamp", "protocol=vOLD"), @("-TestHeadFailures", "1"), @("-TestPublicAnswer", "302 https://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/x"), @("-TestChangeBeforeCopy", "1"))) {
+  $all = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $ownScript, "-Publish", "-WhatIf", "-CopyTool", $CopyStub, "-SshTool", $SshStub, "-Target", $StubTarget) + $opt
   $o = (& powershell.exe @all 2>&1 | Out-String)
   $c = $LASTEXITCODE
   Check ("a copy of publish.ps1 run from its own (empty) folder with {0}: exit code 2 with the reason, before the selftest list is even printed" -f $opt[0]) (($c -eq 2) -and ($o -match "they work in a test run only") -and ($o -notmatch "Selftest set:") -and (@(Get-ChildItem -LiteralPath $own).Count -eq 1)) $o
@@ -1014,7 +1086,23 @@ $b = New-Bench "target_file_blank"
 $r = Invoke-Publish $b @("-Publish") "" $tScript
 Check "a file whose first line is blank gives no target (the second line is not read): exit code 2, no selftest runs" (($r.Code -eq 2) -and ($r.Out -match "-Publish needs a copy target and none is set") -and ($r.Ran.Count -eq 0) -and ($r.Marker.Count -eq 0)) $r.Out
 Remove-Item -LiteralPath $tFile -Force -ErrorAction SilentlyContinue
-Check "none of these runs started the copy tool" (Never-Copied) ""
+# the host of the target is the host step 9 asks over ssh for the origin (2026-12-12): a target without one stops
+# -Publish at once, like a missing target
+foreach ($case in @(@("made_up_folder_only", "a folder without a host"), @("D:made_up_site", "a path on a drive (D:folder - one letter before the colon is a drive, not a host)"))) {
+  $b = New-Bench ("target_no_host_" + ($case[0] -replace '\W+', '_'))
+  $r = Invoke-Publish $b @("-Publish") $case[0] $tScript
+  Check ("-Publish with a target that names no host - {0}: exit code 2 before the selftest list is printed; no selftest runs, nothing is built, 'Nothing was copied to the site.'" -f $case[1]) (($r.Code -eq 2) -and ($r.Out -match "PUBLISH STOPPED \(exit code 2\): -Publish checks the copied files at the origin over ssh, on the host of the copy target, and the copy target \(the option -Target\) names no host: give it as <host>:<folder>\.") -and ($r.Out -notmatch "Selftest set:") -and ($r.Ran.Count -eq 0) -and (-not (Built $b)) -and ($r.Marker.Count -eq 0) -and $r.Out.Contains($NothingCopied)) $r.Out
+}
+# a host that begins with '-' would reach ssh as an option: no host either (given through the environment variable,
+# since powershell.exe would read a value that begins with '-' after -Target as the name of a parameter)
+$b = New-Bench "target_dash_host"
+$env:BENCH_PUBLISH_TARGET = "-oProxyCommand=made_up:made/up/site"
+try { $r = Invoke-Publish $b @("-Publish") "" $tScript } finally { Remove-Item Env:BENCH_PUBLISH_TARGET -ErrorAction SilentlyContinue }
+Check "-Publish with a target whose host begins with '-' (ssh would read it as an option): exit code 2 before the selftest list is printed; nothing is built" (($r.Code -eq 2) -and ($r.Out -match "the copy target \(the environment variable BENCH_PUBLISH_TARGET\) names no host") -and ($r.Out -notmatch "Selftest set:") -and (-not (Built $b)) -and ($r.Marker.Count -eq 0)) $r.Out
+$b = New-Bench "target_no_host_nopublish"
+$r = Invoke-Publish $b @() "made_up_folder_only" $tScript
+Check "... a run without -Publish needs no host: exit code 0, NOT PUBLISHED" (($r.Code -eq 0) -and ($r.Out -match "NOT PUBLISHED")) $r.Out
+Check "none of these runs started the copy tool or ssh" ((Never-Copied) -and (Never-Ssh)) ""
 
 # --------------------------------------------------------------------------------- the script text
 Write-Output "E  where the real copy and the site check stand in publish.ps1"
@@ -1024,21 +1112,29 @@ Check "publish.ps1 holds no copy target of its own: the default of -Target is th
 $iNoPublish = $src.IndexOf('-Publish was not given: NOT PUBLISHED')
 $iDry = $src.LastIndexOf('DRY RUN FINISHED')
 $iLoop = $src.IndexOf('Copy-ToSite $c[0] $c[1] $k')
-$iAsk = $src.IndexOf('$why = Test-Site')
 Check "the copy tool is started in ONE place: inside Copy-ToSite, after the branch in which a test run records the step and returns" ((([regex]::Matches($src, [regex]::Escape('& $CopyTool'))).Count -eq 1) -and ($src -match '(?s)function Copy-ToSite\([^)]*\) \{\s*if \(\$TestRun\) \{.*?\breturn\s*\}\s*& \$CopyTool \$Source \$Destination')) ""
 Check "Copy-ToSite is called in ONE place - the copy loop - and that loop lies after the exits of a run without -Publish and of a dry run" ((([regex]::Matches($src, 'Copy-ToSite \$')).Count -eq 1) -and ($iLoop -gt $iDry) -and ($iDry -gt $iNoPublish) -and ($iNoPublish -gt 0)) ("loop at {0}, dry-run exit at {1}, no-publish exit at {2}" -f $iLoop, $iDry, $iNoPublish)
-$mSite = [regex]::Match($src, '(?s)function Test-Site \{\s*if \(\$TestRun\) \{.*?return \$TestSiteAnswer\s*\}(.*?)\n\}\r?\n')
-$mHead = [regex]::Match($src, '(?s)function Request-SiteFile\([^)]*\) \{\s*if \(\$TestRun\) \{.*?\n    return ""\s*\}(.*?)\n\}\r?\n')
-$webAll = ([regex]::Matches($src, 'Invoke-WebRequest')).Count
-$webIn = 0; if ($mSite.Success) { $webIn = ([regex]::Matches($mSite.Groups[1].Value, 'Invoke-WebRequest')).Count }
-$webHead = 0; if ($mHead.Success) { $webHead = ([regex]::Matches($mHead.Groups[1].Value, 'Invoke-WebRequest')).Count }
-Check "the site is asked in two places only - for the page inside Test-Site, for the two further files inside Request-SiteFile - and in each after the branch in which a test run records the step and returns; Test-Site is called after the copy loop" ($mSite.Success -and $mHead.Success -and ($webAll -eq 2) -and ($webIn -eq 1) -and ($webHead -eq 1) -and ($iAsk -gt $iLoop) -and ($iLoop -gt 0)) ("web requests: {0}; in Test-Site after the test-run branch: {1}; in Request-SiteFile after the test-run branch: {2}; site check at {3}, copy loop at {4}" -f $webAll, $webIn, $webHead, $iAsk, $iLoop)
-# every request goes through the retry loop: the page (the request stands inside the block handed to
-# Invoke-SiteAsk) and the two files (Request-SiteFile is called in one place, inside such a block), both
-# with the same number of attempts
-$siteRest = ""; if ($mSite.Success) { $siteRest = $mSite.Groups[1].Value }
-$iAskPage = $siteRest.IndexOf('Invoke-SiteAsk { param($n)'); $iWebPage = $siteRest.IndexOf('Invoke-WebRequest'); $iPageEnd = $siteRest.IndexOf('} $SiteAttempts $SitePauseSec')
-Check "each of the three requests is repeated up to five times: the page and the two files go through the same retry loop with the same number of attempts (old: the two files were asked for once)" (($src -match '(?m)^\$SiteAttempts = 5\r?$') -and (([regex]::Matches($src, [regex]::Escape('Invoke-SiteAsk {'))).Count -eq 2) -and ($iAskPage -ge 0) -and ($iWebPage -gt $iAskPage) -and ($iPageEnd -gt $iWebPage) -and (([regex]::Matches($src, 'Request-SiteFile \$')).Count -eq 1) -and $src.Contains('$why = Invoke-SiteAsk { param($n) Request-SiteFile $u $n } $SiteAttempts $(if ($TestRun) { 0 } else { $SitePauseSec })') -and ($src -match '(?s)function Invoke-SiteAsk\([^)]*\) \{.*?for \(\$attempt = 1; \$attempt -le \$Attempts; \$attempt\+\+\) \{.*?\n\}\r?\n')) ("retry blocks: {0}; in Test-Site: retry block at {1}, request at {2}, end of block at {3}" -f ([regex]::Matches($src, [regex]::Escape('Invoke-SiteAsk {'))).Count, $iAskPage, $iWebPage, $iPageEnd)
+# Step 9 (2026-12-12): ssh is started in ONE place - inside Request-Origin, after the branch in which a test run
+# records the attempt and returns; the public address is asked in ONE place - inside Request-Public, likewise;
+# the origin is asked after the copy loop, the public address after the origin; Invoke-WebRequest is gone.
+$mOrigin = [regex]::Match($src, '(?s)function Request-Origin\([^)]*\) \{\s*if \(\$TestRun\) \{.*?\n  \}\r?\n(.*?)\n\}\r?\n')
+$mPublic = [regex]::Match($src, '(?s)function Request-Public\([^)]*\) \{\s*if \(\$TestRun\) \{.*?\n  \}\r?\n(.*?)\n\}\r?\n')
+$sshAll = ([regex]::Matches($src, [regex]::Escape('$SshTool'))).Count
+$sshIn = 0; if ($mOrigin.Success) { $sshIn = ([regex]::Matches($mOrigin.Groups[1].Value, [regex]::Escape('Invoke-Step $SshTool'))).Count }
+$webAll = ([regex]::Matches($src, 'Invoke-WebRequest|Invoke-RestMethod|WebRequest\]::Create|WebClient|HttpClient')).Count
+$webIn = 0; if ($mPublic.Success) { $webIn = ([regex]::Matches($mPublic.Groups[1].Value, [regex]::Escape('[Net.WebRequest]::Create($Url)'))).Count }
+$iAsk = $src.IndexOf('$why = Test-Origin')
+$iGateAsk = $src.IndexOf('$why = Test-Gate')
+Check "ssh is started in ONE place - inside Request-Origin, after the branch in which a test run records the attempt and returns; the public address is asked in ONE place - inside Request-Public, likewise; the origin is asked after the copy loop and the public address after it" ($mOrigin.Success -and $mPublic.Success -and ($sshIn -eq 1) -and ($sshAll -eq 2) -and ($webAll -eq 1) -and ($webIn -eq 1) -and ($iAsk -gt $iLoop) -and ($iGateAsk -gt $iAsk) -and ($iLoop -gt 0)) ("ssh in Request-Origin after the test-run branch: {0} (mentions of the ssh tool: {1}); web requests: {2}, in Request-Public after the test-run branch: {3}; origin check at {4}, gate check at {5}, copy loop at {6}" -f $sshIn, $sshAll, $webAll, $webIn, $iAsk, $iGateAsk, $iLoop)
+Check "the public address is asked without following a redirect (a redirect followed would hide the login of the gate)" ($mPublic.Success -and $mPublic.Groups[1].Value.Contains('$req.AllowAutoRedirect = $false')) ""
+# no credential of any kind is sent: to the public address only one header is added (Cache-Control), and the
+# script names no header, cookie or token of Cloudflare Access and no stored credential
+$hdr = @([regex]::Matches($src, 'Headers\.Add\(([^)]*)\)') | ForEach-Object { $_.Groups[1].Value })
+$cred = @([regex]::Matches($src, '(?i)cf-access-client|cf-access-token|cf_authorization|cf_clearance|\bAuthorization\b|\.Credentials\b|UseDefaultCredentials|CookieContainer|PreAuthenticate|client.secret|service.token') | ForEach-Object { $_.Value })
+Check "publish.ps1 sends no credential: the one header it adds is Cache-Control, and it names no header, cookie or token of Cloudflare Access, no Authorization and no stored credential" (($hdr.Count -eq 1) -and ($hdr[0] -eq '"Cache-Control", "no-cache"') -and ($cred.Count -eq 0)) (($hdr -join "`n") + "`n" + ($cred -join "`n"))
+# every request goes through the retry loop, with the same number of attempts: the page at the origin, the two
+# further files at the origin, the three files at the public address
+Check "each request of step 9 is repeated up to five times: the page and the two files at the origin and the three files at the public address go through the same retry loop with the same number of attempts (old: the two files were asked for once)" (($src -match '(?m)^\$SiteAttempts = 5\r?$') -and (([regex]::Matches($src, [regex]::Escape('Invoke-SiteAsk {'))).Count -eq 3) -and (([regex]::Matches($src, 'Request-Origin \$')).Count -eq 2) -and (([regex]::Matches($src, 'Request-Public \$')).Count -eq 1) -and $src.Contains('$why = Invoke-SiteAsk { param($n) Test-OriginAnswer (Request-Origin $pageUrl $false $n) $pageUrl $true } $SiteAttempts $pause') -and $src.Contains('$why = Invoke-SiteAsk { param($n) Test-OriginAnswer (Request-Origin $u $true $n) $u $false } $SiteAttempts $pause') -and $src.Contains('$why = Invoke-SiteAsk { param($n) Test-PublicAnswer (Request-Public $u $n) $u } $SiteAttempts $pause') -and ($src -match '(?s)function Invoke-SiteAsk\([^)]*\) \{.*?for \(\$attempt = 1; \$attempt -le \$Attempts; \$attempt\+\+\) \{.*?\n\}\r?\n')) ("retry blocks: {0}" -f ([regex]::Matches($src, [regex]::Escape('Invoke-SiteAsk {'))).Count)
 Check "a run is a test run whenever it does not work on the script's own directory with the script's own list" ($src.Contains('$TestRun = ($BenchDir -ne $Here.TrimEnd(''\'')) -or [bool]$SelftestList')) ""
 Check "'Nothing was copied to the site.' is printed in ONE place, and only while the copy step has not been entered" ((([regex]::Matches($src, [regex]::Escape('Say "Nothing was copied to the site."'))).Count -eq 1) -and ($src -match '(?s)if \(\$null -eq \$st\) \{\s*Say "Nothing was copied to the site\."\s*\}') -and ($src.IndexOf('$script:CopyState = @{') -gt $iDry)) ""
 $iGate = $src.IndexOf('Invoke-Step $Python $gateArgs "publish_gate"')
@@ -1053,7 +1149,131 @@ $iPre = $src.IndexOf('$changedSince = @($plan | Where-Object { -not (Test-Gated 
 $iState = $src.IndexOf('$script:CopyState = @{')
 $iEach = $src.IndexOf('if (-not (Test-Gated $c[0])) {')
 Check "the gate is started with --require-private-list and with a time limit; the run goes on only when its output holds the PASSED line for all the files; the SHA-256 of each file is taken before the gate is started and compared again before the copy step is entered and in the copy loop, in front of each copy" ($src.Contains('$gateArgs = (''-B "{0}" --require-private-list'' -f $gate)') -and $src.Contains('Invoke-Step $Python $gateArgs "publish_gate" $GateTimeoutMin') -and $src.Contains('$passLine = ("publish gate: PASSED - no private item in {0} file(s)." -f $plan.Count)') -and $src.Contains('if (@($gateOut | Where-Object { $_.Trim() -ceq $passLine }).Count -ne 1) {') -and ($iHash -gt 0) -and ($iGate -gt $iHash) -and ($iPre -gt $iGate) -and ($iState -gt $iPre) -and ($iEach -gt $iState) -and ($iLoop -gt $iEach)) ("hashes at {0}, gate at {1}, check before the copy step at {2}, copy state at {3}, check in the loop at {4}, copy at {5}" -f $iHash, $iGate, $iPre, $iState, $iEach, $iLoop)
-Check "the copy tool stub was never started by any run of this selftest" (Never-Copied) ""
+# ------------------------------------------------------------------- step 9 as a real run asks: the code of Request-*
+# Sections D, G, R and S give the answers of a test run. Here the code of a REAL run is taken from publish.ps1 and run
+# against stand-ins on this computer: an ssh stub that prints what curl.exe on the GPU machine would print (or ends
+# with its exit code), and a small server on 127.0.0.1 that answers as the public address can (the redirect to the
+# login, 200, 502, a redirect elsewhere). Nothing leaves this computer; the GPU machine is not asked.
+Write-Output "S2 step 9 as a real run asks: the code that starts ssh and the code that asks the public address, against stand-ins"
+& {
+  $defs = @(foreach ($fn in @("Invoke-Step", "Request-Origin", "Test-OriginAnswer", "Request-Public", "Test-PublicAnswer")) {
+    $m = [regex]::Match($src, ('(?ms)^function {0}\b.*?^\}}\r?$' -f [regex]::Escape($fn)))
+    if ($m.Success) { $m.Value }
+  })
+  Check "the five functions of a real request are found in publish.ps1" ($defs.Count -eq 5) ("found: " + $defs.Count)
+  if ($defs.Count -ne 5) { return }
+  . ([scriptblock]::Create($defs -join "`n"))
+  $TestRun = $false
+  $OriginHost = "stubhost.example.org"
+  $stamp = "protocol=vT.0; cells=stub"
+  $SiteUrl = "https://locallm.fregene.ai/"
+  $BenchDir = Join-Path $Root "s2_bench"
+  $LogDir = Join-Path $Root "s2_logs"
+  $null = New-Item -ItemType Directory -Force -Path $BenchDir, $LogDir
+  $s2 = Join-Path $Root "s2"
+  $null = New-Item -ItemType Directory -Force -Path $s2
+  $trace = Join-Path $s2 "ssh_args.txt"
+  function New-SshStub([string]$Name, [string]$Answer, [int]$Code, [string]$ErrLine) {
+    $answerFile = Join-Path $s2 ($Name + ".answer.txt")
+    [IO.File]::WriteAllText($answerFile, $Answer, (New-Object Text.UTF8Encoding($false)))
+    $cmd = "@echo off`r`necho %*>> `"$trace`"`r`n"
+    if ($Answer) { $cmd += "type `"$answerFile`"`r`n" }
+    if ($ErrLine) { $cmd += "echo $ErrLine 1>&2`r`n" }
+    $cmd += ("exit /b {0}`r`n" -f $Code)
+    $stub = Join-Path $s2 ($Name + ".cmd")
+    [IO.File]::WriteAllText($stub, $cmd)
+    return $stub
+  }
+  $page = "HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`n`r`n<!DOCTYPE html><html><head><meta name=`"bench-build`" content=`"protocol=vT.0; cells=stub`"></head><body>page</body></html>"
+  $SshTool = New-SshStub "page_ok" $page 0 ""
+  $a = Request-Origin "http://127.0.0.1:8787/" $false 1
+  $args1 = @(Get-Content -LiteralPath $trace -ErrorAction SilentlyContinue)
+  Check "the origin is asked over ssh with no input, no prompt and a bounded wait, on the host of the target, with curl.exe there and a time limit: '-n -o BatchMode=yes -o ConnectTimeout=20 <host> curl.exe -s -i -m 60 <url>'" (($args1.Count -eq 1) -and ($args1[0].Trim() -eq "-n -o BatchMode=yes -o ConnectTimeout=20 stubhost.example.org curl.exe -s -i -m 60 http://127.0.0.1:8787/")) ($args1 -join "`n")
+  Check "the origin serves the page with the stamp of this build: status 200, the body read after the headers, and the answer is the one wanted" (($a.Status -eq 200) -and (-not $a.Error) -and $a.Body.StartsWith("<!DOCTYPE html>") -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/" $true) -eq "")) ("status {0}; error '{1}'; body '{2}'" -f $a.Status, $a.Error, $a.Body)
+  $stamp = "protocol=vT.0; cells=another"
+  Check "... and with the stamp of another build the same page is not the one wanted" ((Test-OriginAnswer $a "http://127.0.0.1:8787/" $true) -match "does not carry the build stamp of the file that was copied") ""
+  $stamp = "protocol=vT.0; cells=stub"
+  Remove-Item -LiteralPath $trace -Force -ErrorAction SilentlyContinue
+  $SshTool = New-SshStub "head_404" "HTTP/1.1 404 Not Found`r`nContent-Length: 0`r`n`r`n" 0 ""
+  $a = Request-Origin "http://127.0.0.1:8787/knowledge.html" $true 1
+  $args1 = @(Get-Content -LiteralPath $trace -ErrorAction SilentlyContinue)
+  Check "a further file is asked for with HEAD ('curl.exe -s -I -m 30'); 404 there is not the answer wanted" (($args1.Count -eq 1) -and ($args1[0].Trim() -eq "-n -o BatchMode=yes -o ConnectTimeout=20 stubhost.example.org curl.exe -s -I -m 30 http://127.0.0.1:8787/knowledge.html") -and ($a.Status -eq 404) -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/knowledge.html" $false) -eq "http://127.0.0.1:8787/knowledge.html (the origin, asked over ssh on stubhost.example.org) answers with status 404")) ($args1 -join "`n")
+  $SshTool = New-SshStub "head_ok" "HTTP/1.1 200 OK`r`nContent-Length: 10`r`n`r`n" 0 ""
+  $a = Request-Origin "http://127.0.0.1:8787/knowledge.html" $true 1
+  Check "... and 200 is" (($a.Status -eq 200) -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/knowledge.html" $false) -eq "")) ""
+  $SshTool = New-SshStub "curl_fails" "" 7 "curl: (7) Failed to connect to 127.0.0.1 port 8787"
+  $a = Request-Origin "http://127.0.0.1:8787/" $false 1
+  Check "ssh ends with exit code 7 (curl.exe found no server at the origin): no answer, and the reason holds the exit code and the last line ssh wrote" (($a.Status -eq 0) -and ($a.Error -eq "ssh ended with exit code 7 (of curl.exe on the GPU machine, or of ssh): curl: (7) Failed to connect to 127.0.0.1 port 8787") -and ((Test-OriginAnswer $a "http://127.0.0.1:8787/" $true) -like "* does not answer: ssh ended with exit code 7 *")) $a.Error
+  $SshTool = New-SshStub "no_status" "something that is not an answer of a web server" 0 ""
+  $a = Request-Origin "http://127.0.0.1:8787/" $false 1
+  Check "ssh ends with 0 but prints no HTTP status line: no answer (never taken as a page)" (($a.Status -eq 0) -and ($a.Error -eq "the answer has no HTTP status line")) $a.Error
+  $SshTool = Join-Path $s2 "no_such_ssh_tool.exe"
+  $a = Request-Origin "http://127.0.0.1:8787/" $false 1
+  Check "an ssh tool that cannot be started: no answer, and the reason says so" (($a.Status -eq 0) -and ($a.Error -like "ssh could not be started: could not start *")) $a.Error
+
+  # the public address: a server on 127.0.0.1 that answers each path as the public address may answer
+  $srvPy = Join-Path $s2 "answer_server.py"
+  $portFile = Join-Path $s2 "port.txt"
+  $hdrLog = Join-Path $s2 "headers.txt"
+  [IO.File]::WriteAllText($srvPy, @'
+import sys, http.server
+ANSWERS = {
+    "/gate": (302, "https://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/locallm.fregene.ai?kid=0&redirect_url=%2F"),
+    "/open": (200, None),
+    "/bad": (502, None),
+    "/elsewhere": (302, "https://locallm.fregene.ai/elsewhere"),
+}
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open(sys.argv[2], "a", encoding="utf-8") as f:
+            f.write(self.path + "\t" + "|".join(sorted(k.lower() for k in self.headers.keys())) + "\n")
+        status, location = ANSWERS.get(self.path, (404, None))
+        body = b"stand-in"
+        self.send_response(status)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+with open(sys.argv[1], "w") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+'@)
+  $srv = Start-Process -FilePath "python" -ArgumentList @("-B", "-I", ('"{0}"' -f $srvPy), ('"{0}"' -f $portFile), ('"{0}"' -f $hdrLog)) -WindowStyle Hidden -PassThru
+  $port = ""
+  try {
+    for ($i = 0; ($i -lt 100) -and (-not $port); $i++) {
+      if (Test-Path -LiteralPath $portFile) { $port = ([IO.File]::ReadAllText($portFile)).Trim() }
+      if (-not $port) { Start-Sleep -Milliseconds 100 }
+    }
+    Check "the stand-in of the public address answers on 127.0.0.1" ([bool]$port) ""
+    if ($port) {
+      $base = "http://127.0.0.1:{0}" -f $port
+      $a = Request-Public ($base + "/gate") 1
+      Check "302 to the login of Cloudflare Access: the redirect is not followed, the status and the address to go to are read, and it is the answer wanted" (($a.Status -eq 302) -and ($a.Location -like "https://plantedteam.cloudflareaccess.com/cdn-cgi/access/login/*") -and ((Test-PublicAnswer $a ($base + "/gate")) -eq "")) ("status {0}; location {1}; error {2}" -f $a.Status, $a.Location, $a.Error)
+      $a = Request-Public ($base + "/open") 1
+      Check "200: the gate is missing - the reason says so" (($a.Status -eq 200) -and ((Test-PublicAnswer $a ($base + "/open")) -like "* answers with status 200 and no login: THE ACCESS GATE IS NOT IN PLACE, the site is open to anyone *")) ("status {0}; error {1}" -f $a.Status, $a.Error)
+      $a = Request-Public ($base + "/bad") 1
+      Check "502 (an answer with an error status comes as an exception): the status is read from the answer inside it" (($a.Status -eq 502) -and (-not $a.Error) -and ((Test-PublicAnswer $a ($base + "/bad")) -eq ($base + "/bad answers with status 502, not with the redirect to the login of Cloudflare Access"))) ("status {0}; error {1}" -f $a.Status, $a.Error)
+      $a = Request-Public ($base + "/elsewhere") 1
+      Check "302 to another address: not the answer wanted" (($a.Status -eq 302) -and ((Test-PublicAnswer $a ($base + "/elsewhere")) -like "* answers 302, and not to the login of Cloudflare Access *")) ("status {0}; location {1}" -f $a.Status, $a.Location)
+      $sent = @(Get-Content -LiteralPath $hdrLog -Encoding UTF8 -ErrorAction SilentlyContinue)
+      $extra = @($sent | ForEach-Object { ($_ -split "`t")[1] -split '\|' } | Where-Object { $_ -and ($_ -notin @("host", "cache-control", "connection")) } | Sort-Object -Unique)
+      Check "no credential and no cookie is sent: the requests carry no header but Host, Cache-Control and Connection" (($sent.Count -eq 4) -and ($extra.Count -eq 0)) (($sent -join "`n") + "`nother headers: " + ($extra -join ", "))
+    }
+  } finally {
+    if ($srv -and (-not $srv.HasExited)) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+  }
+  if ($port) {
+    $null = $srv.WaitForExit(10000)
+    $a = Request-Public ("http://127.0.0.1:{0}/gate" -f $port) 1
+    Check "an address that does not answer (the stand-in is stopped): no answer, and the reason says so" (($a.Status -eq 0) -and $a.Error -and ((Test-PublicAnswer $a "u") -like "u does not answer: *")) ("status {0}; error {1}" -f $a.Status, $a.Error)
+  }
+}
+Check "the copy tool stub and the ssh stub were never started by any run of this selftest" ((Never-Copied) -and (Never-Ssh)) ""
 $bad = @(([regex]::Matches($src, '[^\x00-\x7F]')) | Select-Object -First 3 | ForEach-Object { [int][char]$_.Value })
 Check "publish.ps1 is ASCII only (Windows PowerShell 5.1 reads a script without a byte order mark as ANSI)" ($bad.Count -eq 0) ($bad -join ",")
 
