@@ -2453,7 +2453,8 @@ print(json.dumps(out))
               "this directory every one is in the set or among the %d the script names as deliberately not run%s"
               % (len(py), len(v2s), len(ps), len(on_disk), len(excluded), (" - UNACCOUNTED: " + ", ".join(unaccounted)) if unaccounted else ""))
         codes = sorted(set(int(c) for c in re.findall(r"Stop-Run (\d+) ", psrc)))
-        check(codes == [2, 10, 11, 12, 13, 14, 15, 16] and all(("exit code %d" % c) in flat for c in codes)
+        # exit code 17 since 2026-12-12: the public address does not show the access gate (Cloudflare Access)
+        check(codes == [2, 10, 11, 12, 13, 14, 15, 16, 17] and all(("exit code %d" % c) in flat for c in codes)
               and "Only with `-Publish`" in flat and "With `-WhatIf` nothing that is published changes" in flat
               and all(n in psrc for n in ('"index.html"', '"benchmark_combined_report.pdf"', '"knowledge.html"'))
               and "(the page as `index.html`, `benchmark_combined_report.pdf`, `knowledge.html`" in flat,
@@ -2496,7 +2497,7 @@ print(json.dumps(out))
         nothing = 'Say "Nothing was copied to the site."'
         check(psrc.count(nothing) == 1 and re.search(r'(?s)if \(\$null -eq \$st\) \{\s*' + re.escape(nothing), psrc) is not None
               and 'A stop with exit code 14 names the files copied before the failure' in flat
-              and "A stop with exit code 15 says that all three files were copied" in flat
+              and "A stop with exit code 15 or 17 says that all three files were copied" in flat
               and re.search(r"\[double\]\$SelftestTimeoutMin = 180\b", psrc) is not None and "has not ended after 180 minutes (`-SelftestTimeoutMin`)" in flat
               and all(('"%s"' % g) in psrc for g in ("wtf_tools", "wtf_oracles", "tools")) and "`wtf_tools`, `wtf_oracles`, `tools`" in flat
               and "The same check is made once more after the build" in flat and psrc.count("Compare-FileState $before") == 2,
