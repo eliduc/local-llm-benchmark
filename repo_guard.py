@@ -2497,6 +2497,10 @@ def check_text(path, text, ctx, used):
     # rule that matches it decides; keyword and live-set - the first rule that reports it. (live-fingerprint
     # has one rule; its places are kept for the decoded copy below.)
     spans = {"tz-offset": Spans(), "keyword": Spans(), "live-set": Spans(), "live-fingerprint": Spans()}
+    # for the decoded copy below: per kind of the live family, the lines with a REPORTED plain match, and per
+    # line the texts of the plain matches that an exception let through
+    reported = {"live-set": set(), "live-fingerprint": set()}
+    let_through = {"live-set": {}, "live-fingerprint": {}}
     for kind, what, rx, literals, anchor in RULES:
         if literals is not None and not any(lit in low for lit in literals):
             continue
@@ -2618,30 +2622,47 @@ def check_text(path, text, ctx, used):
             if scan is not None:
                 scan.taken = True
             if allowed(kind, path, t, used, lambda m=m: lines.line(m.start())):
+                if kind in let_through:
+                    let_through[kind].setdefault(lines.at(start)[0], set()).add(t)
                 continue
             shown = "" if kind in SECRET_KINDS else " [%s]" % mask(t)
             n, col = lines.at(start)
             found.append((n, col, kind, what + shown))
+            if kind in reported:
+                reported[kind].add(n)
     # the head of a live set, or the fingerprint of one, written with escapes: the two live-set rules and the
-    # rule live-fingerprint once more, on the decoded copy. It has the same lines as the text; a line on which
-    # the search above has matched a rule of the same kind (a finding, or a place an exception let through) is
-    # not looked at again for that kind. The copy is made whenever the text holds an escape (unescaped_copy()
-    # returns None when it holds none). Until the external audit of 2026-12-11 (5.3) it was made only when the
-    # text held the word set or an escape of its s, and only the live-set rules were tried on it: a head with
-    # another letter escaped (e, t, a capital S, the long form backslash-U) and a fingerprint with an escaped
-    # letter were not found.
+    # rule live-fingerprint once more, on the decoded copy. It has the same lines as the text. A match of the
+    # copy is not looked at again
+    #   - on a line where the search above REPORTED a match of the same kind (the line is a finding already),
+    #   - when its text is the text of a match of the same kind that an exception let through on that line
+    #     above (a match without an escape is decoded to itself: it is that match, and it was counted once),
+    #   - when it overlaps a match of the copy of the same kind that was looked at already (the two live-set
+    #     rules match one head in two shapes; above, the first rule that matches a place decides too).
+    # Until 2026-12-12 every line on which the search above had MATCHED the kind was skipped, also one where an
+    # exception had let the match through: an allowed match (a made-up fingerprint of a selftest, the described
+    # head of a README) hid a head or a fingerprint written with escapes elsewhere on the same line (a security
+    # review of the integration of the external audit of 2026-12-11).
+    # The copy is made whenever the text holds an escape (unescaped_copy() returns None when it holds none).
+    # Until the external audit of 2026-12-11 (5.3) it was made only when the text held the word set or an
+    # escape of its s, and only the live-set rules were tried on it: a head with another letter escaped (e, t,
+    # a capital S, the long form backslash-U) and a fingerprint with an escaped letter were not found.
     dec = unescaped_copy(text)
     if dec is not None:
         dlow = lower_for_search(dec)
         if "live" in dlow:
             dlines = Lines(dec)
-            done = {k: {lines.at(a)[0] for a in spans[k].starts} for k in ("live-set", "live-fingerprint")}
+            dspans = {"live-set": Spans(), "live-fingerprint": Spans()}
             for kind, what, rx, _literals, anchor in LIVE_RULES:
                 for m in find_matches(rx, anchor, dec, dlow):
-                    n, col = dlines.at(m.start())
-                    if n in done[kind] or allowed(kind, path, m.group(0), used, lambda m=m: dlines.line(m.start())):
+                    if dspans[kind].overlaps(*m.span()):
                         continue
-                    done[kind].add(n)
+                    dspans[kind].add(*m.span())
+                    n, col = dlines.at(m.start())
+                    if n in reported[kind] or m.group(0) in let_through[kind].get(n, ()):
+                        continue
+                    if allowed(kind, path, m.group(0), used, lambda m=m: dlines.line(m.start())):
+                        continue
+                    reported[kind].add(n)
                     found.append((n, col, kind, what + ", written with escapes [%s]" % mask(m.group(0))))
     # a list (YAML, block style) below a name that holds a keyword: each item as a value after that name
     if "-" in text and any(lit in low for lit in _KEYWORD_NAME_LITERALS):
@@ -5112,6 +5133,56 @@ def self_test():
                  "x = " + q + "a" + esc + "006cive-" + "0123456789ab" + q):
         res = kinds(text, "x.json")
         expect(not res, "a harmless line was reported as the head of a live set (%s): %r" % (", ".join(sorted(res)), text[:30]))
+
+    # ---- (2026-12-12) a match that an exception lets through does not hide a head or a fingerprint written with
+    #      escapes on the same line. Until then the decoded copy skipped every line on which the plain search had
+    #      matched the kind, also when an exception had let that match through (a security review of the
+    #      integration of the external audit of 2026-12-11). The made-up fingerprint below is named by no exception.
+    other_fp = "live-" + "9d" * 6
+    fixture_fp = "live-" + "0123456789ab"
+    described = "  " + q + "set" + q + ": " + q + "live" + q + ",   (the seed is " + "live-<12 hex digits>" + ")"
+
+    def allow_index(kind, pat, text):
+        hits = [i for i, (k, p, rx, _why, _line_rx) in enumerate(ALLOW)
+                if k == kind and p == pat and rx is not None and re.fullmatch(rx, text, re.I | re.S)]
+        return hits[0] if len(hits) == 1 else None
+
+    i_fixture = allow_index("live-fingerprint", "v2/*selftest*.py", fixture_fp)
+    i_described = allow_index("live-set", "v2/README.md", "set" + q + ": " + q + "live")
+    expect(i_fixture is not None and i_described is not None,
+           "the exceptions of the made-up fingerprint of the v2 selftests and of the head described in v2/README.md are not found")
+    for what, path, text, kind in (
+            ("the made-up fingerprint of a v2 selftest, and a fingerprint with an escaped l", "v2/coding/selftest.py",
+             "x = [" + q + fixture_fp + q + ", " + q + esc + "006cive-" + other_fp[5:] + q + "]", "live-fingerprint"),
+            ("the made-up fingerprint of a v2 selftest, and a fingerprint with an escaped hex digit", "v2/text/selftest.py",
+             "x = (" + q + fixture_fp + q + ", " + q + "live-" + bs + "x" + "%02x" % ord(other_fp[5]) + other_fp[6:] + q + ")", "live-fingerprint"),
+            ("a fingerprint the coding README names on its own sentence, and a fingerprint with an escaped l", "v2/coding/README.md",
+             "  `" + fingerprint + "` before). The generator drew it; see also " + q + esc + "006cive-" + other_fp[5:] + q, "live-fingerprint"),
+            ("the head v2/README.md describes, and a head as YAML in a string with an escaped l", "v2/README.md",
+             described + " s = " + q + "benchmark: v2.0" + bs + "nset: " + bs + "x6cive" + bs + "n" + q, "live-set"),
+            ("the head v2/README.md describes, and a head as JSON over an escaped line end with an escaped l", "v2/README.md",
+             described + " {" + q + "set" + q + ":" + bs + "n" + q + esc + "006cive" + q + "}", "live-set")):
+        tried.append(text)
+        got = check_text(path, text, ctx, {})
+        expect([k for _, _, k, _ in got] == [kind],
+               "a %s written with escapes must be found once on a line where an exception lets another match through: %s (%s)"
+               % (kind, what, [k for _, _, k, _ in got]))
+    # ... and what the exception lets through is not reported, and the exception is counted once: a match without
+    # an escape is decoded to itself. (The second case is a head at the start of a line, which both live-set rules
+    # match: the line-shaped match of the decoded copy is the same place, not a second head.)
+    for what, path, text, idx in (
+            ("the made-up fingerprint of a v2 selftest on a line with an escape elsewhere", "v2/coding/selftest.py",
+             "x = [" + q + fixture_fp + q + ", " + q + esc + "0041" + q + "]", i_fixture),
+            ("the head v2/README.md describes, at the start of a line with an escape elsewhere", "v2/README.md",
+             described + " " + q + esc + "0041" + q, i_described),
+            ("the made-up fingerprint of a v2 selftest twice, once with an escaped l", "v2/coding/selftest.py",
+             "x = [" + q + fixture_fp + q + ", " + q + esc + "006cive-" + fixture_fp[5:] + q + "]", i_fixture)):
+        tried.append(text)
+        used = {}
+        got = check_text(path, text, ctx, used)
+        expect(not got and idx is not None and used.get(idx) == 1 and sum(used.values()) == 1,
+               "what an exception lets through must not be reported, and the exception counted once: %s (%s, %s)"
+               % (what, [k for _, _, k, _ in got], sorted(used.values())))
 
     # ---- (A3) a network path written with forward slashes, where a string or a token begins
     for what, line in (("in quotes (the audit's case)", "SHARE = " + q + "//my" + "server/private_share/data" + q),
