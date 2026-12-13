@@ -968,6 +968,21 @@ the strict mode, for a stand you trust - except for a run that ended as `isolati
 row goes to `<out>.errors.jsonl` in every case, because a container that could not be run is
 never the model's failure.
 
+Applied in the main run on 2026-12-13. `nemotron-cascade-2:30b` writes its tool calls as XML,
+and Ollama answered HTTP 500 ("XML syntax error ...") to 6 of its 18 runs; `gemma4:12b` got one
+HTTP 500 for invalid arguments of a `write_file` call in the pilot. A rerun of the same command
+was made before the errors file had been read, which is against the rule above: of the six, it
+filled one, the other five failed again in the same way, and it also drew the `gemma4:12b`
+sample again. The rule was then applied to the FIRST attempt of each of these seven samples:
+its line from the errors file is the sample's row in the results file, a failed sample. That
+includes one run of `nemotron-cascade-2:30b` that failed at its first turn
+(`meta.error_after_turns` = 0): the rule above names the later turns, but the error text shows
+that the server could not parse what the model had written. The two rows the rerun had drawn
+again (one per model) were taken out, so that no sample of the run is a second draw; a copy of
+the results file as it was is kept on the GPU machine. The table of the page counts the seven as
+failed samples, as the present checkers do; the owner's rule on what is an error (the head of
+`bench/v2/README.md`) will decide them again.
+
 ## Engines
 
 Both engines expose `/v1/chat/completions`; the harness sends `model`, `messages`, `tools`,
