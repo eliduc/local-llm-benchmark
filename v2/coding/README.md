@@ -950,7 +950,10 @@ not timed after the widening.
 * `python -B gen.py --live`, exit code 0. The live seed was NOT rotated: it
   is the seed of the morning. The tasks changed, so the set is another one and its seed entry is
   `live-8c71a98ed226` (`live-a7dfe984b2b6` before). The generator drew one task again, for the
-  rules of the public instance, and none because the public answer passed it.
+  rules of the public instance, and none because the public answer passed it. The GPU
+  machine kept the set of before, and the main run of this season was run on it; the
+  owner decided on 2026-12-13 to keep it for all models of that run (`bench/v2/README.md`,
+  "The task sets of this run").
 * `python -B selftest.py --jobs 2` (473 seconds), `SELFTEST OK` and exit
   code 0. Live set: all 30 references pass, all 279 wrong answers fail, all 12 other correct
   answers pass. Public set: all 30, all 280, all 12. The generator reproduces both sets byte for

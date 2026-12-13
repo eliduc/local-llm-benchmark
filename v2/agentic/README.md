@@ -1297,7 +1297,10 @@ fingerprint for the same reason, so rows produced from the live set as it was ge
 against the new file (below). Such rows exist: the pilot of that day, three models, 53 rows.
 `python -B checker.py --trust` on them against the new `tests.json` ended with exit code 3 and
 no scored cell (tried that evening). A copy of `tests.json` made before that evening is a copy
-of a retired set (the rule at the end of this section).
+of a retired set (the rule at the end of this section). The GPU machine holds such a copy,
+and the main run of this season was run on it; the owner decided on
+2026-12-13 to keep it for all models of that run, and the table is built against that copy
+(`bench/v2/README.md`, "The task sets of this run").
 
 **What may leave the workstation** (`bench/v2/README.md`, "Seeds", is the one account of this
 for the five suites): `tests.json` goes to the GPU box, because a run needs it, and nowhere

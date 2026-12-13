@@ -20,6 +20,15 @@ model gets a place once its five suites are complete at k = 3; the places of all
 computed again each time. The models of the run are listed in `pool.json` (the pool of
 RUN_PLAN.md section 2), so that the page can say how many of them are done.
 
+The task sets of this run. The coding and agentic sets on disk were generated again on the
+evening of 2026-12-09 (wider task families: `coding/README.md`, `agentic/README.md`), after
+the last copy to the GPU machine; that copy was not repeated, so every coding and agentic row
+of the run was produced from the sets of the morning of 2026-12-09. The owner decided on 2026-12-13 to keep those
+two sets for all fifteen models of this run - every model gets the same tasks - and to bring
+the wider sets with the next season. The table is built from copies of the sets the GPU
+machine holds (`aggregate.py --tests coding=... --tests agentic=...`), which stay on the
+workstation like every live set. Text, reasoning and long-context code are the sets on disk.
+
 A new scoring rule is being built on the owner's decision of 2026-12-09: an error is a
 concrete answer that is wrong in substance, and a token or time limit is not an error (the
 limit is raised, and then the owner is asked). It is not in this version. The checkers here
