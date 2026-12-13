@@ -769,7 +769,14 @@ mean of those cell medians. The checkers of the v2 task sets print no speed.
 | `+26` after a name | with families collapsed | so many more rows of the family are hidden |
 | the line "семейства свёрнуты: ..." attached to the switch (read out by screen readers) | with families collapsed | positions in every table count each family once; while some rows do not fit the GPU-memory setting the line adds that the matrices and the integral table can then print different places (2.10) |
 
-**The first screen.** The page opens on the question "which model is best for this much GPU
+**Two benchmarks, two tabs (since 2026-12-13).** The header of the page holds two tabs. «Benchmark
+26.12» is Benchmark v2.0 (section 8): it opens first, and its address is `#b2612`. «Benchmark 26.09»
+is everything this document describes - the first screen, the tables, the key, the protocol in short
+and the test descriptions, unchanged; its address is `#b2609`, and a link to a test card (`#d-...`)
+or to a shared view of its tables (`?gb=`, `?rank=`, `?open=`) opens it. What the tab of Benchmark
+v2.0 shows and how it is built is in section 8.
+
+**The first screen.** The tab «Benchmark 26.09» opens on the question "which model is best for this much GPU
 memory": a choice of memory (presets 4 to 48 GB and a slider, 16 GB by default) and of the
 ranking (the integral score at equal weights, or one suite), then the tie groups whose first
 place is 10 or better among the models that fit, each with its memory, `I`, its interval and
@@ -796,7 +803,9 @@ of Benchmark v2.0 is a file named `results_v2_<suite>.jsonl`, or
 error log the agentic suite writes next to its results and a file without a row do not
 count. While there is no such file the PDF says that Benchmark v2.0 is prepared and has
 not been run; once there is, it says how many there are and how many of them are the
-comparison arm.
+comparison arm. Once the build is given the table of Benchmark v2.0 (`v2_table.json`, section 8),
+the third statement says instead how many models of the run are done and that the table is on the
+tab «Benchmark 26.12», outside these tables.
 
 ### 2.13 Sampling policy
 
@@ -2036,18 +2045,41 @@ one. The same holds for the number of generations per cell and for the token bud
 
 ## 8. Benchmark v2.0: where its rules are written down
 
-Status on 2026-12-10. A pilot ran on 2026-12-09: three models, the five suites, 347
+Status on 2026-12-13. A pilot ran on 2026-12-09: three models, the five suites, 347
 result rows. Its gate (`bench\v2\pilot_check.py`) said NOT OK for every suite, in four of them
 for the ceiling. The owner decided that the ceiling verdict does not block the main run of the
 present suites. That run began on 2026-12-09 with text, reasoning and long-context code, and it
-is paused since 2026-12-10: the second video card of the GPU machine was lost. No score of
-Benchmark v2.0 is published.
+was paused from 2026-12-10, when the second video card of the GPU machine was lost, and went on
+after the card came back.
+
+**The tab «Benchmark 26.12» (since 2026-12-13).** On the owner's decision of 2026-12-13 the scores
+of Benchmark v2.0 are published while the run goes on, scored with the current checkers; the table
+will be scored again under the owner's rule (an error is only a concrete answer that is wrong in
+substance; a generation cut off by the token or time limit, and a correct answer in other words,
+are not errors) once that rule is built. The page shows the table `v2/aggregate.py` writes
+(`v2_table.json`), at the rules of `v2/RUN_PLAN.md` section 5: the five suites at the headline
+weights, the primary sampling arm, stage one at k = 3, the live sets. `build_combined.py` reads it
+from `--v2-table` (default: `v2_table.json` in the data directory), checks that it is such a table
+and stops otherwise, and adds no number of its own: it orders the models by `I` (an `I` equal to
+three decimals shares a group of places) and prints, per model, the place, `I`, its 95% interval,
+the league, the five suite scores and k, and in a fold the median output tokens and seconds per
+task (not a measurement of speed: the models ran on different cards and under different
+conditions). A model gets a place only with all five suites complete at k = 3; every other model
+of the run (`v2/pool.json`, the fifteen of `RUN_PLAN.md` section 2) stands in a list under the
+table with how many of the five suites are ready and no score. Places are computed again each
+time the table is rebuilt after a model has finished; the line above the table says how many of
+the fifteen are done. The agentic suite is scored from the verdicts the harness recorded on the GPU
+machine (`--agentic-trust`) until it is replayed in a container on the workstation (`--agentic-isolation
+docker`); the tab says which. Task texts, answers and agentic records stay private until the season
+is rotated (`v2/README.md`, "What may leave the workstation"); `publish_gate.py` compares the text of
+the tab with the live sets and the rows of the run before anything is copied.
 
 Benchmark v2.0 is the name of the next-generation task sets: five suites under `bench\v2`
 (coding, reasoning, text, long-context code, agentic), each with its generator, its checker,
 its selftest and a README, run by `bench_v2.ps1` (2.13). The PDF says in its banner that
 Benchmark v2.0 has not been run while the benchmark directory holds no `results_v2_*.jsonl`
-file with a row in it (2.12). Their scores are never mixed with the tables this document describes: other tasks,
+file with a row in it, and points to the tab «Benchmark 26.12» once the build has its table (2.12).
+Their scores are never mixed with the tables this document describes: other tasks,
 no sampler fields sent (2.13 names the one exception, a vendor card), several generations
 per cell.
 

@@ -305,6 +305,104 @@ STRINGS = {
                 "r — reasoning)"),
     "k_hover_t": ("наведение, касание", "hover, tap"),
     "k_ci": ("балл и его 95% интервал (в списке наверху)", "the score and its 95% interval (in the list at the top)"),
+
+    # ---- the two benchmarks, since 2026-12-13: the tab "Benchmark 26.12" (Benchmark v2.0) and the tab
+    # "Benchmark 26.09" (everything the page showed before). The names of the tabs are the same in both languages.
+    "btabs_aria": ("Бенчмарки", "Benchmarks"),
+    "v2_sub": ("новые задачи — Benchmark v2.0", "new tasks — Benchmark v2.0"),
+    "v2_lead": ("Пять наборов задач: кодинг, ризонинг, текст, длинный контекст с кодом и агентные задачи; не меньше {k} "
+                "генераций на каждую задачу. <b>I</b> — взвешенное среднее долей пройденных задач: {weights}.",
+                "Five task suites: coding, reasoning, text, long context with code and agentic tasks; at least {k} generations "
+                "of every task. <b>I</b> is the weighted mean of the pass fractions: {weights}."),
+    "v2_run": ("Прогон идёт: готово <b>{n}</b> из {total} моделей. Места пересчитываются после каждой модели, прошедшей "
+               "все пять наборов, — у неё и у всех остальных.",
+               "The run is in progress: <b>{n}</b> of {total} models done. The places are computed again after every model "
+               "that has run all five suites — its own and those of all the others."),
+    "v2_run_done": ("Первый этап прогона закончен: готовы все {total} моделей.",
+                    "Stage one of the run is complete: all {total} models are done."),
+    "v2_none": ("Таблица ещё не построена.", "No table has been built yet."),
+    "v2_noranked": ("Ни одна модель ещё не прошла все пять наборов.", "No model has run all five suites yet."),
+    "v2_t_aria": ("Таблица Benchmark 26.12", "The table of Benchmark 26.12"),
+    "v2_th_i": ("I", "I"),
+    "v2_th_ci": ("95% интервал", "95% interval"),
+    "v2_th_lg": ("Лига", "League"),
+    "v2_th_k": ("k", "k"),
+    "v2_s_coding": ("Кодинг", "Coding"),
+    "v2_s_reasoning": ("Ризонинг", "Reasoning"),
+    "v2_s_text": ("Текст", "Text"),
+    "v2_s_longctx_code": ("Длинный контекст", "Long context"),
+    "v2_s_agentic": ("Агентные", "Agentic"),
+    "v2_tip_pos": ("Место по I. Модели с равным I делят группу мест", "Place by I. Models with an equal I share a range of places"),
+    "v2_tip_i": ("Взвешенное среднее долей пройденных задач пяти наборов; веса — над таблицей",
+                 "The weighted mean of the pass fractions of the five suites; the weights are above the table"),
+    "v2_tip_ci": ("95% интервал I: бутстреп по задачам. Перекрытие интервалов ещё не значит, что модели не различаются — "
+                  "это решает лига",
+                  "The 95% interval of I: a bootstrap over the tasks. Overlapping intervals do not yet mean that the models "
+                  "are not told apart — the league decides that"),
+    "v2_tip_lg": ("Лига 1 — лидеры (наибольший I) и все модели, которых данные от них не отделяют; так же из остальных "
+                  "строятся лиги 2, 3 и дальше",
+                  "League 1 is the leaders (the highest I) and every model the data cannot tell from them; leagues 2, 3 "
+                  "and on are built the same way from the rest"),
+    "v2_tip_s": ("Доля пройденных задач набора: среднее по задачам доли зачтённых генераций",
+                 "The pass fraction of the suite: the mean over its tasks of the share of passed generations"),
+    "v2_tip_k": ("Сколько генераций у каждой задачи", "How many generations each task has"),
+    "v2_wait_h": ("Ещё в прогоне — без места", "Still being run — no place yet"),
+    "v2_wait_n": ("готово {n} из 5 наборов{list}", "{n} of 5 suites ready{list}"),
+    "v2_wait_0": ("ещё не начата", "not started yet"),
+    "v2_wait_nr": ("готовы все 5 наборов, вне зачёта: {why}", "all 5 suites ready, unranked: {why}"),
+    "v2_st2": ("Второй этап: ещё по {add} генерации получат {names} — модели лиги 1 и те, кто отстаёт от лидера меньше чем "
+               "на {margin}; их числа могут сдвинуться.",
+               "Stage two: {names} will get {add} more generations of every task — the models of league 1 and those less "
+               "than {margin} behind the leader; their numbers may move."),
+    "v2_cost_h": ("Длина ответа и время на задачу", "Output length and time per task"),
+    "v2_cost_note": ("Медианы по задачам за время прогона качества: выходные токены / секунды (у агентных задач ещё вызовы "
+                     "инструментов). Это не замер скорости: модели шли на разных видеокартах и в разных условиях; замер "
+                     "скорости в одинаковых условиях ещё не сделан.",
+                     "Medians over the tasks, taken during the quality run: output tokens / seconds (for the agentic tasks also "
+                     "the tool calls). This is not a speed measurement: the models ran on different cards and under different "
+                     "conditions; the speed under the same conditions has not been measured yet."),
+    "v2_cost_aria": ("Длина ответа и время на задачу по наборам", "Output length and time per task, by suite"),
+    "v2_notes_h": ("Как читать эту таблицу", "How to read this table"),
+    "v2_n_rule": ("<b>Подсчёт предварительный.</b> Баллы посчитаны нынешними проверками Benchmark v2.0. Таблица будет "
+                  "пересчитана по правилу владельца бенчмарка: ошибка — только конкретный ответ, неверный по существу; обрыв "
+                  "генерации по лимиту токенов или времени и верный ответ в другой формулировке ошибкой не считаются.",
+                  "<b>The scores are provisional.</b> They were computed with the current checkers of Benchmark v2.0. The "
+                  "table will be scored again under the rule of the benchmark's owner: an error is only a concrete answer "
+                  "that is wrong in substance; a generation cut off by the token or time limit and a correct answer in other "
+                  "words are not errors."),
+    "v2_n_places": ("<b>Места.</b> Место — по I; модели с равным I делят группу мест. Места всех моделей пересчитываются "
+                    "после каждой модели, прошедшей все пять наборов. Модель, у которой готовы не все пять наборов, места не "
+                    "получает и стоит в списке под таблицей.",
+                    "<b>Places.</b> The place is by I; models with an equal I share a range of places. The places of all "
+                    "models are computed again after every model that has run all five suites. A model without all five "
+                    "suites gets no place and stands in the list under the table."),
+    "v2_n_ci": ("<b>Интервал и лига.</b> 95% интервал I — бутстреп по задачам. Модель отделена от лидеров (моделей с "
+                "наибольшим I), только когда 95% интервал парной разности с каждым из них не содержит 0 и знаковый тест с "
+                "поправкой Холма даёт p&nbsp;&lt;&nbsp;0,05. Лига 1 — лидеры, все, кто от них не отделён, и все, у кого I не "
+                "ниже наименьшего I среди этих моделей; лиги 2, 3 и дальше строятся так же из остальных моделей. Подсказка у номера лиги — "
+                "разность с лидерами таблицы, её интервал и p.",
+                "<b>Interval and league.</b> The 95% interval of I is a bootstrap over the tasks. A model is separated from "
+                "the leaders (the models with the highest I) only when the 95% interval of the paired difference with each "
+                "of them excludes 0 and the sign-flip test with Holm's adjustment gives p&nbsp;&lt;&nbsp;0.05. League 1 is "
+                "the leaders, every model not separated from them and every model whose I is not below the lowest I among those; leagues 2, 3 "
+                "and on are built the same way from the other models. The tooltip of a league number gives the difference "
+                "to the leaders of the table, its interval and p."),
+    "v2_n_ag_rec": ("<b>Агентные задачи.</b> Засчитаны вердикты, которые записал харнесс на GPU-машине: там скрытые тесты "
+                    "выполнялись в контейнере Docker. Повторно на машине, где строится таблица, они не запускались.",
+                    "<b>Agentic tasks.</b> The verdicts are those the harness recorded on the GPU machine, where the hidden "
+                    "tests ran inside a Docker container. They were not run again on the machine that builds the table."),
+    "v2_n_ag_rep": ("<b>Агентные задачи.</b> Файлы, которые написали модели, проверены повторно в контейнере Docker на машине, "
+                    "где строится таблица.",
+                    "<b>Agentic tasks.</b> The files the models wrote were checked again inside a Docker container on the "
+                    "machine that builds the table."),
+    "v2_n_private": ("<b>Что не публикуется.</b> Тексты задач, ответы моделей и записи агентных прогонов не публикуются до "
+                     "смены сезона задач: по ним можно восстановить задачи. Генераторы, проверки и публичные наборы задач "
+                     "открыты в репозитории бенчмарка.",
+                     "<b>What is not published.</b> The task texts, the models' answers and the records of the agentic runs "
+                     "stay private until the season of tasks is rotated: the tasks could be rebuilt from them. The generators, "
+                     "the checkers and the public task sets are open in the benchmark's repository."),
+    "v2_n_sets": ("<b>Наборы задач.</b> Таблица построена {date} по живым наборам: {sets}.",
+                  "<b>Task sets.</b> The table was built on {date} from the live sets: {sets}."),
 }
 
 # English twins of the Russian texts that build_combined.py owns.

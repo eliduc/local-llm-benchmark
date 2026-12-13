@@ -4,13 +4,21 @@ This folder holds the next-generation task sets of the benchmark and everything 
 their result rows into a table. The plan of the first run is [RUN_PLAN.md](RUN_PLAN.md), a
 working document that is not in the repository.
 
-Status on 2026-12-10. A pilot ran on 2026-12-09: three models, the five suites, 347
+Status on 2026-12-13. A pilot ran on 2026-12-09: three models, the five suites, 347
 result rows. `pilot_check.py` said NOT OK for every suite, in four of them for the ceiling
 (the best pilot model scored above 95%). The owner decided that the ceiling verdict does not
 block the main run of the present suites, and approved the main run of a pool of models. That
-run began on 2026-12-09 with text, reasoning and long-context code. It is paused since
-2026-12-10: the second video card of the GPU machine was lost. Coding and agentic have not
-started in it. No score of Benchmark v2.0 is published.
+run began on 2026-12-09 with text, reasoning and long-context code. It was paused on
+2026-12-10, when the second video card of the GPU machine was lost, and went on after the card
+came back; coding and agentic followed.
+
+From 2026-12-13 the table of this run is put on the page while the run goes on, on the owner's
+decision: the tab «Benchmark 26.12» of the page (`build_combined.py`, from the `v2_table.json`
+that `aggregate.py` writes; `METHODOLOGY.md` section 8 says what the tab shows). Its scores are
+those of the present checkers and will be computed again under the new scoring rule below. A
+model gets a place once its five suites are complete at k = 3; the places of all models are
+computed again each time. The models of the run are listed in `pool.json` (the pool of
+RUN_PLAN.md section 2), so that the page can say how many of them are done.
 
 A new scoring rule is being built on the owner's decision of 2026-12-09: an error is a
 concrete answer that is wrong in substance, and a token or time limit is not an error (the
@@ -503,7 +511,7 @@ particular live set.
 | the live `tests.json` of each suite | to the GPU machine, because the runs need them - the agentic harness, a program that holds no task, goes there with them - and nowhere else until the season is rotated |
 | `seed_live.txt`; `ref/` of every suite; coding's `wrong/` and `accept/`; anything else that holds expected answers of the live set | never leave the workstation. The GPU machine does not need them: the runners read `tests.json` only (the agentic harness runs the hidden tests that file itself carries), and the five checkers and `aggregate.py` run on the workstation |
 | the result rows of live runs (`results_v2_*.jsonl`) and the transcripts of the agentic suite | come back from the GPU machine to the workstation and are not published until the season is rotated: a row carries a model's answer to a live task - an agentic row the files of the live repository it changed - and the task can be read from it |
-| the table (`v2_table.md` / `.json`: scores, intervals, leagues, cost) | published |
+| the table (`v2_table.md` / `.json`: scores, intervals, leagues, cost) | published: since 2026-12-13 on the tab «Benchmark 26.12» of the page. Before a copy, `publish_gate.py` compares the text of that tab with the live sets and with the rows and transcripts of the run (the folders the variable `BENCH_V2_SOURCES` names) and refuses a tab that shares a run of text with them |
 
 A live `tests.json` that sits on the GPU machine holds the hidden cases and expected values of
 its tasks, as every tests file of this benchmark does; that is why it goes there and nowhere
@@ -795,8 +803,10 @@ publishes everything, the seed included.
   `python -B selftest.py --width 24` in `bench\v2\coding`.
 - The loop heuristics of the gate (on the text, and on the tool calls of an agentic run) have
   been tried on one real run only, the pilot of 2026-12-09.
-- `aggregate.py --agentic-isolation docker` has not been run: the workstation's Docker daemon
-  was not running when this was written. `--agentic-isolation none` and `--agentic-trust` are
+- `aggregate.py --agentic-isolation docker` has not been run: on 2026-12-13 the workstation's
+  Docker daemon runs, but it does not hold the image `python:3.12-slim` (getting it is a download,
+  which waits for the owner's word). The table of the page is built with `--agentic-trust` until
+  then, and the tab says so. `--agentic-isolation none` and `--agentic-trust` are
   exercised by the selftest.
 - By 2026-12-08 the agentic harness had started no real container on any machine
   (`agentic/README.md`, "Isolation"). Installing Docker on the GPU machine is the

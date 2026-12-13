@@ -2,6 +2,33 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-13 - Benchmark v2.0 on the page: the tabs «Benchmark 26.12» and «Benchmark 26.09»
+
+On the owner's decision the table of Benchmark v2.0 is published while its run goes on, scored with
+the present checkers; it will be scored again under the owner's rule (an error is only a concrete
+answer that is wrong in substance) once that rule is built.
+
+- **The page** (`build_combined.py`, `page_strings.py`). Two tabs in the header. «Benchmark 26.12»
+  opens first (`#b2612`): the table that `v2/aggregate.py` writes (`v2_table.json`, given by
+  `--v2-table`, default the data directory) - place, `I` with its 95% interval, league, the five
+  suite scores, k, and in a fold the median tokens and seconds per task (not a speed measurement);
+  the models of the run without all five suites are listed under it with how many are ready; notes
+  in Russian and English. «Benchmark 26.09» (`#b2609`) holds everything the page showed before,
+  unchanged. The build stops on a table that is not the one of the rules (another scoring version,
+  a suite left out, other weights or arm, ranking below k = 3, a set other than the live one, an
+  agentic suite neither recorded nor replayed in docker) and adds no number of its own. The build
+  stamp names the table (`v2=` and the start of its SHA-256); the third statement of the PDF banner
+  points to the tab.
+- **The models of the run**: `v2/pool.json` (the fifteen of the run plan).
+- **The gate** (`publish_gate.py`). The tab «Benchmark 26.12» may hold table data only: its text is
+  compared with the live sets and with the rows and transcripts of the run (`--v2-sources` or the
+  variable `BENCH_V2_SOURCES`), and it may hold no `<pre>`, `<code>`, script or image. Without the
+  five row files a page whose tab holds a table is not checked (exit code 2). The gate's self check
+  has cases for it.
+- `publish.ps1` watches `v2_table.json` like the other inputs of the build.
+- Tests: `selftest_aggregate.py` part V (the two tabs, places with ties, the list of waiting models,
+  the line of the run, the stamp, the banner, six tables the build refuses).
+
 ## 2026-12-12 - the fixes of the external audit of 2026-12-11
 
 An external auditor read the repository at commit 931675d. Every claim was checked and

@@ -51,6 +51,10 @@ _ap.add_argument("--allow-stale", action="store_true",
                  help="build even though master_cells.json does not match the current corpus / grader, "
                       "or records rows on which the coding grader crashed")
 _ap.add_argument("--no-pdf", action="store_true", help="write only the HTML page")
+_ap.add_argument("--v2-table", default=None,
+                 help="the table of Benchmark v2.0 that v2/aggregate.py wrote (v2_table.json), shown on the tab "
+                      "'Benchmark 26.12' (default: <data-dir>/v2_table.json; without that file the tab says that no table "
+                      "has been built)")
 ARGS = _ap.parse_args()
 OUT = os.path.abspath(ARGS.out_dir)
 DATA = os.path.abspath(ARGS.data_dir)
@@ -590,6 +594,127 @@ def v2_result_files(directory):
 
 V2_PRIMARY, V2_COMPARE = v2_result_files(DATA)
 V2_RESULTS = sorted(V2_PRIMARY + V2_COMPARE)
+
+# ---- Benchmark 26.12 = Benchmark v2.0 (the owner, 2026-12-13: the site has two tabs, "Benchmark 26.12" for
+# Benchmark v2.0 and "Benchmark 26.09" for everything the page showed before). The tab shows the table that
+# v2/aggregate.py wrote (v2_table.json) and nothing else: every number on it is a number of that file. This build
+# computes no score of Benchmark v2.0; it orders the ranked models by their I to give the places, and it counts,
+# for the models of the run (v2/pool.json), how many of the five suites are ready.
+V2_TAB = "Benchmark 26.12"
+V2_OLD_TAB = "Benchmark 26.09"
+V2_SUITES = ("coding", "reasoning", "text", "longctx_code", "agentic")
+
+
+def _v2f(x):
+    """A number of the table as the tab prints it (and as its places are decided)."""
+    return "%.3f" % x
+
+V2_TABLE_FILE = os.path.abspath(ARGS.v2_table) if ARGS.v2_table else os.path.join(DATA, "v2_table.json")
+
+
+def v2_pool():
+    """The models of the first run of Benchmark v2.0 (v2/pool.json): [{"line", "name", "tag"}], in the plan's order."""
+    try:
+        pool = json.load(open(os.path.join(BENCH, "v2", "pool.json"), encoding="utf-8"))["pool"]
+    except (OSError, ValueError, KeyError) as e:
+        die("v2/pool.json cannot be read (%s): the tab %s cannot say which models of the run are done" % (type(e).__name__, V2_TAB))
+    tags = [p.get("tag") for p in pool]
+    if not pool or len(set(tags)) != len(tags) or not all(isinstance(p.get("name"), str) and p.get("name") and t for p, t in zip(pool, tags)):
+        die("v2/pool.json: every model needs a name and a tag of its own")
+    return pool
+
+
+def v2_agentic_how(t):
+    """How the table scored the agentic suite: "recorded" (--agentic-trust: the verdicts the harness wrote on the GPU
+    machine), "docker" (the hidden tests replayed in a container here), or None (anything else)."""
+    how = str(next((s.get("tests") or {} for s in t.get("suites") or [] if s.get("name") == "agentic"), {}).get("how") or "")
+    if how.startswith("the verdicts the harness recorded"):
+        return "recorded"
+    if how.startswith("hidden tests replayed; isolation: docker"):
+        return "docker"
+    return None
+
+
+def v2_table():
+    """-> (table, sha256 of the file) or (None, None) when the file does not exist. The build stops when the file is
+    not a table of the rules: the published table is the one of RUN_PLAN.md, section 5 - the five suites at the
+    headline weights, both sampling arms apart, stage one at k = 3, the live sets, the scoring rules of this build."""
+    if not os.path.isfile(V2_TABLE_FILE):
+        return None, None
+    import hashlib
+    raw = open(V2_TABLE_FILE, "rb").read()
+    try:
+        t = json.loads(raw.decode("utf-8-sig"))
+    except ValueError as e:
+        die("%s is not JSON (%s)" % (V2_TABLE_FILE, e))
+    bad = []
+    if t.get("scoring_rules") != PROTO:
+        bad.append("scored under the rules %r, this build is %s" % (t.get("scoring_rules"), PROTO))
+    if [s.get("name") for s in t.get("suites") or []] != list(V2_SUITES):
+        bad.append("its suites are %s, not the five" % [s.get("name") for s in t.get("suites") or []])
+    if t.get("suites_left_out"):
+        bad.append("suites left out: %s" % t.get("suites_left_out"))
+    if t.get("default_weights") is not True:
+        bad.append("not the headline weights")
+    if t.get("split_arms") or t.get("arm") not in (None, "unpinned"):
+        bad.append("not the primary arm (arm %r, split %r)" % (t.get("arm"), t.get("split_arms")))
+    if t.get("min_k") != (t.get("rules") or {}).get("stage_one_k"):
+        bad.append("ranked at k >= %r, the rule is %r" % (t.get("min_k"), (t.get("rules") or {}).get("stage_one_k")))
+    if any((s.get("tests") or {}).get("set") != "live" for s in t.get("suites") or []):
+        bad.append("a suite was scored on another set than the live one")
+    if v2_agentic_how(t) not in ("recorded", "docker"):
+        bad.append("the agentic suite was scored neither from the recorded verdicts nor by a replay in docker (RUN_PLAN.md, "
+                   "section 4)")
+    for m in t.get("models") or []:
+        if m.get("ranked") and not (isinstance(m.get("I"), (int, float)) and isinstance(m.get("interval"), list)
+                                    and len(m["interval"]) == 2 and isinstance(m.get("league"), int)):
+            bad.append("ranked model %s without I, interval or league" % m.get("model"))
+        for s in V2_SUITES:
+            if not isinstance((m.get("suites") or {}).get(s), dict):
+                bad.append("model %s has no entry for %s" % (m.get("model"), s))
+    if bad:
+        die("%s is not the table of the rules (RUN_PLAN.md, section 5): %s" % (V2_TABLE_FILE, "; ".join(bad[:4])))
+    return t, hashlib.sha256(raw).hexdigest()
+
+
+V2_POOL = v2_pool()
+V2T, V2T_SHA = v2_table()
+
+
+def v2_ready(m, min_k):
+    """The suites of a table entry that are ready: every task scored, every cell at the samples of stage one."""
+    return [s for s in V2_SUITES if (m.get("suites") or {}).get(s, {}).get("status") == "complete"
+            and ((m.get("suites") or {}).get(s, {}).get("k_min") or 0) >= min_k]
+
+
+def v2_rows():
+    """-> (ranked, waiting). ranked: [(place, entry)] by I, highest first (an I equal as the page prints it, to three
+    decimals, shares a group of places, ordered by name - two rows that read 0.873 never stand at 2 and 3); waiting: [(name, tag, ready suites, entry or None)] - the models of the run without a place, in the plan's
+    order, then any other model of the table."""
+    if V2T is None:
+        return [], [(p["name"], p["tag"], [], None) for p in V2_POOL]
+    names = {p["tag"]: p["name"] for p in V2_POOL}
+    ent = {m["model"]: m for m in V2T["models"]}
+    shown = lambda m: _v2f(m["I"])
+    ranked = sorted((m for m in V2T["models"] if m.get("ranked")),
+                    key=lambda m: (-float(shown(m)), names.get(m["model"], m["model"]).lower()))
+    out, i = [], 0
+    while i < len(ranked):
+        j = i
+        while j + 1 < len(ranked) and shown(ranked[j + 1]) == shown(ranked[i]):
+            j += 1
+        pos = str(i + 1) if i == j else "%d–%d" % (i + 1, j + 1)
+        out += [(pos, m) for m in ranked[i:j + 1]]
+        i = j + 1
+    waiting = [(p["name"], p["tag"], v2_ready(ent[p["tag"]], V2T["min_k"]) if p["tag"] in ent else [], ent.get(p["tag"]))
+               for p in V2_POOL if not (p["tag"] in ent and ent[p["tag"]].get("ranked"))]
+    waiting += [(m["model"], m["model"], v2_ready(m, V2T["min_k"]), m) for m in V2T["models"]
+                if m["model"] not in names and not m.get("ranked")]
+    return out, waiting
+
+
+V2_RANKED, V2_WAITING = v2_rows()
+V2_DONE = sum(1 for _p, m in V2_RANKED if m["model"] in {p["tag"] for p in V2_POOL})
 ON_PAGE = {r["k"]: r["label"] for _, lst in SUITES for r in lst}
 EXC_ON_PAGE = [k for k in sorted(RUN_COND) if k in ON_PAGE]
 
@@ -610,7 +735,13 @@ def banner_facts():
             parts.append("%s — %s с %s%s" % (SUITE_RU[l], ru_n(g["n"], "модель", "модели", "моделей"), g["score"],
                                              (" (%d, если считать каждое семейство один раз)" % g["nfam"]) if g["nfam"] != g["n"] else ""))
     two = "Верхнюю группу делят: " + "; ".join(parts) + ". Этот набор задач модели внутри группы не различает."
-    if V2_RESULTS:
+    if V2T is not None:
+        # since 2026-12-13 the table of Benchmark v2.0 is published, on a tab of its own
+        three = ("%s (Benchmark v2.0: новые задачи, не менее 3 генераций на ячейку) — %s; его таблица — на вкладке «%s» "
+                 "веб-страницы, в эти таблицы он не входит." % (
+                     V2_TAB, ("первый этап прогона закончен, готовы все %d моделей" % len(V2_POOL)) if V2_DONE >= len(V2_POOL)
+                     else ("идёт прогон, готово %d из %d моделей" % (V2_DONE, len(V2_POOL))), V2_TAB))
+    elif V2_RESULTS:
         files = ru_n(len(V2_RESULTS), "файл результатов", "файла результатов", "файлов результатов")
         if V2_COMPARE:
             files += ", из них %d — сравнительный режим с температурой 0.2" % len(V2_COMPARE)
@@ -1632,10 +1763,11 @@ def banner_html():
 # fingerprints of the three graders. Two pages built under different rules or from different
 # grading runs carry different stamps; publish.ps1 compares the stamp of the page the site serves
 # with the stamp of the file it copied there.
-BUILD_STAMP = "protocol=%s; cells=%s; coding=%s; text=%s; reason=%s" % (
+BUILD_STAMP = "protocol=%s; cells=%s; coding=%s; text=%s; reason=%s; v2=%s" % (
     PROTO, CELLS_BLOB.get("generated"), str(CELLS_BLOB.get("grader"))[:12],
     MT.grader_fingerprint("grader_text", MT.code_dirs(ARGS.code_dir))[:12],
-    MT.grader_fingerprint("grader_reason", MT.code_dirs(ARGS.code_dir))[:12])
+    MT.grader_fingerprint("grader_reason", MT.code_dirs(ARGS.code_dir))[:12],
+    V2T_SHA[:12] if V2T_SHA else "none")   # the table of the tab Benchmark 26.12 (sha256 of v2_table.json)
 
 # RAW string on purpose: the template carries JS regexes full of backslashes (glob->regex escaping,
 # markdown parsing). In a normal string Python eats them - `[.+^${}()|[\]\\]` became `[.+^${}()|[\]\]`,
@@ -1697,6 +1829,36 @@ h1{margin:0;font-size:20px;font-weight:650;line-height:1.2}
 .tabs button{border:0;background:none;min-height:44px;padding:0 10px;font-size:14px;color:var(--slate);cursor:pointer;white-space:nowrap}
 .tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--acc)}
 .tabs button:hover{color:var(--ink)}
+/* the two parts of Benchmark 26.09 (results, test descriptions) under the header's two benchmarks */
+.stabs{margin-top:8px;border-bottom:1px solid var(--frost)}
+/* the tab Benchmark 26.12 (Benchmark v2.0) */
+.v2{padding-top:24px;padding-bottom:32px}
+.v2h{margin:0 0 8px;font-size:20px;font-weight:600;line-height:1.3}
+.v2sub{font-size:14px;font-weight:400;color:var(--slate);white-space:nowrap}
+.v2lead,.v2run,.v2st2,.v2note{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--slate);max-width:72ch}
+.v2run{color:var(--ink)}
+.v2w{margin:8px 0 16px}
+.v2w .tw>table{margin:0}
+table.v2t{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.v2t th,.v2t td{height:36px;padding:0 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--frost)}
+.v2t thead th{height:34px;font-size:12px;font-weight:500;color:var(--slate);vertical-align:bottom;padding-bottom:5px}
+.v2t .v2m{text-align:left;font-weight:500;white-space:normal;min-width:160px;max-width:240px;line-height:1.25}
+.v2t thead .v2m{font-weight:500}
+.v2t .v2p{color:var(--slate);min-width:36px}
+.v2t td.v2i b{font-weight:600}
+.v2t td.v2c{color:var(--slate)}
+.v2t tr[data-v2lg="1"] td.v2l{color:var(--acc);font-weight:600}
+.v2wh{margin:20px 0 6px;font-size:15px;font-weight:600}
+.v2wait{margin:0 0 16px;padding-left:20px;font-size:14px;line-height:1.6}
+.v2wn{font-weight:500}
+.v2more,.v2notes{margin:16px 0 0;border-top:1px solid var(--rule)}
+.v2more>summary,.v2notes>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;padding-left:24px;position:relative;font-size:15px;font-weight:600;scroll-margin-block:8px}
+.v2more>summary::-webkit-details-marker,.v2notes>summary::-webkit-details-marker{display:none}
+.v2more>summary::before,.v2notes>summary::before{content:"\25B8";position:absolute;left:4px;font-size:14px;color:var(--slate);transition:transform .12s}
+.v2more[open]>summary::before,.v2notes[open]>summary::before{transform:rotate(90deg)}
+.v2notes ul{margin:4px 0 0;padding-left:20px;font-size:14px;line-height:1.55;max-width:80ch}
+.v2notes li{margin:0 0 8px}
+.v2cost td{color:var(--slate)}
 .tools{margin-left:auto;display:flex;align-items:center;gap:8px}
 .langsw{display:flex;border:1px solid var(--frost);border-radius:6px;overflow:hidden}
 .langsw button{border:0;background:none;min-width:40px;min-height:36px;font-size:13px;font-weight:600;color:var(--slate);cursor:pointer}
@@ -2110,9 +2272,9 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 <a class="skip" href="#answer" data-i18n="skip">@@skip@@</a>
 <header class="top"><div class="hbar">
 <h1 data-i18n="h1">@@h1@@</h1>
-<nav class="tabs" role="tablist" aria-label="@@tabs_aria@@" data-i18n-label="tabs_aria">
-<button type="button" role="tab" data-tab="results" aria-selected="true" aria-controls="tab-results" data-i18n="tab_results">@@tab_results@@</button>
-<button type="button" role="tab" data-tab="tests" aria-selected="false" aria-controls="tab-tests" data-i18n="tab_tests">@@tab_tests@@</button>
+<nav class="tabs btabs" role="tablist" aria-label="@@btabs_aria@@" data-i18n-label="btabs_aria">
+<button type="button" role="tab" id="bt-b2612" data-btab="b2612" aria-selected="true" aria-controls="tab-b2612" translate="no">__V2TAB__</button>
+<button type="button" role="tab" id="bt-b2609" data-btab="b2609" aria-selected="false" aria-controls="tab-b2609" translate="no">__V2OLD__</button>
 </nav>
 <div class="tools">
 <div class="langsw" id="langsw" role="group" aria-label="@@lang_aria@@" data-i18n-label="lang_aria"><button type="button" data-lang="ru" lang="ru" translate="no" aria-pressed="true">RU</button><button type="button" data-lang="en" lang="en" translate="no" aria-pressed="false">EN</button></div>
@@ -2121,6 +2283,14 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 </div>
 </div></header>
 <main>
+<section id="tab-b2612" class="panel active" role="tabpanel" aria-labelledby="bt-b2612">
+__V2PANEL__
+</section><!-- /tab-b2612 -->
+<section id="tab-b2609" class="panel" role="tabpanel" aria-labelledby="bt-b2609">
+<div class="wrap"><nav class="tabs stabs" role="tablist" aria-label="@@tabs_aria@@" data-i18n-label="tabs_aria">
+<button type="button" role="tab" data-tab="results" aria-selected="true" aria-controls="tab-results" data-i18n="tab_results">@@tab_results@@</button>
+<button type="button" role="tab" data-tab="tests" aria-selected="false" aria-controls="tab-tests" data-i18n="tab_tests">@@tab_tests@@</button>
+</nav></div>
 <section id="tab-results" class="panel active" role="tabpanel" aria-label="@@tab_results@@" data-i18n-label="tab_results">
 <div class="wrap">
 <section class="pick" aria-labelledby="pick-h">
@@ -2193,6 +2363,7 @@ __METH__
 __DESCS__
 </div>
 </section>
+</section><!-- /tab-b2609 -->
 </main>
 <footer><div class="wrap" data-i18n-html="footer">@@!footer@@</div></footer>
 <div id="tip" role="tooltip" hidden></div>
@@ -2214,16 +2385,33 @@ function uiThemeSync(){ if(uiTt) uiTt.setAttribute('aria-pressed',uiDark()?'true
   const m=document.querySelector('meta[name=theme-color]'); if(m&&m.setAttribute) m.setAttribute('content',uiDark()?'#0F1419':'#FFFFFF'); }
 uiTt.addEventListener('click',()=>{ const t=uiDark()?'light':'dark'; root.setAttribute('data-theme',t); uiSet('bench-theme',t); uiThemeSync(); });
 // ---- tabs
-const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
+// the two benchmarks (since 2026-12-13): Benchmark 26.12 opens first; its address is #b2612, the other's #b2609.
+// A link into Benchmark 26.09 (a test card #d-..., or ?gb= / ?rank= / ?open= of a shared view) opens that one.
+const bTabBtns=Array.prototype.slice.call(document.querySelectorAll('.btabs button'));
+const bPanels={b2612:document.getElementById('tab-b2612'),b2609:document.getElementById('tab-b2609')};
+let uiBTab='b2612';
+function showBTab(name,keepHash){ if(!(name in bPanels)) return; const was=uiBTab; uiBTab=name;
+  bTabBtns.forEach(b=>b.setAttribute('aria-selected',b.dataset.btab===name?'true':'false'));
+  Object.keys(bPanels).forEach(k=>{ if(bPanels[k]) bPanels[k].classList.toggle('active',k===name); });
+  const sk=document.querySelector('a.skip'); if(sk&&sk.setAttribute) sk.setAttribute('href',name==='b2609'?'#answer':(document.getElementById('v2t')?'#v2t':'#tab-b2612'));
+  if(!keepHash){ try{ if(typeof history!=='undefined'&&history.replaceState&&typeof location.search==='string')
+    history.replaceState(null,'',location.pathname+location.search+'#'+name); }catch(e){} }
+  // the tables of Benchmark 26.09 measure themselves when they are shown (a hidden table has no width)
+  if(name==='b2609'&&was!=='b2609'&&typeof render==='function') render(); }
+function tabKeys(btns,show,attr){ return e=>{
+  const i=btns.indexOf(document.activeElement);if(i<0)return;let j=-1;
+  if(e.key==='ArrowRight'||e.key==='ArrowDown')j=(i+1)%btns.length;
+  else if(e.key==='ArrowLeft'||e.key==='ArrowUp')j=(i-1+btns.length)%btns.length;
+  else if(e.key==='Home')j=0;else if(e.key==='End')j=btns.length-1;
+  if(j<0)return;e.preventDefault();btns[j].focus();show(btns[j].dataset[attr]);}; }
+bTabBtns.forEach(b=>b.addEventListener('click',()=>showBTab(b.dataset.btab)));
+document.querySelector('.btabs').addEventListener('keydown',tabKeys(bTabBtns,n=>showBTab(n),'btab'));
+// the two parts of Benchmark 26.09: its results and the descriptions of its tests
+const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.stabs button'));
 const panels={results:document.getElementById('tab-results'),tests:document.getElementById('tab-tests')};
-function showTab(name){tabBtns.forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===name?'true':'false'));Object.keys(panels).forEach(k=>panels[k].classList.toggle('active',k===name));}
+function showTab(name){if(uiBTab!=='b2609')showBTab('b2609',true);tabBtns.forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===name?'true':'false'));Object.keys(panels).forEach(k=>panels[k].classList.toggle('active',k===name));}
 tabBtns.forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
-document.querySelector('.tabs').addEventListener('keydown',e=>{
-  const i=tabBtns.indexOf(document.activeElement);if(i<0)return;let j=-1;
-  if(e.key==='ArrowRight'||e.key==='ArrowDown')j=(i+1)%tabBtns.length;
-  else if(e.key==='ArrowLeft'||e.key==='ArrowUp')j=(i-1+tabBtns.length)%tabBtns.length;
-  else if(e.key==='Home')j=0;else if(e.key==='End')j=tabBtns.length-1;
-  if(j<0)return;e.preventDefault();tabBtns[j].focus();showTab(tabBtns[j].dataset.tab);});
+document.querySelector('.stabs').addEventListener('keydown',tabKeys(tabBtns,showTab,'tab'));
 // ---- the reader's choices: the address first, then what this browser remembers, then the defaults
 let uiLang=(function(){ const l=uiParam('lang')||uiGet('bench-lang'); return (l==='en'||l==='ru')?l:'ru'; })();
 let uiMode=(function(){ const r=uiParam('rank'); return (r==='c'||r==='t'||r==='r')?r:'I'; })();
@@ -2943,7 +3131,14 @@ function gotoDesc(id){const el=document.getElementById(id);if(!el)return;showTab
     if(!el.hasAttribute('tabindex'))el.setAttribute('tabindex','-1');el.focus({preventScroll:true});
     el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');});}
 if(location.hash.length>1){const id=location.hash.slice(1);if(/^d-/.test(id)&&document.getElementById(id))setTimeout(()=>gotoDesc(id),60);}
-// ---- start: the address or the stored memory size, the folds named in the address, then the first render
+// ---- start: the benchmark the address names, the address or the stored memory size, the folds named in the address,
+// then the first render
+(function(){ const h=(typeof location.hash==='string')?location.hash.slice(1):'';
+  if(h==='b2609'||h==='b2612') showBTab(h,true);
+  else if(/^d-/.test(h)||h==='answer'||uiParam('gb')!==null||uiParam('rank')!==null||uiParam('open')!==null) showBTab('b2609',true);
+  else showBTab('b2612',true); })();
+addEventListener('hashchange',()=>{ const h=(typeof location.hash==='string')?location.hash.slice(1):'';
+  if(h==='b2609'||h==='b2612') showBTab(h,true); else if(/^d-/.test(h)&&document.getElementById(h)) gotoDesc(h); });
 if(uiGbStart!==null) sl.value=uiGbStart;
 document.querySelectorAll('.mx .unf,.mx .rsc,.mx .nrb').forEach(uiMark);
 (function(){ const o=uiParam('open'); if(!o) return; o.split(',').forEach(n=>{ const d=uiFold(n.trim()); if(d) d.open=true; }); uiFoldSync(); })();
@@ -2953,6 +3148,139 @@ if(uiLang==='en') applyLang('en');
 </script>
 </body>
 </html>"""
+
+# ============================ the tab Benchmark 26.12 (Benchmark v2.0) ============================
+# Every number here is a number of v2_table.json (v2_table() above); the build only orders and formats them.
+# The cells of a row are separated by a line break: with the tags taken out, the privacy gate must not read three
+# decimals glued together as an address. No class here is one that gen_okf.py or the matrix checks read
+# (td.pos, span.scn, data-m, data-v, a bare h3): the three matrices of the tab Benchmark 26.09 stay their only source.
+V2_S_RU = {"coding": "кодинг", "reasoning": "ризонинг", "text": "текст", "longctx_code": "длинный контекст", "agentic": "агентные"}
+V2_S_EN = {"coding": "coding", "reasoning": "reasoning", "text": "text", "longctx_code": "long context", "agentic": "agentic"}
+
+
+
+def _v2_dyn(key, ru, en):
+    """A text of the tab that only this build knows, in both languages (the language switch reads FILLED)."""
+    FILLED[key] = [ru, en]
+    return key
+
+
+def _v2_num(x):
+    """A decimal of the table as the Russian text writes it (0,05) and as the English one does (0.05)."""
+    s = ("%g" % x)
+    return s.replace(".", ","), s
+
+
+def v2_panel_html():
+    head = ('<div class="wrap v2">\n<h2 class="v2h">%s <span class="v2sub" data-i18n="v2_sub">%s</span></h2>\n'
+            % (esc(V2_TAB), TX("v2_sub")))
+    if V2T is None:
+        return head + '<p class="v2run" data-i18n="v2_none">%s</p>\n</div>' % TX("v2_none")
+    t = V2T
+    k1 = t["rules"]["stage_one_k"]
+    w = t["weights"]
+    w_ru = ", ".join("%s %s" % (V2_S_RU[s], _v2_num(w[s])[0]) for s in V2_SUITES)
+    w_en = ", ".join("%s %s" % (V2_S_EN[s], _v2_num(w[s])[1]) for s in V2_SUITES)
+    lead = _v2_dyn("v2_lead_f", fmt(FILLED["v2_lead"][0], k=k1, weights=esc(w_ru)), fmt(FILLED["v2_lead"][1], k=k1, weights=esc(w_en)))
+    if V2_DONE >= len(V2_POOL):
+        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run_done"][0], total=len(V2_POOL)), fmt(FILLED["v2_run_done"][1], total=len(V2_POOL)))
+    else:
+        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run"][0], n=V2_DONE, total=len(V2_POOL)),
+                      fmt(FILLED["v2_run"][1], n=V2_DONE, total=len(V2_POOL)))
+    out = [head, '<p class="v2lead" data-i18n-html="%s">%s</p>' % (lead, FILLED[lead][0]),
+           '<p class="v2run" role="status" data-i18n-html="%s">%s</p>' % (run, FILLED[run][0])]
+    names = {p["tag"]: p["name"] for p in V2_POOL}
+
+    def th(key, tip, cls=""):
+        return '<th scope="col"%s title="%s" data-i18n-title="%s"><span data-i18n="%s">%s</span></th>' % (
+            (' class="%s"' % cls) if cls else "", TX(tip), tip, key, TX(key))
+    heads = [th("th_pos", "v2_tip_pos", "v2p"), '<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model"),
+             th("v2_th_i", "v2_tip_i", "v2i"), th("v2_th_ci", "v2_tip_ci"), th("v2_th_lg", "v2_tip_lg")] \
+        + [th("v2_s_" + s, "v2_tip_s") for s in V2_SUITES] + [th("v2_th_k", "v2_tip_k")]
+    out.append('<div class="twwrap v2w"><div class="tw"><table class="v2t" id="v2t" aria-label="%s" data-i18n-label="v2_t_aria">'
+               % TX("v2_t_aria"))
+    out.append("<thead><tr>\n%s\n</tr></thead>\n<tbody>" % "\n".join(heads))
+    for i, (pos, m) in enumerate(V2_RANKED):
+        tag = m["model"]
+        lo, hi = m["interval"]
+        # the paired difference to the leader of the table (vs_top: a model outside league 1; vs_leader: a model of
+        # league 1 that is not a leader - its league's leader is the table's)
+        vs = m.get("vs_top") or (m.get("vs_leader") if isinstance((m.get("vs_leader") or {}).get("diff"), (int, float)) else None)
+        lg_title = ""
+        if vs and isinstance(vs.get("diff"), (int, float)):
+            ru = "отрыв лидера таблицы %+.3f [%+.3f, %+.3f], p = %s" % (vs["diff"], vs["lo"], vs["hi"], "%.3g" % vs["p"])
+            en = "the margin of the table's leader %+.3f [%+.3f, %+.3f], p = %s" % (vs["diff"], vs["lo"], vs["hi"], "%.3g" % vs["p"])
+            k = _v2_dyn("v2lg_%d" % i, ru, en)
+            lg_title = ' title="%s" data-i18n-title="%s"' % (attr(ru), k)
+        kk = str(m["k_min"]) if m.get("k_min") == m.get("k_max") else "%s–%s" % (m.get("k_min"), m.get("k_max"))
+        cells = ['<td class="v2p">%s</td>' % esc(pos),
+                 '<th scope="row" class="v2m" title="%s">%s</th>' % (attr(tag), esc(names.get(tag, tag))),
+                 '<td class="v2i"><b>%s</b></td>' % _v2f(m["I"]),
+                 '<td class="v2c">%s–%s</td>' % (_v2f(lo), _v2f(hi)),
+                 '<td class="v2l"%s>%d</td>' % (lg_title, m["league"])] \
+            + ['<td>%s</td>' % _v2f(m["suites"][s]["mean"]) for s in V2_SUITES] + ['<td>%s</td>' % esc(kk)]
+        out.append('<tr data-v2lg="%d">\n%s\n</tr>' % (m["league"], "\n".join(cells)))
+    if not V2_RANKED:
+        out.append('<tr><td class="v2p">—</td>\n<td class="v2m" colspan="%d" data-i18n="v2_noranked">%s</td></tr>'
+                   % (5 + len(V2_SUITES), TX("v2_noranked")))
+    out.append("</tbody></table></div></div>")
+    st2 = (t.get("stage_two") or {}).get("needs_k") or []
+    if st2:
+        add = t["rules"]["stage_two_k"] - t["rules"]["stage_one_k"]
+        nm = ", ".join(names.get(x, x) for x in st2)
+        mg = _v2_num(t["rules"]["stage_two_margin"])
+        k = _v2_dyn("v2_st2_f", fmt(FILLED["v2_st2"][0], add=add, names=esc(nm), margin=mg[0]),
+                    fmt(FILLED["v2_st2"][1], add=add, names=esc(nm), margin=mg[1]))
+        out.append('<p class="v2st2" data-i18n-html="%s">%s</p>' % (k, FILLED[k][0]))
+    if V2_WAITING:
+        out.append('<h3 class="v2wh" data-i18n="v2_wait_h">%s</h3>\n<ul class="v2wait">' % TX("v2_wait_h"))
+        for i, (name, tag, ready, m) in enumerate(V2_WAITING):
+            if m is None:
+                ru, en = FILLED["v2_wait_0"]
+            elif len(ready) == len(V2_SUITES):
+                why = "; ".join(m.get("why_unranked") or []) or "-"
+                ru, en = fmt(FILLED["v2_wait_nr"][0], why=esc(why)), fmt(FILLED["v2_wait_nr"][1], why=esc(why))
+            else:
+                lr = (" (%s)" % ", ".join(V2_S_RU[s] for s in ready)) if ready else ""
+                le = (" (%s)" % ", ".join(V2_S_EN[s] for s in ready)) if ready else ""
+                ru, en = fmt(FILLED["v2_wait_n"][0], n=len(ready), list=lr), fmt(FILLED["v2_wait_n"][1], n=len(ready), list=le)
+            k = _v2_dyn("v2w_%d" % i, ru, en)
+            out.append('<li><span class="v2wn" title="%s">%s</span> — <span data-i18n-html="%s">%s</span></li>'
+                       % (attr(tag), esc(name), k, ru))
+        out.append("</ul>")
+    if V2_RANKED:
+        ch = ['<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model")] \
+            + ['<th scope="col" data-i18n="v2_s_%s">%s</th>' % (s, TX("v2_s_" + s)) for s in V2_SUITES]
+        rows = []
+        for _pos, m in V2_RANKED:
+            cs = []
+            for s in V2_SUITES:
+                e = m["suites"][s]
+                tk, sec, calls = e.get("tokens_median"), e.get("seconds_median"), e.get("calls_median")
+                txt = "—" if tk is None or sec is None else "%s / %s" % ("{:,}".format(int(round(tk))).replace(",", " "), "%.0f" % sec)
+                if calls is not None and txt != "—":
+                    txt += " / %s" % ("%g" % calls)
+                cs.append("<td>%s</td>" % txt)
+            rows.append('<tr>\n<th scope="row" class="v2m" title="%s">%s</th>\n%s\n</tr>'
+                        % (attr(m["model"]), esc(names.get(m["model"], m["model"])), "\n".join(cs)))
+        out.append('<details class="v2more"><summary data-i18n="v2_cost_h">%s</summary>\n<p class="v2note" data-i18n="v2_cost_note">%s</p>\n'
+                   '<div class="twwrap v2w"><div class="tw"><table class="v2t v2cost" aria-label="%s" data-i18n-label="v2_cost_aria">'
+                   '<thead><tr>\n%s\n</tr></thead>\n<tbody>%s</tbody></table></div></div></details>'
+                   % (TX("v2_cost_h"), TX("v2_cost_note"), TX("v2_cost_aria"), "\n".join(ch), "\n".join(rows)))
+    ag_key = "v2_n_ag_rec" if v2_agentic_how(t) == "recorded" else "v2_n_ag_rep"
+    import time as _time
+    built = _time.strftime("%Y-%m-%d", _time.localtime(os.path.getmtime(V2_TABLE_FILE)))
+    sets = ", ".join("%s %s" % (s["name"], (s.get("tests") or {}).get("seed")) for s in t["suites"])
+    sk = _v2_dyn("v2_n_sets_f", fmt(FILLED["v2_n_sets"][0], date=ru_date(built), sets=esc(sets)),
+                 fmt(FILLED["v2_n_sets"][1], date=en_date(built), sets=esc(sets)))
+    notes = ["v2_n_rule", "v2_n_places", "v2_n_ci", ag_key, "v2_n_private", sk]
+    out.append('<details class="v2notes" open><summary data-i18n="v2_notes_h">%s</summary>\n<ul>\n%s\n</ul></details>'
+               % (TX("v2_notes_h"), "\n".join('<li data-i18n-html="%s">%s</li>' % (k, FILLED[k][0]) for k in notes)))
+    out.append("</div>")
+    return "\n".join(out)
+
+
+V2_PANEL_HTML = v2_panel_html()
 
 # ============================ putting the page together ============================
 PRESETS = (4, 8, 12, 16, 24, 32, 48)   # 4 GB since 2026-12-12 (30 models of the page fit in it)
@@ -2993,6 +3321,7 @@ _sub = {
     "NC": str(NC), "NT": str(NT), "NR": str(NR),
     **{"TIPI_" + k: attr(tip2(ru, en)) for k, (ru, en) in TIPI.items()},
     "MATS": mats, "KEY": KEY_HTML, "METH": METH_HTML, "METH_EN": METH_EN_HTML, "DESCS": descs_html,
+    "V2TAB": esc(V2_TAB), "V2OLD": esc(V2_OLD_TAB), "V2PANEL": V2_PANEL_HTML,
     "MODELS": models_json, "FAMS": fam_json, "BUILD": attr(BUILD_STAMP),
     # the words of the page script, one key per line (the pure part of the script must hold neither
     # 'document' nor 'window': checked above)

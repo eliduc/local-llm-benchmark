@@ -410,14 +410,15 @@ if ($Publish) { Say ("site check:          the origin {0} over ssh on {1}; the a
 # takes code and fixtures from (wtf_tools, wtf_oracles, tools), and of the staged runner set that
 # selftest_runner_deploy.py compares with SHA256SUMS.txt (_staging_runners_v2). The last two were added on
 # 2026-12-11 (external audit 5.4): no build step reads them, but "the selftests passed on these files" must
-# hold for every file a selftest reads.
+# hold for every file a selftest reads. v2_table.json (since 2026-12-13): the table of Benchmark v2.0 that the tab
+# "Benchmark 26.12" of the page shows (build_combined.py reads it from the benchmark directory).
 $GraderFolders = @("wtf_tools", "wtf_oracles", "tools", "_staging_runners_v2")
 function Get-FileState {
   $state = @{}
   $files = @()
   $files += @(Get-ChildItem -LiteralPath $BenchDir -File | Where-Object {
       $_.Name -match '\.(py|ps1)$' -or $_.Name -match '^tests.*\.json$' -or $_.Name -match '^results.*\.jsonl$' -or
-      (@("models_meta.json", "METHODOLOGY.md", "master_cells.json", "known_models.txt", "device_overrides.json", "vendor_cards.json") -contains $_.Name) })
+      (@("models_meta.json", "METHODOLOGY.md", "master_cells.json", "known_models.txt", "device_overrides.json", "vendor_cards.json", "v2_table.json") -contains $_.Name) })
   $v2 = Join-Path $BenchDir "v2"
   if (Test-Path -LiteralPath $v2 -PathType Container) {
     $files += @(Get-ChildItem -LiteralPath $v2 -Recurse -File | Where-Object { $_.Name -match '\.(py|json|md)$' -and $_.FullName -notmatch '\\__pycache__\\' })
@@ -641,6 +642,10 @@ Say "    the tracked files are still the ones the selftests passed on"
 #   ends with exit code 2 instead.
 #   $script:Gated: the SHA-256 of each file, taken BEFORE the gate is started. The copy step compares each
 #   file with it again (Test-Gated): what is copied is, byte for byte, what the gate read.
+#   The tab "Benchmark 26.12" (since 2026-12-13): when it holds a table, the gate compares its text with the live
+#   sets (v2\<suite>\tests.json) and the rows of the run, and ends with exit code 2 when it cannot find the five
+#   row files. The folder of the rows (and of any copy of the task sets they were made from) is named by the
+#   variable BENCH_V2_SOURCES, which the gate inherits:  $env:BENCH_V2_SOURCES = "<folder>;<folder>"
 Say ""
 Say "[7] the gate: does a file that would be published hold a private item? (publish_gate.py)"
 $gate = Join-Path $BenchDir "publish_gate.py"

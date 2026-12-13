@@ -3,7 +3,10 @@
 is about to be copied to the public site?
 
     python -B publish_gate.py FILE [FILE ...] [--public-knowledge FILE] [--require-private-list]
+                              [--v2-sources DIR_OR_FILE ...]
                                               scan the files; exit code 0 = none holds a private item
+                                              (and the tab Benchmark 26.12 of the page holds table data only:
+                                              see "The tab Benchmark 26.12" below)
     python -B publish_gate.py --list          print the kinds of private item, the reason of each, and the allow-list
     python -B publish_gate.py --pdf-self-test read made-up PDFs with each installed reader (exit code 0 = all as expected)
     python -B publish_gate.py --help          print this text (also -h); exit code 0
@@ -38,6 +41,18 @@ What it reads.
     byte in ten outside ASCII - Cyrillic in UTF-8 - was dropped, a later Cyrillic part of a stream was read
     as Latin-1, and pypdf did not read the XMP). The PDF cases are run by python -B publish_gate.py
     --pdf-self-test, which selftest_publish.ps1 calls.
+The tab Benchmark 26.12 (added 2026-12-13). In a text file that holds the tab of Benchmark v2.0 (the section
+tab-b2612 of the page) the tab may hold the table of v2/aggregate.py and nothing else (v2/README.md, "What may
+leave the workstation"). Its text - between its tags, in its attributes, and the English twins of the data block
+i18n under the keys v2... - is compared with every string of 40 characters or more of the five live sets
+(v2/<suite>/tests.json next to this file) and of the rows of the run (results_v2_<suite>.jsonl and the files of
+its .transcripts folder, in this file's folder and in the folders --v2-sources or the variable BENCH_V2_SOURCES
+names; a folder there may also hold copies of task sets, as tests.json or <suite>/tests.json) - all but the field
+"model" of a row, the tag that the tab shows as the title of the row. A shared run of 43 characters or more
+is found (windows of 40, every fourth start); a shorter one may pass. The tab may not hold <pre>, <code>,
+<script>, <img> and the like, a data: address or an event handler. When the tab holds a table and
+one of the five live sets or the five row files is not found, the gate ends with exit code 2. Nothing of either
+text is printed.
 What it does NOT see: text inside an image; a value written in a disguise ("192[.]168[.]1[.]5",
 "name (at) host", blanks between the parts); a value that a line break splits in a text file, or that
 the PDF breaks across two PAGES or two table cells; an id of 32 hex digits that stands more than 160
@@ -1322,9 +1337,211 @@ SAMPLES_CLEAN = (
 )
 
 
+# ---------------------------------------------------------------------------------------------------
+# The tab "Benchmark 26.12" of the page (Benchmark v2.0; added 2026-12-13). It may hold the table that
+# v2/aggregate.py wrote and nothing else: no text of a live task, no answer of a model, no record of an
+# agentic run (v2/README.md, "What may leave the workstation"). The tab's text - the text between its tags,
+# the values of its attributes and the English twins the page script puts in (the keys v2... of the data
+# block i18n) - is compared with every string of 40 characters or more of the live sets (v2/<suite>/tests.json
+# next to this file) and of the rows of the run (results_v2_<suite>.jsonl and the transcripts; the folders
+# --v2-sources or the variable BENCH_V2_SOURCES name, and this file's folder), except the field "model" of a
+# row: the tag of the model is the title of its row in the tab, by design. Blanks are collapsed on both sides. A run of V2_WIN + V2_STEP - 1 = 43 characters or more that the two share is found; a shorter one may
+# pass. No part of either text is printed: only the name of the source file and how many places.
+# A page whose tab holds a table, while the five live sets or the five row files cannot be read, is not
+# checked: exit code 2.
+# ---------------------------------------------------------------------------------------------------
+V2_PANEL = re.compile(r'<section id="tab-b2612".*?<!-- /tab-b2612 -->', re.S)
+V2_SUITES = ("coding", "reasoning", "text", "longctx_code", "agentic")
+V2_WIN, V2_STEP = 40, 4
+# the one field of a row that the tab shows by design: the tag of the model (the title of its row)
+V2_PUBLIC_KEYS = ("model",)
+V2_TAGS_BANNED = ("pre", "code", "script", "textarea", "img", "iframe", "object", "embed", "svg", "math", "template", "style")
+
+
+def _v2_norm(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def v2_tab_text(text):
+    """-> (the text of the tab, [problems of its form]) or (None, []) when the page has no such tab."""
+    m = V2_PANEL.search(text)
+    if not m:
+        return None, []
+    seg, bits, form, glued = m.group(0), [], [], []
+    for piece in re.split(r"(<[^>]*>)", seg):
+        if not piece.startswith("<"):
+            glued.append(piece)
+        if piece.startswith("<"):
+            name = re.match(r"</?\s*([A-Za-z0-9-]+)", piece)
+            if name and name.group(1).lower() in V2_TAGS_BANNED:
+                form.append("the tab holds an element <%s>: it holds a table and notes, nothing else" % name.group(1).lower())
+            vals = re.findall(r'=\s*"([^"]*)"', piece) + re.findall(r"=\s*'([^']*)'", piece)
+            if any("data:" in v.lower() or "javascript:" in v.lower() for v in vals):
+                form.append("an attribute of the tab holds a data: or javascript: address")
+            if re.search(r"\son[a-z]+\s*=", piece, re.I):
+                form.append("a tag of the tab carries an event handler")
+            bits += vals
+        else:
+            bits.append(piece)
+    blk = re.search(r'<script id="i18n" type="application/json">(.*?)</script>', text, re.S)
+    if blk:
+        try:
+            data = json.loads(blk.group(1).replace("<\\/", "</"))
+        except ValueError:
+            data = None
+            form.append("the data block i18n is not JSON: the English twins of the tab cannot be read")
+
+        def walk(o, key=""):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    walk(v, k if isinstance(k, str) else "")
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v, key)
+            elif isinstance(o, str) and key.startswith("v2"):
+                bits.append(re.sub(r"<[^>]*>", " ", o))
+                bits.append(re.sub(r"<[^>]*>", "", o))
+        walk(data)
+    # the text with every tag replaced by a blank, and the text between the tags glued with nothing (a value an
+    # inline tag splits); a window never reaches across the zero character that separates the two
+    return (_v2_norm(" ".join(html.unescape(b) for b in bits)) + "\x00" + _v2_norm(html.unescape("".join(glued))),
+            sorted(set(form)))
+
+
+def v2_source_strings(path):
+    """Every string of V2_WIN characters or more in a JSON or JSONL file (blanks collapsed). GateError when it
+    cannot be read."""
+    try:
+        raw = open(path, encoding="utf-8-sig").read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise GateError("%s cannot be read (%s)" % (os.path.basename(path), type(e).__name__))
+    docs = []
+    try:
+        docs = [json.loads(raw)]
+    except ValueError:
+        for ln in raw.splitlines():
+            if ln.strip():
+                try:
+                    docs.append(json.loads(ln))
+                except ValueError:
+                    docs.append(ln)                              # a line that is not JSON is text all the same
+    out, todo = [], docs
+    while todo:
+        o = todo.pop()
+        if isinstance(o, dict):
+            todo.extend(v for k, v in o.items() if k not in V2_PUBLIC_KEYS)
+            todo.extend(k for k in o if isinstance(k, str) and len(k) >= V2_WIN)
+        elif isinstance(o, list):
+            todo.extend(o)
+        elif isinstance(o, str):
+            s = _v2_norm(o)
+            if len(s) >= V2_WIN:
+                out.append(s)
+    return out
+
+
+def v2_overlap(tab, strings):
+    """-> how many windows of `strings` are text of `tab` (a window: V2_WIN characters, every V2_STEP-th start, and
+    the last one of each string)."""
+    wins = {tab[i:i + V2_WIN] for i in range(len(tab) - V2_WIN + 1)}
+    hits = 0
+    for s in strings:
+        starts = list(range(0, len(s) - V2_WIN + 1, V2_STEP))
+        if starts[-1] != len(s) - V2_WIN:
+            starts.append(len(s) - V2_WIN)
+        hits += sum(1 for i in starts if s[i:i + V2_WIN] in wins)
+    return hits
+
+
+def v2_sources(extra=None, environ=None):
+    """-> (the live sets, the files of the run) the tab is compared with: v2/<suite>/tests.json next to this file;
+    results_v2_*.jsonl (and the files of a *.transcripts folder) in this file's folder and in every folder or file
+    --v2-sources or BENCH_V2_SOURCES names (separated by the path separator of the system)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = (environ if environ is not None else os.environ).get("BENCH_V2_SOURCES", "")
+    named = [p for p in (list(extra or []) + [x for x in env.split(os.pathsep) if x.strip()])]
+    live = [os.path.join(here, "v2", s, "tests.json") for s in V2_SUITES]
+    runs = []
+    for top in [here] + named:
+        if os.path.isfile(top):
+            runs.append(top)
+            continue
+        if not os.path.isdir(top):
+            raise GateError("a source of the tab Benchmark 26.12 does not exist: %s" % os.path.basename(top.rstrip("\\/")))
+        for f in sorted(os.listdir(top)):
+            p = os.path.join(top, f)
+            if re.match(r"results_v2_.*\.jsonl$", f) and os.path.isfile(p):
+                runs.append(p)
+            elif re.match(r"results_v2_.*\.transcripts$", f) and os.path.isdir(p):
+                for dp, _dn, fn in os.walk(p):
+                    runs += [os.path.join(dp, x) for x in sorted(fn)]
+            elif top != here and f == "tests.json":
+                runs.append(p)
+            elif top != here and os.path.isdir(p) and f in V2_SUITES and os.path.isfile(os.path.join(p, "tests.json")):
+                runs.append(os.path.join(p, "tests.json"))       # a copy of the live sets laid out as v2/<suite>/
+    return live, runs
+
+
+def v2_tab_problems(text, extra=None, environ=None, sources=None):
+    """-> [problems] of the tab Benchmark 26.12 of a page ([] when the page has no such tab or it holds only table
+    data). GateError when the tab holds a table and what it must be compared with cannot be read.
+    `sources`: [(name, strings)] instead of the files (the self check)."""
+    tab, form = v2_tab_text(text)
+    if tab is None:
+        return []
+    out = list(form)
+    if 'id="v2t"' not in text:
+        return out                                               # no table yet: only the words of the page
+    if sources is None:
+        live, runs = v2_sources(extra, environ)
+        missing = [os.path.join("v2", s, "tests.json") for s, p in zip(V2_SUITES, live) if not os.path.isfile(p)]
+        rows = {os.path.basename(p) for p in runs}
+        missing += ["results_v2_%s.jsonl" % s for s in V2_SUITES if "results_v2_%s.jsonl" % s not in rows]
+        if missing:
+            raise GateError("the tab Benchmark 26.12 holds a table, and it is compared with the live sets and the rows of the "
+                            "run before it is published; missing: %s. Name the folder of the rows with --v2-sources or the "
+                            "variable BENCH_V2_SOURCES" % ", ".join(missing))
+        sources = ((os.path.basename(os.path.dirname(p)) + "/" + os.path.basename(p) if os.path.basename(p) == "tests.json"
+                    else os.path.basename(p), p) for p in live + runs)
+        sources = ((n, v2_source_strings(p)) for n, p in sources)
+    for name, strings in sources:
+        n = v2_overlap(tab, strings)
+        if n:
+            out.append("the tab shares text of 40 characters or more with %s (%d place(s)): a task text or an answer" % (name, n))
+    return out
+
+
+# the self check of the part above: a made-up tab, a made-up task text and a made-up answer
+_V2_SAMPLE_TASK = "Write a function that merges the intervals of the list and returns them sorted by their start."
+_V2_SAMPLE_ANSWER = "def merge(xs): xs = sorted(xs); out = []; return out  # the answer a model gave to the task above"
+
+
+def _v2_sample_page(inner, extra_i18n=""):
+    return ('<html><body><section id="tab-b2612" class="panel active"><div class="wrap v2"><table id="v2t"><tr><td>%s</td>'
+            '<td>0.949</td></tr></table></div></section><!-- /tab-b2612 --><script id="i18n" type="application/json">'
+            '{"ui": {"v2_lead_f": "The run is in progress%s"}}</script></body></html>' % (inner, extra_i18n))
+
+
+def _v2_self_check():
+    problems = []
+    src = [("tests.json", [_v2_norm(_V2_SAMPLE_TASK)]), ("results_v2_coding.jsonl", [_v2_norm(_V2_SAMPLE_ANSWER)])]
+    if v2_tab_problems(_v2_sample_page("Qwen3.8-27B"), sources=src):
+        problems.append("a tab of table data alone is refused")
+    for what, page in (("a task text in the tab", _v2_sample_page("x " + _V2_SAMPLE_TASK[5:60] + " y")),
+                       ("an answer in an attribute", _v2_sample_page('<span title="%s">m</span>' % html.escape(_V2_SAMPLE_ANSWER[:50]))),
+                       ("an answer in an English twin", _v2_sample_page("m", ": " + _V2_SAMPLE_ANSWER[10:60].replace('"', "'"))),
+                       ("a task text that an inline tag splits", _v2_sample_page(_V2_SAMPLE_TASK[:30] + "<b>" + _V2_SAMPLE_TASK[30:70] + "</b>")),
+                       ("a task text with other blanks", _v2_sample_page(_V2_SAMPLE_TASK[:40].replace(" ", "\n   ") + _V2_SAMPLE_TASK[40:70]))):
+        if not v2_tab_problems(page, sources=src):
+            problems.append("the tab Benchmark 26.12: %s is not found" % what)
+    if not any("<pre>" in p for p in v2_tab_problems(_v2_sample_page("<pre>x</pre>"), sources=src)):
+        problems.append("the tab Benchmark 26.12: a <pre> block is not refused")
+    return problems
+
+
 def self_check():
     """-> list of problems of the gate itself ([] when every sample behaves)."""
-    problems = []
+    problems = _v2_self_check()
     for kind, text in SAMPLES_FOUND:
         hits = {f["kind"] for f in scan_parts([Part("", text)], _SAMPLE_NAMES)[0]}
         if kind not in hits:
@@ -1628,7 +1845,7 @@ def pdf_self_test(say=print):
 
 
 # ===================================================================================================
-def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, require_private_list=False):
+def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, require_private_list=False, v2_extra=None):
     """Scan `files`. -> exit code (0 / 1 / 2). Prints the kind and the place of every finding."""
     say = (lambda s: print(s)) if out is None else out
     problems = self_check()
@@ -1667,6 +1884,9 @@ def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, 
             how, parts = file_parts(path)
             findings, allowed = scan_parts(parts, names)
             not_public = check_public_knowledge(path) if (public_knowledge and path == public_knowledge) else []
+            # a text file (not a PDF): its decoded text is the first part
+            text_part = parts[0].text if parts and parts[0].where == "" and not path.lower().endswith(".pdf") else ""
+            v2_bad = v2_tab_problems(text_part, v2_extra) if text_part else []
         except GateError as e:
             say("  CANNOT CHECK  %s: %s" % (name, e))
             broken += 1
@@ -1677,15 +1897,20 @@ def gate(files, public_knowledge=None, ssh_config=None, max_lines=40, out=None, 
             continue
         used = ["%s %s x%d" % (k, v, n) for (k, v), n in sorted(allowed.items()) if n]
         note = ("; allowed: " + ", ".join(used)) if used else ""
-        if not findings and not not_public:
-            say("  ok       %s  (%s%s%s)" % (name, how, "; the public product of gen_okf.py" if path == public_knowledge else "", note))
+        v2_note = "; the tab Benchmark 26.12 holds table data only" if (text_part and V2_PANEL.search(text_part)) else ""
+        if not findings and not not_public and not v2_bad:
+            say("  ok       %s  (%s%s%s%s)" % (name, how, "; the public product of gen_okf.py" if path == public_knowledge else "",
+                                            v2_note, note))
             continue
         refused += 1
-        say("  REFUSED  %s  (%s): %d private item(s) of %d kind(s)%s"
+        say("  REFUSED  %s  (%s): %d private item(s) of %d kind(s)%s%s"
             % (name, how, len(findings), len({f["kind"] for f in findings}),
-               "; NOT the public knowledge page" if not_public else ""))
+               "; NOT the public knowledge page" if not_public else "",
+               "; the tab Benchmark 26.12 holds more than table data" if v2_bad else ""))
         for w in not_public:
             say("      [not-the-public-knowledge-page] " + w)
+        for w in v2_bad:
+            say("      [v2-tab] " + w)
         for f in findings[:max_lines]:
             say("      [%s] %s%s" % (f["kind"], f["place"], (", %d times" % f["count"]) if f["count"] > 1 else ""))
         if len(findings) > max_lines:
@@ -1735,16 +1960,18 @@ def main(argv):
         print("  (account, computer name, ssh configuration) and from the private word list of repo_guard.py")
         print("  (the file the variable REPO_GUARD_PRIVATE names, else %s in the git directory)." % PRIVATE_LIST_NAME)
         return 0
-    public_knowledge, ssh_config, files, require = None, None, [], False
+    public_knowledge, ssh_config, files, require, v2_src = None, None, [], False, []
     i = 0
     while i < len(args):
         a = args[i]
-        if a in ("--public-knowledge", "--ssh-config"):
+        if a in ("--public-knowledge", "--ssh-config", "--v2-sources"):
             if len(args) <= i + 1:
                 print("publish_gate: %s needs a value" % a, file=sys.stderr)
                 return 2
             if a == "--public-knowledge":
                 public_knowledge = args[i + 1]
+            elif a == "--v2-sources":
+                v2_src.append(args[i + 1])
             else:
                 ssh_config = args[i + 1]
             i += 2
@@ -1762,7 +1989,7 @@ def main(argv):
         print(__doc__.split("\n\n")[0] + "\n\n" + __doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     try:
-        return gate(files, public_knowledge, ssh_config, require_private_list=require)
+        return gate(files, public_knowledge, ssh_config, require_private_list=require, v2_extra=v2_src)
     except Exception as e:                                       # see gate(): exit code 2, never 0 and never 1
         print("publish gate: CANNOT CHECK - the gate itself failed (%s). Nothing may be published." % type(e).__name__)
         return 2

@@ -15,8 +15,9 @@ positions, what was changed after the external reviews, and what the numbers can
 **Benchmark v2.0** (`v2/`). The next generation of task sets: five suites - coding (30
 tasks), reasoning (28), text (22), long-context code (6) and agentic (6). Each suite has a
 seeded generator, a checker, a selftest and two instance sets: a public one, which is here,
-and a live one, which is not. The first runs began on 2026-12-09 ("Status" below); no score
-of Benchmark v2.0 is published yet.
+and a live one, which is not. The first runs began on 2026-12-09 ("Status" below); from
+2026-12-13 their table, scored with the present checkers, is on the tab «Benchmark 26.12» of the
+page while the run goes on.
 
 ## For a developer who is new here
 
@@ -31,7 +32,9 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
 
 **Status on 2026-12-10.**
 
-- The published tables on the site are protocol v4.1. No Benchmark v2.0 score is published.
+- The published tables on the site are protocol v4.1 (the tab «Benchmark 26.09» of the page since
+  2026-12-13). The table of Benchmark v2.0 goes on the tab «Benchmark 26.12» while its run goes on,
+  scored with the present checkers and to be scored again under the new rule (`v2/README.md`).
   An external audit of this repository (2026-12-11) led to protocol v4.2: graders, runners,
   the v2.0 checkers and aggregation, and the publication chain were corrected. All stored
   answers were graded again under v4.2 on 2026-12-12; no verdict, score or place of the

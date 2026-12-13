@@ -208,6 +208,9 @@
 #HELD and the questions put to its owner.
 #HELD !/v2/RUN_PLAN.md
 !/v2/aggregate.py
+# the 15 models of the run, by name and tag, as the tab "Benchmark 26.12" of the page lists them (added 2026-12-13;
+# the table itself, v2_table.json / v2_table.md, is data of a run and stays out like every file not named here)
+!/v2/pool.json
 !/v2/pilot_check.py
 !/v2/selftest_aggregate_v2.py
 # per suite: generator, checker, selftest, README, the PUBLIC instance set and its reference answers

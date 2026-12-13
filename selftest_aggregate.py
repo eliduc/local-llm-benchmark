@@ -6019,6 +6019,134 @@ console.log(JSON.stringify(q.cases.map(c=>{ const A=answerModel(q.MD,c[0],c[1]);
           "the answer printed into the page (16 GB, overall score, Russian) is what the script prints when it starts")
 
 
+def test_v2tab(root, data, code, out, html):
+    """The two benchmarks of the page (since 2026-12-13): Benchmark 26.12 = the table of Benchmark v2.0 that
+    v2/aggregate.py wrote, Benchmark 26.09 = everything the page showed before."""
+    print("V  the tabs Benchmark 26.12 and Benchmark 26.09")
+    import hashlib
+    bc = os.path.join(BENCH, "build_combined.py")
+    pool = json.load(open(os.path.join(BENCH, "v2", "pool.json"), encoding="utf-8"))["pool"]
+    i_12, i_09 = html.find('<section id="tab-b2612"'), html.find('<section id="tab-b2609"')
+    i_res, i_tests, i_end = html.find('<section id="tab-results"'), html.find('<section id="tab-tests"'), html.find("<!-- /tab-b2609 -->")
+    check(0 < i_12 < i_09 < i_res < i_tests < i_end and '<section id="tab-b2612" class="panel active"' in html
+          and '<section id="tab-b2609" class="panel"' in html
+          and re.search(r'data-btab="b2612" aria-selected="true"[^>]*>Benchmark 26\.12<', html)
+          and re.search(r'data-btab="b2609" aria-selected="false"[^>]*>Benchmark 26\.09<', html),
+          "the header holds two benchmarks: Benchmark 26.12 opens first, Benchmark 26.09 holds the results and the test "
+          "descriptions the page showed before, in their old order")
+    panel = html[i_12:html.find("<!-- /tab-b2612 -->")]
+    check('data-i18n="v2_none"' in panel and "<table" not in panel
+          and re.search(r'<meta name="bench-build" content="[^"]*; v2=none"', html),
+          "without v2_table.json the tab says that no table has been built, holds no table, and the build stamp says v2=none")
+    sc = re.search(r"<script>(.*?)</script>\s*</body>", html, re.S)
+    js = sc.group(1) if sc else ""
+    check("showBTab('b2612',true)" in js and "h==='b2609'||h==='b2612'" in js and "/^d-/.test(h)" in js
+          and "showBTab('b2609',true)" in js and "document.querySelectorAll('.stabs button')" in js,
+          "the page script opens Benchmark 26.12 unless the address names #b2609, a test card (#d-...) or a shared view of "
+          "the old tables; the two parts of Benchmark 26.09 keep their own tab bar")
+
+    # a table: three ranked models (two of them with an I equal to three decimals), one with five suites but
+    # without a place, one with two suites, one model that is not in the plan; the other ten are not started
+    def ent(tag, I=None, league=None, ready=5, k=3, why=None):
+        su = {}
+        for n, s in enumerate(("coding", "reasoning", "text", "longctx_code", "agentic")):
+            done = n >= 5 - ready
+            su[s] = {"status": "complete" if done else "partial", "mean": 0.9 if done else 0.5, "n": 4, "attempted": 4,
+                     "k_min": k if done else 1, "k_max": k, "tokens_median": 1234.0, "seconds_median": 21.0,
+                     "calls_median": 6.0 if s == "agentic" else None}
+        return {"model": tag, "ranked": I is not None, "I": I, "interval": [I - 0.04, min(1.0, I + 0.03)] if I else None,
+                "league": league, "k": str(k), "k_min": k, "k_max": k, "flags": [], "why_unranked": why or [],
+                "suites": su, "vs_leader": {"is_leader": league == 1, "leader": pool[0]["tag"], "co_leaders": []},
+                "vs_top": None if league in (None, 1) else {"diff": 0.05, "lo": 0.01, "hi": 0.09, "p": 0.004}}
+    tab = {"scoring_rules": scoring.PROTOCOL_VERSION, "default_weights": True, "min_k": 3, "split_arms": False, "arm": None,
+           "suites_left_out": [], "rules": {"stage_one_k": 3, "stage_two_k": 5, "stage_two_margin": 0.05},
+           "weights": {"coding": 0.25, "reasoning": 0.25, "text": 0.2, "longctx_code": 0.15, "agentic": 0.15},
+           # a made-up head of each suite's set (keyword arguments, and a seed that is no fingerprint: this is
+           # no live set, and repo_guard.py would rightly refuse a line that looks like the head of one)
+           "suites": [{"name": s, "tests": dict(set="live", seed="fixture-%s" % s,
+                                                how="the verdicts the harness recorded, nothing executed" if s == "agentic" else "checked")}
+                      for s in ("coding", "reasoning", "text", "longctx_code", "agentic")],
+           "stage_two": {"needs_k": [pool[0]["tag"]]},
+           "models": [ent(pool[0]["tag"], 0.9, 1), ent(pool[2]["tag"], 0.8001, 2), ent(pool[1]["tag"], 0.7998, 2),
+                      ent(pool[3]["tag"], ready=5, why=["the stand of the run changed"]), ent(pool[4]["tag"], ready=2),
+                      ent("other:model", ready=1)]}
+    tdir = os.path.join(root, "v2tab")
+    os.makedirs(tdir, exist_ok=True)
+    tfile = os.path.join(tdir, "v2_table.json")
+    json.dump(tab, open(tfile, "w", encoding="utf-8"))
+    vout = os.path.join(root, "v2tab_out")
+    os.makedirs(vout, exist_ok=True)
+    args = [bc, "--data-dir", data, "--code-dir", code, "--out-dir", vout, "--cells", os.path.join(out, MT.CELLS_NAME), "--no-pdf",
+            "--v2-table", tfile]
+    p = run(args)
+    page = os.path.join(vout, "benchmark_combined.html")
+    if not check(p.returncode == 0 and os.path.exists(page), "a page builds with a table of Benchmark v2.0 (--v2-table)"):
+        print(p.stdout[-1500:], p.stderr[-3000:])
+        return
+    h2 = open(page, encoding="utf-8").read()
+    panel = h2[h2.find('<section id="tab-b2612"'):h2.find("<!-- /tab-b2612 -->")]
+    rows = re.findall(r'<tr data-v2lg="(\d)">\n<td class="v2p">([^<]*)</td>\n<th scope="row" class="v2m" title="([^"]*)">([^<]*)</th>\n'
+                      r'<td class="v2i"><b>([^<]*)</b>', panel)
+    tied = sorted((pool[1], pool[2]), key=lambda x: x["name"].lower())
+    want = [("1", "1", pool[0]["tag"], "0.900"), ("2", "2–3", tied[0]["tag"], "0.800"), ("2", "2–3", tied[1]["tag"], "0.800")]
+    check([(lg, pos, tag, i) for lg, pos, tag, _n, i in rows] == want,
+          "the ranked models stand by I; two whose I reads 0.800 share the places 2–3 and stand by name (rows: %s)" % rows)
+    waits = re.findall(r'<li><span class="v2wn" title="([^"]*)">[^<]*</span> — <span data-i18n-html="v2w_\d+">([^<]*)</span></li>', panel)
+    wt = dict(waits)
+    check(len(waits) == len(pool) - 3 + 1 and "готовы все 5 наборов, вне зачёта: the stand of the run changed" in wt.get(pool[3]["tag"], "")
+          and wt.get(pool[4]["tag"], "") == "готово 2 из 5 наборов (длинный контекст, агентные)"
+          and wt.get("other:model", "") == "готово 1 из 5 наборов (агентные)" and wt.get(pool[5]["tag"]) == "ещё не начата"
+          and [t for t, _ in waits][:2] == [pool[3]["tag"], pool[4]["tag"]] and waits[-1][0] == "other:model",
+          "the models without a place stand under the table in the plan's order, each with how many of the 5 suites are "
+          "ready, no score; one not started says so; a model outside the plan comes last")
+    check("Прогон идёт: готово <b>3</b> из %d моделей" % len(pool) in panel
+          and "The run is in progress: <b>3<\\/b> of %d models done" % len(pool) in h2,
+          "the line of the run: done 3 of %d models, in Russian and in English" % len(pool))
+    check("Второй этап: ещё по 2 генерации получат %s" % pool[0]["name"] in panel and "меньше чем на 0,05" in panel
+          and "less than 0.05 behind" in h2, "stage two names the models that get two more generations")
+    sha = hashlib.sha256(open(tfile, "rb").read()).hexdigest()[:12]
+    check(re.search(r'<meta name="bench-build" content="[^"]*; v2=%s"' % sha, h2)
+          and ("идёт прогон, готово 3 из %d моделей" % len(pool)) in p.stdout and "на вкладке «Benchmark 26.12»" in p.stdout
+          and "ещё не запускался" not in p.stdout,
+          "the build stamp names the table (v2=<first 12 of its sha256>), and the third statement of the banner points to the "
+          "tab Benchmark 26.12 with the count of done models")
+    check("v2_n_ag_rec" in panel and "v2_n_rule" in panel and "v2_n_private" in panel and "не публикуются до" in panel
+          and "Это не замер скорости" in panel,
+          "the notes say: provisional scores under the current checkers, the recorded agentic verdicts, what is not "
+          "published, and that tokens and seconds are not a speed measurement")
+    # a table in which no model has all five suites yet (the state of the first days of the run)
+    t0 = json.loads(json.dumps(tab))
+    for m in t0["models"]:
+        m.update(ranked=False, I=None, interval=None, league=None)
+    json.dump(t0, open(tfile, "w", encoding="utf-8"))
+    p = run(args)
+    h0 = open(page, encoding="utf-8").read() if p.returncode == 0 else ""
+    p0 = h0[h0.find('<section id="tab-b2612"'):h0.find("<!-- /tab-b2612 -->")]
+    check(p.returncode == 0 and 'data-i18n="v2_noranked"' in p0 and "<tr data-v2lg" not in p0
+          and "Прогон идёт: готово <b>0</b> из %d моделей" % len(pool) in p0 and p0.count("<li><span class=\"v2wn\"") == len(pool) + 1
+          and "v2_cost_h" not in p0,
+          "a table without a ranked model: the table says that no model has all five suites yet, 0 of %d are done, every "
+          "model stands in the list, and there is no fold of tokens and seconds" % len(pool))
+    for what, change in (("k = 1", {"min_k": 1}), ("other rules", {"scoring_rules": "v0"}),
+                         ("a suite left out", {"suites_left_out": ["agentic"]}), ("a public set", "public"),
+                         ("a ranked model without I", "noI"), ("agentic replayed without isolation", "noiso")):
+        t2 = json.loads(json.dumps(tab))
+        if change == "public":
+            t2["suites"][1]["tests"]["set"] = "public"
+        elif change == "noI":
+            t2["models"][0]["I"] = None
+        elif change == "noiso":
+            t2["suites"][4]["tests"]["how"] = "hidden tests replayed; isolation: none (accepted by someone)"
+        else:
+            t2.update(change)
+        json.dump(t2, open(tfile, "w", encoding="utf-8"))
+        if os.path.exists(page):
+            os.remove(page)
+        p = run(args)
+        check(p.returncode == 1 and "is not the table of the rules" in p.stderr and not os.path.exists(page),
+              "a table that is not the one of the rules stops the build: %s" % what)
+
+
 def main():
     root = tempfile.mkdtemp(prefix="selftest_aggregate_")
     try:
@@ -6033,6 +6161,7 @@ def main():
         if html:
             test_js(root, html)
             test_redesign(root, html)
+            test_v2tab(root, data, code, out, html)
             test_okf(root, html)
             test_summary(root, data, code, out, html)
             test_round3(root, data, code, html)

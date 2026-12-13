@@ -1,0 +1,20 @@
+{
+  "_comment": "The fifteen models of the first run of Benchmark v2.0 - RUN_PLAN.md, section 2 (2.1: lines 1-10, 2.3: lines 11-15), in the plan's order. The web page (build_combined.py, tab 'Benchmark 26.12') reads this list to say how many models of the run are done and which are still being run; the scores come from aggregate.py's table only. 'tag' is the model as the result rows name it; 'name' is what the page shows.",
+  "pool": [
+    {"line": 1, "name": "Qwen3.8-27B", "tag": "qwen3.8:27b"},
+    {"line": 2, "name": "Suri-Qwen3.8-27B-Uncensored", "tag": "hf.co/SpaceTimee/Suri-Qwen-3.8-27B-Uncensored-GGUF:Q4_K_M"},
+    {"line": 3, "name": "Qwen4-35B-A3B", "tag": "qwen4:latest"},
+    {"line": 4, "name": "Inkling-2-Mini", "tag": "inkling-2-mini:latest"},
+    {"line": 5, "name": "Gemma4-31B", "tag": "gemma4:31b-it-q4_K_M"},
+    {"line": 6, "name": "gemma-4-31B-scotoma-2", "tag": "hf.co/ReadyArt/gemma-4-31B-it-scotoma-2-GGUF:Q4_K_M"},
+    {"line": 7, "name": "Muse-Glimmer-30B", "tag": "Muse-Glimmer-30B"},
+    {"line": 8, "name": "Qwen-AgentWorld-35B-A3B", "tag": "qwen-agentworld-35b:q4_K_M"},
+    {"line": 9, "name": "iCoder-27B", "tag": "hf.co/mradermacher/iCoder-27B-GGUF:Q4_K_M"},
+    {"line": 10, "name": "Darwin-27B-RSI", "tag": "hf.co/FINAL-Bench/Darwin-27B-RSI-GGUF:Q4_K_M"},
+    {"line": 11, "name": "Qwen3.6-27B", "tag": "qwen3.6:27b-q4_K_M"},
+    {"line": 12, "name": "Nemotron-Cascade-2-30B", "tag": "nemotron-cascade-2:30b"},
+    {"line": 13, "name": "Qwen3-30B-A3B", "tag": "qwen3:30b-a3b"},
+    {"line": 14, "name": "Qwen3-14B", "tag": "qwen3:14b"},
+    {"line": 15, "name": "Gemma4-12B", "tag": "gemma4:12b"}
+  ]
+}
