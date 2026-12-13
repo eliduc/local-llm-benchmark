@@ -28,6 +28,11 @@ answer that is wrong in substance) once that rule is built.
 - `publish.ps1` watches `v2_table.json` like the other inputs of the build.
 - Tests: `selftest_aggregate.py` part V (the two tabs, places with ties, the list of waiting models,
   the line of the run, the stamp, the banner, six tables the build refuses).
+- Later the same day, on the owner's request: the table of «Benchmark 26.12» can be ordered by a
+  column - place, `I` or one of the five suites (a button in the header, `aria-sort`; a second click
+  reverses the order; the place column gives back the order by `I`). The place and the league of a
+  row stay those by `I`. The formula of `I` stands above the table as a line of its own. Test:
+  `selftest_aggregate.py` part V.
 
 ## 2026-12-12 - the fixes of the external audit of 2026-12-11
 

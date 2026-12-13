@@ -346,6 +346,9 @@ STRINGS = {
     "v2_tip_s": ("Доля пройденных задач набора: среднее по задачам доли зачтённых генераций",
                  "The pass fraction of the suite: the mean over its tasks of the share of passed generations"),
     "v2_tip_k": ("Сколько генераций у каждой задачи", "How many generations each task has"),
+    # (2026-12-13) the table can be ordered by a column: the place and the league stay those by I
+    "v2_sort_hint": ("Нажмите на заголовок столбца (место, I или набор) — таблица выстроится по нему; ещё раз — в обратном порядке. Место и лига всегда считаются по I.",
+                     "Click the header of a column (place, I or a suite) to order the table by it; click again to reverse the order. The place and the league are always those by I."),
     "v2_wait_h": ("Ещё в прогоне — без места", "Still being run — no place yet"),
     "v2_wait_n": ("готово {n} из 5 наборов{list}", "{n} of 5 suites ready{list}"),
     "v2_wait_0": ("ещё не начата", "not started yet"),

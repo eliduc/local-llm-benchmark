@@ -1848,6 +1848,12 @@ table.v2t{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-n
 .v2t td.v2i b{font-weight:600}
 .v2t td.v2c{color:var(--slate)}
 .v2t tr[data-v2lg="1"] td.v2l{color:var(--acc);font-weight:600}
+.v2t thead button.v2sb{all:unset;cursor:pointer;display:inline-flex;align-items:flex-end;gap:3px}
+.v2t thead button.v2sb:hover span[data-i18n]{text-decoration:underline}
+.v2t thead button.v2sb:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:2px}
+.v2t .v2ar{display:inline-block;min-width:8px;font-size:9px;color:var(--acc)}
+.v2form{margin:0 0 12px;font-size:16px;font-weight:500;line-height:1.5;color:var(--ink)}
+.v2hint{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--slate);max-width:72ch}
 .v2wh{margin:20px 0 6px;font-size:15px;font-weight:600}
 .v2wait{margin:0 0 16px;padding-left:20px;font-size:14px;line-height:1.6}
 .v2wn{font-weight:500}
@@ -2405,6 +2411,22 @@ function tabKeys(btns,show,attr){ return e=>{
   else if(e.key==='Home')j=0;else if(e.key==='End')j=btns.length-1;
   if(j<0)return;e.preventDefault();btns[j].focus();show(btns[j].dataset[attr]);}; }
 bTabBtns.forEach(b=>b.addEventListener('click',()=>showBTab(b.dataset.btab)));
+// (2026-12-13) the table of Benchmark 26.12 can be ordered by a column: place (the order by I, in which the page is
+// built), I or a suite. A score column puts the highest first, a second click reverses; equal values keep the order
+// by I. The place and the league of a row do not change.
+(function(){ const t=document.getElementById('v2t'); if(!t||!t.tBodies||!t.tBodies.length||!t.tHead) return;
+  const tb=t.tBodies[0], btns=Array.prototype.slice.call(t.tHead.querySelectorAll('button.v2sb'));
+  let cur=0, dir=1;
+  const ord=tr=>Number(tr.getAttribute('data-v2o'));
+  const key=(tr,c)=>{ if(c===0) return -ord(tr); const x=parseFloat((tr.cells[c]||{}).textContent); return isNaN(x)?-Infinity:x; };
+  function sortV2(c){ if(c===cur) dir=-dir; else { cur=c; dir=1; }
+    const rows=Array.prototype.slice.call(tb.rows).filter(r=>r.hasAttribute('data-v2o'));
+    rows.sort((a,b)=>{ const x=key(a,c), y=key(b,c); return x!==y?(x<y?dir:-dir):ord(a)-ord(b); });
+    rows.forEach(r=>tb.appendChild(r));
+    btns.forEach(b=>{ const bc=Number(b.getAttribute('data-v2c')), th=b.parentNode, ar=b.querySelector('.v2ar');
+      let s='none'; if(bc===cur) s=(c===0)===(dir===1)?'ascending':'descending';
+      th.setAttribute('aria-sort',s); if(ar) ar.textContent=s==='ascending'?'\u25B2':s==='descending'?'\u25BC':''; }); }
+  btns.forEach(b=>b.addEventListener('click',()=>sortV2(Number(b.getAttribute('data-v2c'))))); })();
 document.querySelector('.btabs').addEventListener('keydown',tabKeys(bTabBtns,n=>showBTab(n),'btab'));
 // the two parts of Benchmark 26.09: its results and the descriptions of its tests
 const tabBtns=Array.prototype.slice.call(document.querySelectorAll('.stabs button'));
@@ -3187,16 +3209,31 @@ def v2_panel_html():
     else:
         run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run"][0], n=V2_DONE, total=len(V2_POOL)),
                       fmt(FILLED["v2_run"][1], n=V2_DONE, total=len(V2_POOL)))
+    # (2026-12-13) the formula of I in full, as a line of its own
+    f_ru = "I = " + " + ".join("%s × %s" % (_v2_num(w[s])[0], V2_S_RU[s]) for s in V2_SUITES)
+    f_en = "I = " + " + ".join("%s × %s" % (_v2_num(w[s])[1], V2_S_EN[s]) for s in V2_SUITES)
+    form = _v2_dyn("v2_form_f", f_ru, f_en)
     out = [head, '<p class="v2lead" data-i18n-html="%s">%s</p>' % (lead, FILLED[lead][0]),
+           '<p class="v2form" data-i18n="%s">%s</p>' % (form, esc(f_ru)),
            '<p class="v2run" role="status" data-i18n-html="%s">%s</p>' % (run, FILLED[run][0])]
     names = {p["tag"]: p["name"] for p in V2_POOL}
 
-    def th(key, tip, cls=""):
-        return '<th scope="col"%s title="%s" data-i18n-title="%s"><span data-i18n="%s">%s</span></th>' % (
-            (' class="%s"' % cls) if cls else "", TX(tip), tip, key, TX(key))
-    heads = [th("th_pos", "v2_tip_pos", "v2p"), '<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model"),
-             th("v2_th_i", "v2_tip_i", "v2i"), th("v2_th_ci", "v2_tip_ci"), th("v2_th_lg", "v2_tip_lg")] \
-        + [th("v2_s_" + s, "v2_tip_s") for s in V2_SUITES] + [th("v2_th_k", "v2_tip_k")]
+    # (2026-12-13) a column with col= can order the table: its label is a button (the page script sorts the rows;
+    # the place column gives back the order by I, which is the order the table is built in)
+    def th(key, tip, cls="", col=None):
+        lab = '<span data-i18n="%s">%s</span>' % (key, TX(key))
+        sort = ""
+        if col is not None and V2_RANKED:
+            lab = '<button type="button" class="v2sb" data-v2c="%d">%s<span class="v2ar" aria-hidden="true">%s</span></button>' % (
+                col, lab, "▲" if col == 0 else "")
+            sort = ' aria-sort="%s"' % ("ascending" if col == 0 else "none")
+        return '<th scope="col"%s%s title="%s" data-i18n-title="%s">%s</th>' % (
+            (' class="%s"' % cls) if cls else "", sort, TX(tip), tip, lab)
+    heads = [th("th_pos", "v2_tip_pos", "v2p", 0), '<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model"),
+             th("v2_th_i", "v2_tip_i", "v2i", 2), th("v2_th_ci", "v2_tip_ci"), th("v2_th_lg", "v2_tip_lg")] \
+        + [th("v2_s_" + s, "v2_tip_s", "", 5 + j) for j, s in enumerate(V2_SUITES)] + [th("v2_th_k", "v2_tip_k")]
+    if V2_RANKED:
+        out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     out.append('<div class="twwrap v2w"><div class="tw"><table class="v2t" id="v2t" aria-label="%s" data-i18n-label="v2_t_aria">'
                % TX("v2_t_aria"))
     out.append("<thead><tr>\n%s\n</tr></thead>\n<tbody>" % "\n".join(heads))
@@ -3219,7 +3256,7 @@ def v2_panel_html():
                  '<td class="v2c">%s–%s</td>' % (_v2f(lo), _v2f(hi)),
                  '<td class="v2l"%s>%d</td>' % (lg_title, m["league"])] \
             + ['<td>%s</td>' % _v2f(m["suites"][s]["mean"]) for s in V2_SUITES] + ['<td>%s</td>' % esc(kk)]
-        out.append('<tr data-v2lg="%d">\n%s\n</tr>' % (m["league"], "\n".join(cells)))
+        out.append('<tr data-v2lg="%d" data-v2o="%d">\n%s\n</tr>' % (m["league"], i, "\n".join(cells)))
     if not V2_RANKED:
         out.append('<tr><td class="v2p">—</td>\n<td class="v2m" colspan="%d" data-i18n="v2_noranked">%s</td></tr>'
                    % (5 + len(V2_SUITES), TX("v2_noranked")))

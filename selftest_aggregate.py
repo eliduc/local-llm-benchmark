@@ -6085,12 +6085,25 @@ def test_v2tab(root, data, code, out, html):
         return
     h2 = open(page, encoding="utf-8").read()
     panel = h2[h2.find('<section id="tab-b2612"'):h2.find("<!-- /tab-b2612 -->")]
-    rows = re.findall(r'<tr data-v2lg="(\d)">\n<td class="v2p">([^<]*)</td>\n<th scope="row" class="v2m" title="([^"]*)">([^<]*)</th>\n'
+    rows = re.findall(r'<tr data-v2lg="(\d)" data-v2o="\d+">\n<td class="v2p">([^<]*)</td>\n<th scope="row" class="v2m" title="([^"]*)">([^<]*)</th>\n'
                       r'<td class="v2i"><b>([^<]*)</b>', panel)
     tied = sorted((pool[1], pool[2]), key=lambda x: x["name"].lower())
     want = [("1", "1", pool[0]["tag"], "0.900"), ("2", "2–3", tied[0]["tag"], "0.800"), ("2", "2–3", tied[1]["tag"], "0.800")]
     check([(lg, pos, tag, i) for lg, pos, tag, _n, i in rows] == want,
           "the ranked models stand by I; two whose I reads 0.800 share the places 2–3 and stand by name (rows: %s)" % rows)
+    # (2026-12-13) the table can be ordered by a column: place, I and the five suites have a button in their header;
+    # the rows carry their order by I (data-v2o 0, 1, 2 ...), to which the place column returns; the formula of I
+    # stands as a line of its own, in both languages
+    cols = re.findall(r'<button type="button" class="v2sb" data-v2c="(\d+)">', panel)
+    sorts = re.findall(r'<th scope="col"(?: class="[^"]*")? aria-sort="(ascending|none)"', panel)
+    check(cols == ["0", "2", "5", "6", "7", "8", "9"] and sorts == ["ascending"] + ["none"] * 6
+          and re.findall(r'data-v2o="(\d+)"', panel) == ["0", "1", "2"] and 'data-i18n="v2_sort_hint"' in panel
+          and "sortV2(" in h2 and 'class="v2sb"' not in h2.replace(panel, ""),
+          "the place, I and the five suites can order the table (a button in each header, aria-sort, the rows keep "
+          "their order by I in data-v2o) and a hint says so")
+    check("I = 0,25 × кодинг + 0,25 × ризонинг + 0,2 × текст + 0,15 × длинный контекст + 0,15 × агентные" in panel
+          and "I = 0.25 × coding + 0.25 × reasoning + 0.2 × text + 0.15 × long context + 0.15 × agentic" in h2,
+          "the formula of I stands above the table in full, in Russian and in English")
     waits = re.findall(r'<li><span class="v2wn" title="([^"]*)">[^<]*</span> — <span data-i18n-html="v2w_\d+">([^<]*)</span></li>', panel)
     wt = dict(waits)
     check(len(waits) == len(pool) - 3 + 1 and "готовы все 5 наборов, вне зачёта: the stand of the run changed" in wt.get(pool[3]["tag"], "")
@@ -6122,7 +6135,8 @@ def test_v2tab(root, data, code, out, html):
     p = run(args)
     h0 = open(page, encoding="utf-8").read() if p.returncode == 0 else ""
     p0 = h0[h0.find('<section id="tab-b2612"'):h0.find("<!-- /tab-b2612 -->")]
-    check(p.returncode == 0 and 'data-i18n="v2_noranked"' in p0 and "<tr data-v2lg" not in p0
+    check(p.returncode == 0 and 'data-i18n="v2_noranked"' in p0 and "<tr data-v2lg" not in p0 and 'class="v2sb"' not in p0
+          and 'data-i18n="v2_sort_hint"' not in p0
           and "Прогон идёт: готово <b>0</b> из %d моделей" % len(pool) in p0 and p0.count("<li><span class=\"v2wn\"") == len(pool) + 1
           and "v2_cost_h" not in p0,
           "a table without a ranked model: the table says that no model has all five suites yet, 0 of %d are done, every "
