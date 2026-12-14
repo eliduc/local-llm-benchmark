@@ -2,6 +2,20 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-14 - Page: easier to read (no number changed)
+
+On the owner's request the page was made easier to read; no number, place, league, interval or
+ordering changed on either tab (checked row by row against the page built before the change).
+
+- **Benchmark 26.12** (`build_combined.py`, `page_strings.py`): a short lead and the formula once;
+  the state of the run with the date of its table; a line pointing to the picker by GPU memory on
+  Benchmark 26.09; the rows of league 1 shaded instead of a blue number; a thin bar under each
+  suite score, on one scale; a sort mark on every header that orders the table; one line under the
+  table that says what the shading, the 95% interval and k mean; the list of models still in the
+  run and the notes folded; on phones the place and the model stay in view when the table scrolls.
+- **Benchmark 26.09**: one line at the top pointing to Benchmark 26.12; the footer and the PDF
+  link say that their date and the PDF are those of Benchmark 26.09.
+
 ## 2026-12-14 - Benchmark v2.0: a smaller agentic context is other limits only when the run could have needed more
 
 On the owner's decision, by his base rule: a limit is not an error, and a model does not lose its

@@ -33,7 +33,7 @@ STRINGS = {
     "tab_tests": ("Описание тестов", "Test descriptions"),
     "lang_aria": ("Язык", "Language"),
     "theme": ("Тёмная тема", "Dark theme"),
-    "pdf_title": ("PDF-версия, на русском", "PDF version, in Russian"),
+    "pdf_title": ("PDF-версия Benchmark 26.09, на русском", "PDF version of Benchmark 26.09, in Russian"),
 
     # ---- memory picker and rank switch
     "pick_h": ("Память видеокарты", "GPU memory"),
@@ -247,8 +247,9 @@ STRINGS = {
                  "Task annulled on {date} and counted nowhere: {reason}."),
 
     # ---- footer
-    "footer": ("Протокол подсчёта {proto} · данные от {date} · <a href=\"benchmark_combined_report.pdf\">PDF-версия</a>",
-               "Scoring protocol {proto} · data as of {date} · <a href=\"benchmark_combined_report.pdf\">PDF version (in Russian)</a>"),
+    # (2026-12-14) the date and the PDF are those of Benchmark 26.09; the footer says so on both tabs
+    "footer": ("Протокол подсчёта {proto} · данные Benchmark 26.09 от {date} · <a href=\"benchmark_combined_report.pdf\">PDF-версия Benchmark 26.09</a>",
+               "Scoring protocol {proto} · Benchmark 26.09 data as of {date} · <a href=\"benchmark_combined_report.pdf\">PDF of Benchmark 26.09 (in Russian)</a>"),
 
     # ---- the key (legend); [cond] items are printed only when the page has such cells
     "k_cells": ("Ячейки", "Cells"),
@@ -310,16 +311,30 @@ STRINGS = {
     # "Benchmark 26.09" (everything the page showed before). The names of the tabs are the same in both languages.
     "btabs_aria": ("Бенчмарки", "Benchmarks"),
     "v2_sub": ("новые задачи — Benchmark v2.0", "new tasks — Benchmark v2.0"),
-    "v2_lead": ("Пять наборов задач: кодинг, ризонинг, текст, длинный контекст с кодом и агентные задачи; не меньше {k} "
-                "генераций на каждую задачу. <b>I</b> — взвешенное среднее долей пройденных задач: {weights}.",
-                "Five task suites: coding, reasoning, text, long context with code and agentic tasks; at least {k} generations "
-                "of every task. <b>I</b> is the weighted mean of the pass fractions: {weights}."),
-    "v2_run": ("Прогон идёт: готово <b>{n}</b> из {total} моделей. Места пересчитываются после каждой модели, прошедшей "
-               "все пять наборов, — у неё и у всех остальных.",
-               "The run is in progress: <b>{n}</b> of {total} models done. The places are computed again after every model "
-               "that has run all five suites — its own and those of all the others."),
-    "v2_run_done": ("Первый этап прогона закончен: готовы все {total} моделей.",
-                    "Stage one of the run is complete: all {total} models are done."),
+    # (2026-12-14) a short lead: the weights stand once, in the formula under it; that the places are computed again
+    # after every model is said in the notes (v2_n_places)
+    "v2_lead": ("Пять наборов задач — кодинг, ризонинг, текст, длинный контекст с кодом и агентные; у каждой задачи не "
+                "меньше {k} генераций. <b>I</b> — взвешенное среднее долей пройденных задач:",
+                "Five task suites — coding, reasoning, text, long context with code and agentic; every task has at least "
+                "{k} generations. <b>I</b> is the weighted mean of the pass fractions:"),
+    "v2_run": ("Прогон идёт: готово <b>{n}</b> из {total} моделей · таблица от {date}",
+               "The run is in progress: <b>{n}</b> of {total} models done · table of {date}"),
+    # (2026-12-14) the two tabs point to each other; the picker by GPU memory is on Benchmark 26.09 only
+    "v2_oldtab": ("Подобрать модель под память видеокарты можно на вкладке <a href=\"#b2609\">Benchmark 26.09</a> — "
+                  "там прежний набор задач и модели, проверенные на нём.",
+                  "To pick a model by GPU memory, see the tab <a href=\"#b2609\">Benchmark 26.09</a>: the earlier task set "
+                  "and the models run on it."),
+    "b09_intro": ("Прежний набор задач. Новый, Benchmark v2.0, — на вкладке <a href=\"#b2612\">Benchmark 26.12</a>.",
+                  "The earlier task set. The new one, Benchmark v2.0, is on the tab <a href=\"#b2612\">Benchmark 26.12</a>."),
+    # (2026-12-14) one line under the table: what the shading, the interval and k mean (the same words as the tooltips)
+    "v2_legend": ("<b>Лига 1</b> (строки с фоном) — лидеры (наибольший I) и все модели, которых данные от них не "
+                  "отделяют. <b>95% интервал</b> — бутстреп по задачам: насколько I может сдвинуться при другой выборке "
+                  "задач. <b>k</b> — сколько генераций у каждой задачи. Подробнее — в «Как читать эту таблицу» ниже.",
+                  "<b>League 1</b> (shaded rows): the leaders (the highest I) and every model the data cannot tell from "
+                  "them. <b>95% interval</b>: a bootstrap over the tasks, how far I could move with another sample of "
+                  "tasks. <b>k</b>: how many generations each task has. More under “How to read this table” below."),
+    "v2_run_done": ("Первый этап прогона закончен: готовы все {total} моделей · таблица от {date}",
+                    "Stage one of the run is complete: all {total} models are done · table of {date}"),
     "v2_none": ("Таблица ещё не построена.", "No table has been built yet."),
     "v2_noranked": ("Ни одна модель ещё не прошла все пять наборов.", "No model has run all five suites yet."),
     "v2_t_aria": ("Таблица Benchmark 26.12", "The table of Benchmark 26.12"),
@@ -347,8 +362,10 @@ STRINGS = {
                  "The pass fraction of the suite: the mean over its tasks of the share of passed generations"),
     "v2_tip_k": ("Сколько генераций у каждой задачи", "How many generations each task has"),
     # (2026-12-13) the table can be ordered by a column: the place and the league stay those by I
-    "v2_sort_hint": ("Нажмите на заголовок столбца (место, I или набор) — таблица выстроится по нему; ещё раз — в обратном порядке. Место и лига всегда считаются по I.",
-                     "Click the header of a column (place, I or a suite) to order the table by it; click again to reverse the order. The place and the league are always those by I."),
+    "v2_sort_hint": ("Заголовок столбца со стрелкой (место, I или набор) выстраивает таблицу по нему, повторное нажатие — в "
+                     "обратном порядке. Место и лига всегда считаются по I.",
+                     "A column header with an arrow (place, I or a suite) orders the table by it; press it again to reverse "
+                     "the order. The place and the league are always those by I."),
     "v2_wait_h": ("Ещё в прогоне — без места", "Still being run — no place yet"),
     "v2_wait_n": ("готово {n} из 5 наборов{list}", "{n} of 5 suites ready{list}"),
     "v2_wait_0": ("ещё не начата", "not started yet"),

@@ -1785,10 +1785,10 @@ HTML = r"""<!DOCTYPE html>
 <script id="boot">(function(){var d=document.documentElement,q=null,s=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};try{q=new URLSearchParams(location.search);}catch(e){}var g=function(k){return q?q.get(k):null;};var t=g('theme')||s('bench-theme');if(t==='dark'||t==='light')d.setAttribute('data-theme',t);if(t==='dark'){var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#0F1419');}var l=g('lang')||s('bench-lang');if(l==='en'||l==='ru')d.setAttribute('lang',l);})();</script>
 <style>
 :root{--paper:#FFFFFF;--mist:#F4F6F8;--frost:#DDE2E8;--rule:#C3CAD2;--edge:#8592A0;--ink:#16202A;--slate:#56626E;--acc:#3B49C9;--on-acc:#FFFFFF;
-  --pass:#5F6B77;--failbg:#EFB5B5;--fail:#7A1C1C;color-scheme:light;
+  --pass:#5F6B77;--failbg:#EFB5B5;--fail:#7A1C1C;--lg1:#EEF0FB;color-scheme:light;
   --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}
 :root[data-theme=dark]{--paper:#0F1419;--mist:#161D24;--frost:#2A333D;--rule:#3D4752;--edge:#66727E;--ink:#E6EBF0;
-  --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;color-scheme:dark}
+  --slate:#9DA9B5;--acc:#8390F2;--on-acc:#0F1419;--pass:#8C98A4;--failbg:#6A2A31;--fail:#FFD0D0;--lg1:#1B2133;color-scheme:dark}
 /* --edge: the boundary of a field and of a slider's track, 3:1 against the paper (WCAG 1.4.11) */
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -1832,30 +1832,40 @@ h1{margin:0;font-size:20px;font-weight:650;line-height:1.2}
 /* the two parts of Benchmark 26.09 (results, test descriptions) under the header's two benchmarks */
 .stabs{margin-top:8px;border-bottom:1px solid var(--frost)}
 /* the tab Benchmark 26.12 (Benchmark v2.0) */
+/* (2026-12-14) the answer first: a short lead, the formula quieter than the table, the table in 15px; league 1 is a
+   shaded row (explained in the line under the table), not a link-blue number; every sortable head shows a faint arrow */
 .v2{padding-top:24px;padding-bottom:32px}
-.v2h{margin:0 0 8px;font-size:20px;font-weight:600;line-height:1.3}
-.v2sub{font-size:14px;font-weight:400;color:var(--slate);white-space:nowrap}
-.v2lead,.v2run,.v2st2,.v2note{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--slate);max-width:72ch}
-.v2run{color:var(--ink)}
-.v2w{margin:8px 0 16px}
-.v2w .tw>table{margin:0}
-table.v2t{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-.v2t th,.v2t td{height:36px;padding:0 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--frost)}
-.v2t thead th{height:34px;font-size:12px;font-weight:500;color:var(--slate);vertical-align:bottom;padding-bottom:5px}
+.v2h{margin:0 0 10px;font-size:24px;font-weight:650;line-height:1.25}
+.v2sub{font-size:15px;font-weight:400;color:var(--slate);white-space:nowrap}
+.v2lead,.v2run,.v2st2,.v2note,.v2go,.v2legend{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--slate);max-width:72ch}
+.v2run{display:inline-block;margin-bottom:10px;padding:2px 10px;border:1px solid var(--frost);border-radius:999px;background:var(--mist);font-size:13px;color:var(--ink)}
+.v2lead{margin-bottom:2px;font-size:15px;color:var(--ink)}
+.v2go{padding-left:10px;border-left:3px solid var(--rule);color:var(--ink)}
+.v2legend{margin-bottom:6px;font-size:13px;max-width:80ch}
+.v2sw{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:1px solid var(--frost);border-radius:2px;background:var(--lg1)}
+.v2w{margin:8px 0 12px}
+.v2w .tw>table{margin:0;flex:0 1 auto}
+table.v2t{border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+.v2t th,.v2t td{height:40px;padding:0 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--frost)}
+.v2t thead th{height:34px;font-size:13px;font-weight:600;line-height:1.2;color:var(--ink);vertical-align:bottom;padding-bottom:5px;border-bottom-color:var(--rule);white-space:normal}
 .v2t .v2m{text-align:left;font-weight:500;white-space:normal;min-width:160px;max-width:240px;line-height:1.25}
-.v2t thead .v2m{font-weight:500}
+.v2t thead .v2m{font-weight:600}
 .v2t .v2p{color:var(--slate);min-width:36px}
-.v2t td.v2i b{font-weight:600}
-.v2t td.v2c{color:var(--slate)}
-.v2t tr[data-v2lg="1"] td.v2l{color:var(--acc);font-weight:600}
+.v2t td.v2i b{font-weight:650}
+.v2t td.v2c{color:var(--slate);font-size:14px}
+.v2t tr[data-v2lg="1"]>*{background-color:var(--lg1)}
+.v2t tr[data-v2lg="1"] td.v2l{color:var(--ink);font-weight:650}
+.v2t td.v2s{background-image:linear-gradient(var(--edge),var(--edge)),linear-gradient(var(--frost),var(--frost));background-repeat:no-repeat;background-position:right calc(10px + (100 - var(--p)) * .44px) bottom 6px,right 10px bottom 6px;background-size:calc(var(--p) * .44px) 3px,44px 3px}
 .v2t thead button.v2sb{all:unset;cursor:pointer;display:inline-flex;align-items:flex-end;gap:3px}
 .v2t thead button.v2sb:hover span[data-i18n]{text-decoration:underline}
 .v2t thead button.v2sb:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:2px}
-.v2t .v2ar{display:inline-block;min-width:8px;font-size:9px;color:var(--acc)}
-.v2form{margin:0 0 12px;font-size:16px;font-weight:500;line-height:1.5;color:var(--ink)}
-.v2hint{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--slate);max-width:72ch}
-.v2wh{margin:20px 0 6px;font-size:15px;font-weight:600}
-.v2wait{margin:0 0 16px;padding-left:20px;font-size:14px;line-height:1.6}
+.v2t .v2ar{display:inline-block;min-width:10px;font-size:10px;color:var(--acc)}
+.v2t .v2ar:empty::after{content:"\2195";color:var(--slate);font-size:11px}
+.v2form{margin:0 0 12px;font-size:14px;font-weight:400;line-height:1.5;color:var(--slate)}
+.v2hint{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--slate);max-width:80ch}
+.v2wait{margin:4px 0 12px;padding-left:20px;font-size:14px;line-height:1.6}
+.v2cnt{margin-left:6px;font-weight:400;color:var(--slate)}
+.b09i{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--slate);max-width:80ch}
 .v2wn{font-weight:500}
 .v2more,.v2notes{margin:16px 0 0;border-top:1px solid var(--rule)}
 .v2more>summary,.v2notes>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;padding-left:24px;position:relative;font-size:15px;font-weight:600;scroll-margin-block:8px}
@@ -2242,6 +2252,13 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
      above would show them: it is as specific and comes later than the rule that hides them) */
   .ans tr.r.tx{display:none}
   .ans tbody.open tr.r.tx{display:flex}
+  /* (2026-12-14) the table of Benchmark 26.12 is wider than a phone: its place and name columns stick to the left */
+  .v2t th,.v2t td{padding:0 6px}
+  .v2t td.v2s{background-position:right calc(6px + (100 - var(--p)) * .44px) bottom 6px,right 6px bottom 6px}
+  .v2t .v2p{position:sticky;left:0;z-index:1;background-color:var(--paper);width:40px;min-width:40px;max-width:40px}
+  .v2t .v2m{position:sticky;left:40px;z-index:1;background-color:var(--paper);min-width:124px;max-width:136px;box-shadow:inset -1px 0 var(--frost)}
+  .v2cost .v2m{left:0}
+  .v2t tr[data-v2lg="1"]>.v2p,.v2t tr[data-v2lg="1"]>.v2m{background-color:var(--lg1)}
 }
 @media (max-width:599px){
   .wrap,.hbar{padding-left:16px;padding-right:16px}
@@ -2293,7 +2310,7 @@ footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--sla
 __V2PANEL__
 </section><!-- /tab-b2612 -->
 <section id="tab-b2609" class="panel" role="tabpanel" aria-labelledby="bt-b2609">
-<div class="wrap"><nav class="tabs stabs" role="tablist" aria-label="@@tabs_aria@@" data-i18n-label="tabs_aria">
+<div class="wrap"><p class="b09i" data-i18n-html="b09_intro">@@!b09_intro@@</p><nav class="tabs stabs" role="tablist" aria-label="@@tabs_aria@@" data-i18n-label="tabs_aria">
 <button type="button" role="tab" data-tab="results" aria-selected="true" aria-controls="tab-results" data-i18n="tab_results">@@tab_results@@</button>
 <button type="button" role="tab" data-tab="tests" aria-selected="false" aria-controls="tab-tests" data-i18n="tab_tests">@@tab_tests@@</button>
 </nav></div>
@@ -3193,29 +3210,42 @@ def _v2_num(x):
     return s.replace(".", ","), s
 
 
+def v2_suite_td(x):
+    """(2026-12-14) a suite's score with a thin bar under it: its length is the score in hundredths (an integer, so that
+    the attribute holds nothing the privacy gate could read as an address). The text of the cell is the number alone:
+    the page script sorts by it."""
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        return '<td class="v2s" style="--p:%d">%s</td>' % (max(0, min(100, int(round(x * 100)))), _v2f(x))
+    return '<td>%s</td>' % _v2f(x)
+
+
 def v2_panel_html():
     head = ('<div class="wrap v2">\n<h2 class="v2h">%s <span class="v2sub" data-i18n="v2_sub">%s</span></h2>\n'
             % (esc(V2_TAB), TX("v2_sub")))
+    # (2026-12-14) the picker by GPU memory lives on Benchmark 26.09: a line near the top points to it
+    go = '<p class="v2go" data-i18n-html="v2_oldtab">%s</p>' % HX("v2_oldtab")
     if V2T is None:
-        return head + '<p class="v2run" data-i18n="v2_none">%s</p>\n</div>' % TX("v2_none")
+        return head + '<p class="v2run" data-i18n="v2_none">%s</p>\n%s\n</div>' % (TX("v2_none"), go)
     t = V2T
     k1 = t["rules"]["stage_one_k"]
     w = t["weights"]
-    w_ru = ", ".join("%s %s" % (V2_S_RU[s], _v2_num(w[s])[0]) for s in V2_SUITES)
-    w_en = ", ".join("%s %s" % (V2_S_EN[s], _v2_num(w[s])[1]) for s in V2_SUITES)
-    lead = _v2_dyn("v2_lead_f", fmt(FILLED["v2_lead"][0], k=k1, weights=esc(w_ru)), fmt(FILLED["v2_lead"][1], k=k1, weights=esc(w_en)))
+    import time as _time
+    built = _time.strftime("%Y-%m-%d", _time.localtime(os.path.getmtime(V2_TABLE_FILE)))
+    lead = _v2_dyn("v2_lead_f", fmt(FILLED["v2_lead"][0], k=k1), fmt(FILLED["v2_lead"][1], k=k1))
     if V2_DONE >= len(V2_POOL):
-        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run_done"][0], total=len(V2_POOL)), fmt(FILLED["v2_run_done"][1], total=len(V2_POOL)))
+        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run_done"][0], total=len(V2_POOL), date=ru_date(built)),
+                      fmt(FILLED["v2_run_done"][1], total=len(V2_POOL), date=en_date(built)))
     else:
-        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run"][0], n=V2_DONE, total=len(V2_POOL)),
-                      fmt(FILLED["v2_run"][1], n=V2_DONE, total=len(V2_POOL)))
+        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run"][0], n=V2_DONE, total=len(V2_POOL), date=ru_date(built)),
+                      fmt(FILLED["v2_run"][1], n=V2_DONE, total=len(V2_POOL), date=en_date(built)))
     # (2026-12-13) the formula of I in full, as a line of its own
     f_ru = "I = " + " + ".join("%s × %s" % (_v2_num(w[s])[0], V2_S_RU[s]) for s in V2_SUITES)
     f_en = "I = " + " + ".join("%s × %s" % (_v2_num(w[s])[1], V2_S_EN[s]) for s in V2_SUITES)
     form = _v2_dyn("v2_form_f", f_ru, f_en)
-    out = [head, '<p class="v2lead" data-i18n-html="%s">%s</p>' % (lead, FILLED[lead][0]),
-           '<p class="v2form" data-i18n="%s">%s</p>' % (form, esc(f_ru)),
-           '<p class="v2run" role="status" data-i18n-html="%s">%s</p>' % (run, FILLED[run][0])]
+    # (2026-12-14) the order: the state of the run, one sentence, the formula, the pointer to the picker, the table
+    out = [head, '<p class="v2run" role="status" data-i18n-html="%s">%s</p>' % (run, FILLED[run][0]),
+           '<p class="v2lead" data-i18n-html="%s">%s</p>' % (lead, FILLED[lead][0]),
+           '<p class="v2form" data-i18n="%s">%s</p>' % (form, esc(f_ru)), go]
     names = {p["tag"]: p["name"] for p in V2_POOL}
 
     # (2026-12-13) a column with col= can order the table: its label is a button (the page script sorts the rows;
@@ -3232,8 +3262,6 @@ def v2_panel_html():
     heads = [th("th_pos", "v2_tip_pos", "v2p", 0), '<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model"),
              th("v2_th_i", "v2_tip_i", "v2i", 2), th("v2_th_ci", "v2_tip_ci"), th("v2_th_lg", "v2_tip_lg")] \
         + [th("v2_s_" + s, "v2_tip_s", "", 5 + j) for j, s in enumerate(V2_SUITES)] + [th("v2_th_k", "v2_tip_k")]
-    if V2_RANKED:
-        out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     out.append('<div class="twwrap v2w"><div class="tw"><table class="v2t" id="v2t" aria-label="%s" data-i18n-label="v2_t_aria">'
                % TX("v2_t_aria"))
     out.append("<thead><tr>\n%s\n</tr></thead>\n<tbody>" % "\n".join(heads))
@@ -3255,12 +3283,17 @@ def v2_panel_html():
                  '<td class="v2i"><b>%s</b></td>' % _v2f(m["I"]),
                  '<td class="v2c">%s–%s</td>' % (_v2f(lo), _v2f(hi)),
                  '<td class="v2l"%s>%d</td>' % (lg_title, m["league"])] \
-            + ['<td>%s</td>' % _v2f(m["suites"][s]["mean"]) for s in V2_SUITES] + ['<td>%s</td>' % esc(kk)]
+            + [v2_suite_td(m["suites"][s]["mean"]) for s in V2_SUITES] + ['<td>%s</td>' % esc(kk)]
         out.append('<tr data-v2lg="%d" data-v2o="%d">\n%s\n</tr>' % (m["league"], i, "\n".join(cells)))
     if not V2_RANKED:
         out.append('<tr><td class="v2p">—</td>\n<td class="v2m" colspan="%d" data-i18n="v2_noranked">%s</td></tr>'
                    % (5 + len(V2_SUITES), TX("v2_noranked")))
     out.append("</tbody></table></div></div>")
+    # (2026-12-14) under the table: what the shading, the interval and k mean, then how to order the table
+    if V2_RANKED:
+        out.append('<p class="v2legend"><span class="v2sw" aria-hidden="true"></span><span data-i18n-html="v2_legend">%s</span></p>'
+                   % HX("v2_legend"))
+        out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     st2 = (t.get("stage_two") or {}).get("needs_k") or []
     if st2:
         add = t["rules"]["stage_two_k"] - t["rules"]["stage_one_k"]
@@ -3270,7 +3303,9 @@ def v2_panel_html():
                     fmt(FILLED["v2_st2"][1], add=add, names=esc(nm), margin=mg[1]))
         out.append('<p class="v2st2" data-i18n-html="%s">%s</p>' % (k, FILLED[k][0]))
     if V2_WAITING:
-        out.append('<h3 class="v2wh" data-i18n="v2_wait_h">%s</h3>\n<ul class="v2wait">' % TX("v2_wait_h"))
+        # (2026-12-14) folded, with the count beside its title; open when no model has a place yet (then it is all there is)
+        out.append('<details class="v2more"%s><summary><span data-i18n="v2_wait_h">%s</span><span class="v2cnt">(%d)</span></summary>\n<ul class="v2wait">'
+                   % ("" if V2_RANKED else " open", TX("v2_wait_h"), len(V2_WAITING)))
         for i, (name, tag, ready, m) in enumerate(V2_WAITING):
             if m is None:
                 ru, en = FILLED["v2_wait_0"]
@@ -3284,7 +3319,7 @@ def v2_panel_html():
             k = _v2_dyn("v2w_%d" % i, ru, en)
             out.append('<li><span class="v2wn" title="%s">%s</span> — <span data-i18n-html="%s">%s</span></li>'
                        % (attr(tag), esc(name), k, ru))
-        out.append("</ul>")
+        out.append("</ul></details>")
     if V2_RANKED:
         ch = ['<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model")] \
             + ['<th scope="col" data-i18n="v2_s_%s">%s</th>' % (s, TX("v2_s_" + s)) for s in V2_SUITES]
@@ -3305,13 +3340,11 @@ def v2_panel_html():
                    '<thead><tr>\n%s\n</tr></thead>\n<tbody>%s</tbody></table></div></div></details>'
                    % (TX("v2_cost_h"), TX("v2_cost_note"), TX("v2_cost_aria"), "\n".join(ch), "\n".join(rows)))
     ag_key = "v2_n_ag_rec" if v2_agentic_how(t) == "recorded" else "v2_n_ag_rep"
-    import time as _time
-    built = _time.strftime("%Y-%m-%d", _time.localtime(os.path.getmtime(V2_TABLE_FILE)))
     sets = ", ".join("%s %s" % (s["name"], (s.get("tests") or {}).get("seed")) for s in t["suites"])
     sk = _v2_dyn("v2_n_sets_f", fmt(FILLED["v2_n_sets"][0], date=ru_date(built), sets=esc(sets)),
                  fmt(FILLED["v2_n_sets"][1], date=en_date(built), sets=esc(sets)))
     notes = ["v2_n_rule", "v2_n_places", "v2_n_ci", ag_key, "v2_n_private", sk]
-    out.append('<details class="v2notes" open><summary data-i18n="v2_notes_h">%s</summary>\n<ul>\n%s\n</ul></details>'
+    out.append('<details class="v2notes"><summary data-i18n="v2_notes_h">%s</summary>\n<ul>\n%s\n</ul></details>'
                % (TX("v2_notes_h"), "\n".join('<li data-i18n-html="%s">%s</li>' % (k, FILLED[k][0]) for k in notes)))
     out.append("</div>")
     return "\n".join(out)
