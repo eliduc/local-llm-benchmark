@@ -321,11 +321,40 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    records neither a tool-call limit nor the calls it used, and - since 2026-12-11 (external
    audit, 1.4) - a run of which the wrapper warned about the context (`meta.ctx_warning`, e.g. a
    model package that declares its own `num_ctx` and overrides the server's) or which records a
-   context (`meta.model_num_ctx`, `meta.ctx_loaded`) below the test's. A scored agentic run the
+   context (`meta.model_num_ctx`, `meta.ctx_loaded`) below the test's. Since 2026-12-14 (the
+   owner's decision) such an agentic context - `meta.model_num_ctx` or `meta.ctx_loaded` below
+   the test's, with the wrapper's warning or without it - is other limits only when the run
+   could have needed more than it had: a limit is not an error, and a model does not lose its
+   place for a limit that changed nothing. A recorded `meta.num_ctx` below the test's stays
+   other limits in every suite. The context a run had is the one the engine reported for the
+   loaded model (`meta.ctx_loaded`), or `meta.model_num_ctx` when that is smaller; a run without
+   a readable `meta.ctx_loaded` stays under other limits, since what a model package declares
+   is not what was loaded (Ollama loads a model with at most its own largest context). The most
+   one turn could have needed is the largest prompt the engine counted for one turn
+   (`meta.peak_prompt_tokens`) plus the run's token budget, which is one budget for all turns
+   (each request asks for what is left of it). The run stays under other limits, in the words
+   above, unless all of these hold: that sum fits in its context; the engine gave its own
+   output count for every turn (`meta.usage_estimated` recorded and false - the harness sets it
+   when it estimated an output count, and such a response may carry no prompt count either);
+   the engine did not cut the conversation (no `meta.ctx_truncated_suspect`); every request of
+   the run came back and the run is no error row (`meta.ended_by` recorded and not
+   `wall_clock_cut`, `http_error`, `isolation_error` or an ending the harness does not write);
+   and the run's output (`eval_count`) is recorded and not above the budget. A row that does not
+   record one of these stays under other limits. The sum bounds every turn only if every response carried its
+   prompt count: a turn without one leaves no mark in the row (the wrapper records
+   `meta.ctx_loaded` only for Ollama; in the case below each of the 156 turns carried it). A
+   context below the test's that no run could have filled is said in the model's flags, with
+   the largest prompt and the budget. The case it was decided for: a model whose largest
+   context is 40 960 tokens, loaded with it although the server asks for 65 536; its largest
+   prompt was 8 929 tokens, and 8 929 + 32 000 = 40 929 fit; the largest context one turn
+   actually filled (prompt and output) was 12 122 tokens. A warning without a context below
+   the test's (none recorded, or a package that declares a larger `num_ctx`) stays other
+   limits, as before. A scored agentic run the
    engine's context cut (`meta.ctx_truncated_suspect`) is no measurement of the model: its cell
    is an error under rule 1, never a failed sample, and the model is incomplete until the run
    is made again. Every v2.0 row on the workstation on 2026-12-11 (the pilot and the main run
-   so far) records the context of its test, and none carries a warning or a cut. These counts are read as whole numbers whether a row carries
+   so far) records the context of its test, and none carries a warning or a cut; the rows of
+   the case above were made later. These counts are read as whole numbers whether a row carries
    them as numbers or as text. A
    recorded token budget that is not a positive whole number (`-1`, `0`, `"64k"`) does not
    get as far as this rule: the row is a damaged row for every checker (above), its cell is

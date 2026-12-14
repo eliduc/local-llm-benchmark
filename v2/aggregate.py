@@ -84,11 +84,16 @@ table then says so). This program does not read bench/models_meta.json: an "unra
 its run_conditions (the registry of the published tables, keyed by their model names) has no
 effect here - a model is taken out of the v2.0 ranking with --unranked.
 "Other limits" (default_conditions, agentic_conditions): the row names another token budget
-than the test's; the row says its limits were overridden; agentic also: another tool-call
-limit, more tool calls used than the test allows, or a run that records neither a tool-call
-limit nor the calls it used. A row that names NO budget is held to the budget of its test by
-every suite checker (agentic included: stop_kind(row, test)), so a run that spent it is an
-unfinished generation, a failed sample, like any other. These counts are read as whole numbers
+than the test's; the row says its limits were overridden; the row records a context
+(meta.num_ctx) below the test's; agentic also: another tool-call limit, more tool calls used
+than the test allows, a run that records neither a tool-call limit nor the calls it used, and a
+warning of the wrapper about the context or a meta.model_num_ctx / meta.ctx_loaded below the
+test's (external audit of 2026-12-11, 1.4) - which since 2026-12-14 (the owner's decision) is
+other limits only when the run could have needed more than it had: its largest prompt plus its
+budget against the context the engine reported for the loaded model (_agentic_context). A row
+that names NO budget is held to the budget of its test by every suite checker (agentic
+included: stop_kind(row, test)), so a run that spent it is an unfinished generation, a failed
+sample, like any other. These counts are read as whole numbers
 whether a row carries them as numbers or as text (whole). ONLY A POSITIVE WHOLE NUMBER IS A
 BUDGET (named_budget), and a budget is read exactly as the checkers read it (budget_value: a
 text counts when it is digits with an optional sign - "48000.0" or "1e3" as a text is not a
@@ -581,10 +586,13 @@ class Suite(object):
     zero, a recorded budget that is not a positive whole number; asked of every row of a cell) and
     `unscored(test, row) -> None | why` (the row has no
     verdict in the way that was asked for - the agentic checker's no_verdict; asked of the rows
-    that would be scored)."""
+    that would be scored). `ctx_below(test, row) -> None | {"ctx", "want", "peak", "budget"}`
+    (agentic: agentic_ctx_below) is asked of a scored row that is not under other limits: a
+    context below the suite's that could not have bound the run, which the flags say."""
 
     def __init__(self, name, tests, grade, stop_kind=None, header=None, view=None, foreign=None,
-                 conditions=None, source="", tests_file="", grading=None, damaged=None, unscored=None):
+                 conditions=None, source="", tests_file="", grading=None, damaged=None, unscored=None,
+                 ctx_below=None):
         self.name = name
         self.tests = list(tests)
         self.by_id = {t["id"]: t for t in self.tests}
@@ -596,7 +604,8 @@ class Suite(object):
         self.conditions = conditions or default_conditions
         self.damaged = damaged or (lambda row: None)
         self.unscored = unscored or (lambda test, row: None)
-        self.source = source                 # which checker grades, for the printout
+        self.ctx_below = ctx_below or (lambda test, row: None)
+        self.source = source                # which checker grades, for the printout
         # HOW the checker grades, as far as it changes a verdict: part of the key of a cached
         # verdict (VerdictCache). The agentic checker gives one row another verdict when it
         # replays the hidden tests than when it takes the verdict the harness recorded.
@@ -734,7 +743,7 @@ def load_v2_suite(name, tests_file=None, public=False, agentic=None):
                      lambda t, r: mod.stop_kind(r, t), header, view=harness.scoring_view,
                      foreign=agentic_foreign(harness.instance_id, doc.get("seed")), conditions=agentic_conditions,
                      source=source + (" (%s)" % how), tests_file=path, grading="%s|%s" % (source, grading),
-                     damaged=damaged, unscored=lambda t, r: mod.no_verdict(t, r, replay=replay))
+                     damaged=damaged, unscored=lambda t, r: mod.no_verdict(t, r, replay=replay), ctx_below=agentic_ctx_below)
     raise InputError("no suite %r in bench/v2 (the suites: %s)" % (name, ", ".join(SUITE_ORDER)))
 
 
@@ -788,24 +797,16 @@ def agentic_conditions(test, row):
     (the package's value) and meta.ctx_loaded (what the engine reports for the loaded model). Such
     a run was generated under other limits than the suite's: a ctx_warning of any text, or a
     model_num_ctx or ctx_loaded below the test's num_ctx (or one that cannot be read). Until
-    2026-12-11 none of the three was read and such a model stayed ranked."""
+    2026-12-11 none of the three was read and such a model stayed ranked. Since 2026-12-14 (the
+    owner's decision) a SMALLER context is other limits only when the run could have needed more
+    than it had: _agentic_context."""
     why = default_conditions(test, row)
     if why or row.get("ok_http") is False:
         return why
     meta = _meta(row)
-    warned = meta.get("ctx_warning")
-    if warned not in (None, False) and str(warned).strip():
-        return "the wrapper warned about the context of the run (%s)" % clip_middle(str(warned).strip(), 160)
-    ctx_want = _count(test.get("num_ctx"))
-    for key in ("model_num_ctx", "ctx_loaded"):
-        v = meta.get(key)
-        if v is None or not ctx_want:
-            continue
-        n = whole(v)
-        if n is None:
-            return "a context that cannot be read (meta.%s %r)" % (key, v)
-        if n < ctx_want:
-            return "context %d (meta.%s), the suite's is %d" % (n, key, ctx_want)
+    why = _agentic_context(test, row)[0]
+    if why:
+        return why
     want, named = _count(test.get("max_tool_calls")), meta.get("max_tool_calls")
     have = whole(named)
     if named is not None and have is None:
@@ -818,6 +819,107 @@ def agentic_conditions(test, row):
     if named is None and used is None and want:
         return "neither a tool-call limit nor the tool calls used are recorded (the suite's limit is %d)" % want
     return None
+
+
+CTX_DECISION = "2026-12-14"         # the owner's decision on a smaller context (_agentic_context)
+# The endings of an agentic run (meta.ended_by, agentic/harness.py) after which every request the harness sent
+# came back with the engine's answer, and with it the engine's counts: only then can meta.peak_prompt_tokens hold
+# the prompt of every turn the engine ran. Not wall_clock_cut (the last request never came back), http_error or
+# isolation_error (error rows), and not a missing ending or one the harness does not write (_agentic_context).
+CTX_COUNTED_ENDINGS = ("final_answer", "empty_turn", "token_budget", "length_cut", "engine_abort",
+                       "tool_call_limit", "wall_clock")
+
+
+def _agentic_context(test, row):
+    """The context of an agentic run (agentic_conditions, THE CONTEXT) -> (why, below).
+    why: what makes the run one generated under other limits than the suite's because of its
+    context, in the words of the rule of 2026-12-11 (external audit, 1.4), or None. below: for a
+    run whose context was below the suite's and could not have bound it, {"ctx", "want", "peak",
+    "budget"}; else None.
+    The rule of 1.4: a meta.ctx_warning of any text, or a meta.model_num_ctx or meta.ctx_loaded
+    below the test's num_ctx, or one that cannot be read. THE DECISION OF 2026-12-14 (the owner:
+    a limit is not an error, and a model does not lose its place for a limit that changed
+    nothing): a context BELOW the suite's makes the run one under other limits only when the run
+    could have needed more than it had. The context it had is meta.ctx_loaded - the context the
+    engine reported for the loaded model (/api/ps, bench_v2.ps1) - or meta.model_num_ctx when
+    that is smaller. A row without a readable ctx_loaded is not relaxed: model_num_ctx is what the
+    model package declares, not what was loaded (Ollama loads a model with at most its own largest
+    context, so a package that declares more than that runs with less than it says). The most one
+    turn could have needed is meta.peak_prompt_tokens - the largest prompt the engine counted for
+    one turn of the run - plus the run's token budget, the larger of the test's budget_tokens and
+    the budget the row names: the budget is ONE budget for the whole run, and each request asks
+    for at most what is left of it (agentic/README.md), so a turn's prompt and output together are
+    at most the sum. The context is no other limit only when ALL of these hold; when one does not,
+    or the row does not record what it needs, the wording of 1.4 stays:
+      - ctx_loaded is recorded and readable;
+      - peak_prompt_tokens is a positive whole number;
+      - meta.usage_estimated is recorded and false. The harness sets it when it estimated a turn's
+        OUTPUT count from the text because the engine gave none; such a response may carry no
+        prompt count either, and that prompt is then not in peak_prompt_tokens;
+      - the row is not flagged meta.ctx_truncated_suspect (such a cell is an error before this
+        is asked: score_suite);
+      - meta.ended_by is one of CTX_COUNTED_ENDINGS: every request of the run came back. The last
+        request of a wall_clock_cut run never did, so the engine never counted its prompt, which
+        was longer than every prompt it did count;
+      - eval_count, the output of the whole run, is recorded, not below zero and not above the
+        budget (an engine that did not hold max_tokens may have written more than the budget in
+        one turn);
+      - peak_prompt_tokens + the budget <= the context the run had.
+    The bound takes every turn's prompt to be in peak_prompt_tokens. That holds when every
+    response carried a prompt count: the harness takes one only when usage.prompt_tokens is a
+    whole number, and a turn whose response gave an output count but no prompt count leaves no
+    mark in the row. In the runs this was decided for (Ollama's /v1 endpoint) each of the 156
+    responses carried both counts, and the wrapper records ctx_loaded only for Ollama.
+    A context below the suite's that could not have bound is said in the model's flags
+    (agentic_ctx_below, build_table). A warning without a reading below the suite's (no reading,
+    or a package that declares a LARGER num_ctx) stays other limits, as before. A recorded
+    meta.num_ctx below the test's is not this rule: default_conditions makes it other limits in
+    every suite, and it is asked first."""
+    meta = _meta(row)
+    warned = meta.get("ctx_warning")
+    warned = str(warned).strip() if warned not in (None, False) else ""
+    why = "the wrapper warned about the context of the run (%s)" % clip_middle(warned, 160) if warned else None
+    ctx_want = _count(test.get("num_ctx"))
+    have, loaded = [], None
+    for key in ("model_num_ctx", "ctx_loaded"):
+        v = meta.get(key)
+        if v is None or not ctx_want:
+            continue
+        n = whole(v)
+        if n is None:
+            return why or "a context that cannot be read (meta.%s %r)" % (key, v), None
+        have.append(n)
+        if key == "ctx_loaded":
+            loaded = n
+        if n < ctx_want and why is None:
+            why = "context %d (meta.%s), the suite's is %d" % (n, key, ctx_want)
+    if why is None:
+        return None, None
+    if loaded is None:
+        # no report of the engine on the loaded model: what the package declares is no measurement
+        return why, None
+    ctx = min(have)
+    if ctx >= ctx_want:
+        return why, None
+    peak = _count(meta.get("peak_prompt_tokens"))
+    budget = max([b for b in (_count(test.get("budget_tokens")), row_budget(row)) if b] or [0])
+    spent = whole(row.get("eval_count"))
+    ended = meta.get("ended_by")
+    if (peak is None or not budget or meta.get("usage_estimated") is not False
+            or meta.get("ctx_truncated_suspect") not in (None, False)
+            or not isinstance(ended, str) or ended not in CTX_COUNTED_ENDINGS
+            or spent is None or spent < 0 or spent > budget or peak + budget > ctx):
+        return why, None
+    return None, {"ctx": ctx, "want": ctx_want, "peak": peak, "budget": budget}
+
+
+def agentic_ctx_below(test, row):
+    """For a scored agentic run that is not under other limits: {"ctx", "want", "peak", "budget"}
+    when its context was below the suite's and could not have bound it (_agentic_context, the
+    owner's decision of 2026-12-14), else None. What the model's flags say (build_table)."""
+    if row.get("ok_http") is False or default_conditions(test, row):
+        return None
+    return _agentic_context(test, row)[1]
 
 
 def load_study_suites(bench=None):
@@ -934,6 +1036,10 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
              "foreign":    {what: rows} - rows that cannot be matched to the instance set of the tests
                            file (another set, or none recorded); they are not scored,
              "conditions": {what: rows} - rows generated under other limits than the suite's,
+             "ctx_below":  {"<context>/<the suite's>": {"ctx", "want", "rows", "peak", "budget"}} - scored
+                           rows not under other limits whose context was below the suite's and could not
+                           have bound the run (suite.ctx_below; the owner's decision of 2026-12-14), with
+                           the largest prompt + budget among them,
              "labels":     {sampling label: rows}, "engines": {engine: rows},
              "unknown":    rows whose test id is not in the tests file, "annulled": rows of annulled tests}
     sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row"}
@@ -947,8 +1053,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             raise InputError("suite %s: a row has no model name" % suite.name)
         if split_arms:
             model = "%s [%s]" % (model, row_arm(row))
-        entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "foreign": {}, "conditions": {}, "labels": {},
-                                       "engines": {}, "unknown": 0, "annulled": 0})
+        entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "foreign": {}, "conditions": {}, "ctx_below": {},
+                                       "labels": {}, "engines": {}, "unknown": 0, "annulled": 0})
         tid = row.get("test_id")
         if tid in suite.annulled:
             entry["annulled"] += 1
@@ -1031,6 +1137,14 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 what = suite.conditions(test, row)
                 if what:
                     entry["conditions"][what] = entry["conditions"].get(what, 0) + 1
+                else:
+                    below = suite.ctx_below(test, row)
+                    if below:
+                        held = entry["ctx_below"].setdefault("%d/%d" % (below["ctx"], below["want"]),
+                                                             dict(below, rows=0))
+                        held["rows"] += 1
+                        if below["peak"] + below["budget"] > held["peak"] + held["budget"]:
+                            held.update(peak=below["peak"], budget=below["budget"])
                 kind = suite.stop_kind(test, row)
                 if not is_usable(row):
                     samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row})
@@ -1592,6 +1706,13 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                         why.append(said)
                     else:
                         flags.append(said + " - a suite with weight 0, not part of I")
+                # a context below the suite's that no run could have filled is said, and is no other limit
+                # (the owner's decision of 2026-12-14; _agentic_context)
+                for _, b in sorted((entry.get("ctx_below") or {}).items()):
+                    flags.append("%s: %d scored run(s) had a context of %d, below the suite's %d, and none could have "
+                                 "needed more (largest prompt %d + budget %d = %d tokens) - not other limits, by the "
+                                 "owner's decision of %s" % (suite.name, b["rows"], b["ctx"], b["want"], b["peak"],
+                                                             b["budget"], b["peak"] + b["budget"], CTX_DECISION))
                 if entry["unknown"]:
                     flags.append("%s: %d row(s) name a test that is not in the tests file" % (suite.name, entry["unknown"]))
                 if per[suite.name]["no_answer"]:

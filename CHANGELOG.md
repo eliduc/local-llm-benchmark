@@ -2,6 +2,49 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-14 - Benchmark v2.0: a smaller agentic context is other limits only when the run could have needed more
+
+On the owner's decision, by his base rule: a limit is not an error, and a model does not lose its
+place because of a limit that changed nothing.
+
+- **The rule** (`v2/aggregate.py`, `_agentic_context`). Since the external audit of 2026-12-11
+  (1.4) an agentic run whose context was below the suite's - a warning of the wrapper
+  (`meta.ctx_warning`), or `meta.model_num_ctx` / `meta.ctx_loaded` below the test's `num_ctx` -
+  counted as generated under other limits, and the model was unranked. Now such an agentic
+  context is other limits only when the run could have needed more than it had: the largest
+  prompt the engine counted for one turn (`meta.peak_prompt_tokens`) plus the run's token budget
+  is compared with the context the engine reported for the loaded model (`meta.ctx_loaded`, or
+  `meta.model_num_ctx` when that is smaller). The run stays under other limits, in the words of
+  1.4, when that sum does not fit; when the row records no readable `meta.ctx_loaded` (what a
+  model package declares is not what was loaded); when the largest prompt is not recorded; when
+  the harness estimated a turn's output count (`meta.usage_estimated`); when the engine cut the
+  conversation (`meta.ctx_truncated_suspect`); when the run's ending left a request unanswered
+  or is an error (`meta.ended_by` `wall_clock_cut`, `http_error`, `isolation_error`, or an
+  ending the harness does not write); when its output (`eval_count`) is above the budget; when a
+  context cannot be read; and when the row does not record `meta.ended_by`,
+  `meta.usage_estimated` or `eval_count`. The sum
+  bounds every turn when every response carried its prompt count; the wrapper records
+  `meta.ctx_loaded` only for Ollama. A run whose context is not below
+  the test's is judged as before, and a recorded `meta.num_ctx` below the test's stays other
+  limits in every suite.
+- **The flags**: a context below the suite's that no run could have filled is said in the model's
+  flags (the runs, the context, the largest prompt and the budget) and takes nobody out of the
+  ranking. `v2/pilot_check.py` reads the rule through `aggregate.py`.
+- **The measured case**: a model whose largest context is 40 960 tokens - Ollama loads it with that
+  although the server asks for 65 536 - made the 18 agentic runs of the main run with a largest
+  prompt of 8 929 tokens; 8 929 + 32 000 = 40 929 fit in 40 960. Each of its 156 turns carried
+  the engine's prompt count, no count shrank, and the largest context one turn actually filled
+  (prompt and output) was 12 122 tokens; its 18 rows meet the other conditions above, and the
+  model is ranked.
+- `v2/README.md`, rule 7, and the head of `v2/aggregate.py` state the refinement. Tests:
+  `v2/selftest_aggregate_v2.py`, the section of 1.4 - the case above, a largest prompt of 9 000
+  and of 8 961, a largest prompt that is missing, an estimated output count, a cut conversation,
+  a last request that never came back, an error ending and an ending the harness does not write,
+  every ending that leaves no request unanswered, no `meta.ended_by`, an output count that is
+  missing or above the budget, a `meta.model_num_ctx` of 40 960 without `meta.ctx_loaded`, a
+  context that cannot be read, `model_num_ctx` 4 096 with a prompt of 100, a warning with a
+  larger context, and the flag in the table of a ranked model.
+
 ## 2026-12-13 - Benchmark v2.0 on the page: the tabs «Benchmark 26.12» and «Benchmark 26.09»
 
 On the owner's decision the table of Benchmark v2.0 is published while its run goes on, scored with

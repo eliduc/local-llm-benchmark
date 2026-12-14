@@ -105,7 +105,9 @@ simulated pools before, 14 now); stage two takes league 1 whole; the interval of
 deviations by sqrt(n/(n-1)) and is never narrower than the binomial spread of a suite's pass rate
 (a model that passed every sample had [1, 1]); k and other limits of a suite with weight 0
 decide nothing; a context below the suite's, a wrapper's warning about the context and a run the
-engine's context cut; one reading of the sampling label; a transport failure of another
+engine's context cut (and, by the owner's decision of 2026-12-14, an agentic context below the
+suite's that no run could have filled: no other limit, said in the flags); one reading of the
+sampling label; a transport failure of another
 instance set; the cache's fingerprint of a suite read from two tests files and of the modules
 above bench/v2; the loop detectors of pilot_check.py on a thinking tail and on reads that record
 no path; 1 of 2 long answers is undecided; `--suites ,` is an error; and three repairs of
@@ -4782,6 +4784,69 @@ def part_audit_1211_conditions():
           and "cut by the engine's context" in entry["errors"]["a02"] and not model_of(t, "m")["ranked"],
           "a scored agentic run the engine's context cut is no failed sample: its cell is not scored and the model is "
           "incomplete: %s / %s" % (entry["errors"], model_of(t, "m")["why_unranked"]))
+    # ---- the owner's decision of 2026-12-14: a smaller context is other limits only when the run could have needed more.
+    # The case it was made for: a model whose largest context is 40960, loaded with it although the server asks for
+    # 65536; its largest prompt 8929 tokens, the budget 32000
+    warn = "/api/ps reports the model loaded with context 40960, not 65536"
+    warned = "the wrapper warned about the context of the run (%s)" % warn
+    sm_test = {"id": "a01", "budget_tokens": 32000, "num_ctx": 65536, "max_tool_calls": 20}
+    sm_row = {"model": "m", "test_id": "a01", "sample": 1, "ok_http": True, "response": "Done.", "eval_count": 5000,
+              "meta": {"max_tokens": 32000, "max_tool_calls": 20, "tool_calls": 7, "engine": "ollama", "num_ctx": 65536,
+                       "server_ctx": "65536", "ctx_loaded": "40960", "model_num_ctx": None, "ctx_warning": warn,
+                       "peak_prompt_tokens": 8929, "usage_estimated": False, "ended_by": "final_answer"}}
+
+    def sm(drop=(), **extra):
+        meta = dict(sm_row["meta"], **extra)
+        for key in drop:
+            meta.pop(key, None)
+        return A.agentic_conditions(sm_test, dict(sm_row, meta=meta))
+    said = {"a": sm(), "b": sm(peak_prompt_tokens=9000), "c": sm(drop=("peak_prompt_tokens",)), "d": sm(usage_estimated=True),
+            "e": sm(ctx_truncated_suspect="prompt tokens fell from 9000 to 4000"), "f": sm(ctx_loaded="all"),
+            "f2": sm(drop=("ctx_warning",), ctx_loaded="all"), "edge": sm(peak_prompt_tokens=8960), "over": sm(peak_prompt_tokens=8961),
+            "g": sm(drop=("ctx_warning", "ctx_loaded"), model_num_ctx=4096, peak_prompt_tokens=100),
+            "cut": sm(ended_by="wall_clock_cut"), "larger": sm(ctx_loaded=131072), "d2": sm(drop=("usage_estimated",)),
+            "spent": A.agentic_conditions(sm_test, dict(sm_row, eval_count=33000)),
+            # an ending after which a request was left unanswered, or none recorded, or one the harness does not write
+            "noend": sm(drop=("ended_by",)), "unknown": sm(ended_by="stopped"),
+            "http": A.agentic_conditions(sm_test, dict({k: v for k, v in sm_row.items() if k != "ok_http"},
+                                                       meta=dict(sm_row["meta"], ended_by="http_error"))),
+            "iso": A.agentic_conditions(sm_test, dict({k: v for k, v in sm_row.items() if k != "ok_http"},
+                                                      meta=dict(sm_row["meta"], ended_by="isolation_error"))),
+            # the output of the run not recorded, or not a count
+            "noeval": A.agentic_conditions(sm_test, dict(sm_row, eval_count=None)),
+            "negeval": A.agentic_conditions(sm_test, dict(sm_row, eval_count=-1)),
+            # only the package's declaration, no report of the engine on the loaded model: no measurement
+            "pkg": sm(drop=("ctx_warning", "ctx_loaded"), model_num_ctx=40960), "pkg_w": sm(drop=("ctx_loaded",), model_num_ctx=40960)}
+    ends = dict((e, sm(ended_by=e)) for e in ("final_answer", "empty_turn", "token_budget", "length_cut", "engine_abort",
+                                               "tool_call_limit", "wall_clock"))
+    check(said["a"] is None and said["edge"] is None and all(v is None for v in ends.values())
+          and all(said[k] == warned for k in ("b", "c", "d", "d2", "e", "f", "over", "cut", "larger", "spent", "noend",
+                                              "unknown", "http", "iso", "noeval", "negeval", "pkg_w"))
+          and said["f2"] == "a context that cannot be read (meta.ctx_loaded 'all')"
+          and said["g"] == "context 4096 (meta.model_num_ctx), the suite's is 65536"
+          and said["pkg"] == "context 40960 (meta.model_num_ctx), the suite's is 65536"
+          and A.agentic_ctx_below(sm_test, sm_row) == {"ctx": 40960, "want": 65536, "peak": 8929, "budget": 32000},
+          "agentic, the owner's decision of 2026-12-14: a context of 40960 below the suite's 65536 is no other limit when the "
+          "largest prompt + the budget fit in it (8929 + 32000; 8960 + 32000 exactly) after every ending that leaves no "
+          "request unanswered, and stays one in the old words when they do not (9000, 8961), when the prompt count is "
+          "missing, estimated (or not said to be the engine's) or cut, when a request never came back (wall_clock_cut, an "
+          "error ending, an ending the harness does not write, none recorded), when the output is above the budget or not "
+          "recorded, when only the package declares the context (model_num_ctx 40960, no ctx_loaded), when a context "
+          "cannot be read, for model_num_ctx 4096 with a prompt of 100, and for a warning without a smaller context: "
+          "%s / %s" % (said, ends))
+    ag = A.Suite("agentic", [dict(sm_test, id="a%02d" % i) for i in range(1, 4)], lambda t, r: (True, "constructed"),
+                 lambda t, r: None, conditions=A.agentic_conditions, ctx_below=A.agentic_ctx_below)
+    rows = []
+    for i in range(1, 4):
+        for k in (1, 2, 3):
+            rows.append(dict(sm_row, test_id="a%02d" % i, sample=k, meta=dict(sm_row["meta"], peak_prompt_tokens=8000 + 100 * i + k)))
+    rows[-1]["meta"]["peak_prompt_tokens"] = 8929
+    t = A.build_table([ag], {"agentic": rows})
+    flag = ("agentic: 9 scored run(s) had a context of 40960, below the suite's 65536, and none could have needed more "
+            "(largest prompt 8929 + budget 32000 = 40929 tokens) - not other limits, by the owner's decision of 2026-12-14")
+    check(model_of(t, "m")["ranked"] and flag in model_of(t, "m")["flags"] and ("- m: " + flag) in A.render_markdown(t),
+          "agentic: a model whose smaller context could not have bound any run is ranked, and its flags say so: %s / %s"
+          % (model_of(t, "m")["why_unranked"], model_of(t, "m")["flags"]))
     # ---- 1.5: a suite with weight 0 decides nothing
     a, b = make_suite("a", 6), make_suite("b", 6)
     rows = {"a": make_rows("k5", a, all_pass(a, k=5), k=5) + make_rows("budget", a, all_pass(a)),
