@@ -1318,8 +1318,8 @@ and the main run of this season was run on it; the owner decided on
 (`bench/v2/README.md`, "The task sets of this run").
 
 **What may leave the workstation** (`bench/v2/README.md`, "Seeds", is the one account of this
-for the five suites): `tests.json` goes to the GPU box, because a run needs it, and nowhere
-else until the season is rotated; `harness.py` goes there with it and is part of the open
+for the five suites): `tests.json` goes to the GPU box (since 2026-12-14 also to a second GPU machine of the owner,
+`bench/v2/README.md`), because a run needs it, and nowhere else until the season is rotated; `harness.py` goes there with it and is part of the open
 part of the suite - it holds nothing of the live set; `bench/v2/seed_live.txt` and `ref/`
 never leave the workstation (one disclosure of the seed's value, on 2026-12-06, is on record
 in that README); the result

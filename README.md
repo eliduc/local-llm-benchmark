@@ -30,22 +30,28 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
     python -B run_public_checks.py            17 checks, half an hour to more than an hour
     python -B run_public_checks.py --quick    10 checks, two to six minutes
 
-**Status on 2026-12-10.**
+**Status on 2026-12-14.**
 
-- The published tables on the site are protocol v4.1 (the tab «Benchmark 26.09» of the page since
-  2026-12-13). The table of Benchmark v2.0 goes on the tab «Benchmark 26.12» while its run goes on,
-  scored with the present checkers and to be scored again under the new rule (`v2/README.md`).
-  An external audit of this repository (2026-12-11) led to protocol v4.2: graders, runners,
-  the v2.0 checkers and aggregation, and the publication chain were corrected. All stored
-  answers were graded again under v4.2 on 2026-12-12; no verdict, score or place of the
-  published tables moved (`METHODOLOGY.md` 3.6). The site shows v4.2 from its next build.
-  The corrected runners reach the GPU machine after the present run of Benchmark v2.0.
+- The published tables on the site are protocol v4.2: the tab «Benchmark 26.09» of the page
+  (since 2026-12-13) holds them. An external audit of this repository (2026-12-11) led to
+  protocol v4.2: graders, runners, the v2.0 checkers and aggregation, and the publication chain
+  were corrected. All stored answers were graded again under v4.2 on 2026-12-12; no verdict,
+  score or place of the published tables moved (`METHODOLOGY.md` 3.6). The corrected runners
+  reach the GPU machine after the present run of Benchmark v2.0.
 - Benchmark v2.0 (`v2/`): a pilot ran on 2026-12-09 - three models, five suites, 347
   result rows. Its gate (`v2/pilot_check.py`) said NOT OK for every suite, in four of them
   for the ceiling. The owner decided that the ceiling verdict does not block the main run of
-  the present suites, and approved the main run of a pool of models. That run started on
-  2026-12-09 with text, reasoning and long-context code. It is paused since 2026-12-10: the
-  second video card of the GPU machine was lost. Coding and agentic have not started in it.
+  the present suites, and approved the main run of a pool of 15 models (`v2/pool.json`). That
+  run started on 2026-12-09 with text, reasoning and long-context code; coding and agentic
+  followed. On 2026-12-14, 7 of the 15 models have run all five suites and have a place on the
+  tab «Benchmark 26.12», scored with the present checkers and to be scored again under the new
+  rule (`v2/README.md`). The second video card of the GPU machine has been lost more than once during
+  the run; since 2026-12-14, by the owner's decision, the coding suite of the remaining models
+  runs on a second GPU machine of his, with other cards, and the agentic suite waits for the
+  card. The live task sets were copied to that machine for it (`v2/README.md`, "What may leave
+  the workstation"). The runner there differs from the one in this repository in two places
+  that only read environment variables - the names of its cards for the record of a row, and
+  the path of its Ollama program; they come here with the runner fixes after the run.
 - In these files since 2026-12-09: five coding families widened and two prompt texts
   repaired (the fingerprints of the coding sets changed); agentic tasks ag05 and ag06
   widened; harness 1.8; a privacy gate in front of every publication. Three runner scripts
@@ -55,7 +61,8 @@ clean clone (Python 3.14 on Windows, standard library only; "Running the selftes
   concrete answer that is wrong in substance. Another wording of the right answer is not an
   error. Running into a token or time limit is not an error: the limit is doubled, then
   quadrupled, then the owner is asked. The checkers in this repository still apply the
-  previous rule: an unfinished generation fails.
+  previous rule: an unfinished generation fails. The plan of the new rule's build was approved
+  on 2026-12-14; the page keeps the present checkers until the new rule is built and checked.
 
 **Named in the documents, not in this repository** (a pointer to one leads nowhere in a clone).
 

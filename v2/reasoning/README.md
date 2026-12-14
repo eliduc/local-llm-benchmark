@@ -63,7 +63,8 @@ A file is pure ASCII: `{"suite": "reasoning", "benchmark": "v2.0", "seed": ..., 
 - A copy of this directory without `tests.json`, `ref/` and `seed_live.txt` is the publishable part:
   `selftest.py`, `crosscheck.py` and the checker's command line work there on `tests_public.json`.
 - What may leave the workstation (`bench/v2/README.md`, "Seeds", is the one account of this for the
-  five suites): `tests.json` goes to the GPU machine, because the runner reads it, and nowhere else;
+  five suites): `tests.json` goes to the GPU machine (since 2026-12-14 also a second one: `v2/README.md`, "What may leave the workstation"),
+because the runner reads it, and nowhere else;
   `seed_live.txt` and `ref/` - which holds every answer of the live set - never leave the
   workstation; the rows of live runs are not published until the season is rotated.
 

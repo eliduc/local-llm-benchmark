@@ -2,6 +2,17 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-14 - Documents: the state of the run; the live sets also on a second GPU machine
+
+- `README.md`, "Status": brought to 2026-12-14 - the published tables are protocol v4.2; of the
+  15 models of the main run of Benchmark v2.0, 7 have a place on the tab «Benchmark 26.12»;
+  since 2026-12-14 the coding suite of the remaining models runs on a second GPU machine of the
+  owner, whose runner differs from the one here only in reading two environment variables (the
+  names of its cards, the path of its Ollama program); the plan of the new rule was approved.
+- `v2/README.md` ("What may leave the workstation") and the READMEs of the five suites: by the
+  owner's decision of 2026-12-14 the live `tests.json` also went to that second GPU machine; the
+  same rules hold there.
+
 ## 2026-12-14 - Page: easier to read (no number changed)
 
 On the owner's request the page was made easier to read; no number, place, league, interval or

@@ -58,7 +58,8 @@ An instance file: `{"suite": "text", "benchmark": "v2.0", "seed": ..., "set": "p
   `ref/` and `ref_public/` hold reference answers and wrong answers only (plus the forwarder
   `ref/solve.py`).
 - What may leave the workstation (`bench/v2/README.md`, "Seeds", is the one account of this for the
-  five suites): `tests.json` goes to the GPU machine, because the runner reads it, and nowhere else;
+  five suites): `tests.json` goes to the GPU machine (since 2026-12-14 also a second one: `v2/README.md`, "What may leave the workstation"),
+because the runner reads it, and nowhere else;
   `seed_live.txt` and `ref/` never leave the workstation; the rows of live runs are not published
   until the season is rotated.
 

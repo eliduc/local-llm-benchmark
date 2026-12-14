@@ -69,7 +69,7 @@ fingerprint is computed over the tests and cannot be part of them.)
 
 What may be published without giving the live tasks away: `gen.py`, the `lc_*.py` modules,
 `checker.py`, `selftest.py`, this file, `tests_public.json` and `ref_public/`. What gives them
-away: `tests.json`, `ref/` and `seed_live.txt`. Of these, `tests.json` goes to the GPU machine,
+away: `tests.json`, `ref/` and `seed_live.txt`. Of these, `tests.json` goes to the GPU machine (since 2026-12-14 also a second one: `v2/README.md`, "What may leave the workstation"),
 because the runner reads it, and nowhere else; `seed_live.txt` and `ref/` never leave the
 workstation; the rows of live runs are not published until the season is rotated
 (`bench\v2\README.md`, "Seeds", is the one account of this for the five suites).

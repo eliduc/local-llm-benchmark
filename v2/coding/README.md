@@ -148,7 +148,8 @@ the same generator from two seeds.
 What may be published without giving the live tasks away: `gen.py`, `tasks/`, `lib/`,
 `checker.py`, `selftest.py`, this file, `tests_public.json` and the three `*_public`
 directories. What gives them away: `tests.json`, `ref/`, `wrong/`, `accept/` and `seed_live.txt`.
-Of these, `tests.json` goes to the GPU machine, because the runner reads it, and nowhere else;
+Of these, `tests.json` goes to the GPU machine (since 2026-12-14 also a second one: `v2/README.md`, "What may leave the workstation"),
+because the runner reads it, and nowhere else;
 `seed_live.txt`, `ref/`, `wrong/` and `accept/` never leave the workstation; the rows of live
 runs are not published until the season is rotated (`bench\v2\README.md`, "Seeds", is the one
 account of this for the five suites).

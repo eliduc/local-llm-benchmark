@@ -546,13 +546,13 @@ particular live set.
 | | where it may go |
 |---|---|
 | the generators, checkers, selftests, READMEs, the agentic harness (`agentic/harness.py`), the public seed, `tests_public.json`, `ref_public/` (coding also `wrong_public/`, `accept_public/`) | anywhere: this is the open part. Anyone can rebuild `tests_public.json`, inspect it and run a model on it; `aggregate.py --public` scores such rows. (To the GPU machine, of all this, only the harness is copied: the rule of that copy - `DEPLOY.md`, section 1 - keeps the rest on the workstation, where grading is done. That is a rule about one copy, not a secrecy of these files) |
-| the live `tests.json` of each suite | to the GPU machine, because the runs need them - the agentic harness, a program that holds no task, goes there with them - and nowhere else until the season is rotated |
+| the live `tests.json` of each suite | to the GPU machine, because the runs need them - the agentic harness, a program that holds no task, goes there with them - and nowhere else until the season is rotated. Since 2026-12-14, by the owner's decision, also to a second GPU machine of his, on which the coding suite of the main run goes on while a card of the first one is lost; the same rules hold there (the rows come back to the workstation and are not published) |
 | `seed_live.txt`; `ref/` of every suite; coding's `wrong/` and `accept/`; anything else that holds expected answers of the live set | never leave the workstation. The GPU machine does not need them: the runners read `tests.json` only (the agentic harness runs the hidden tests that file itself carries), and the five checkers and `aggregate.py` run on the workstation |
 | the result rows of live runs (`results_v2_*.jsonl`) and the transcripts of the agentic suite | come back from the GPU machine to the workstation and are not published until the season is rotated: a row carries a model's answer to a live task - an agentic row the files of the live repository it changed - and the task can be read from it |
 | the table (`v2_table.md` / `.json`: scores, intervals, leagues, cost) | published: since 2026-12-13 on the tab «Benchmark 26.12» of the page. Before a copy, `publish_gate.py` compares the text of that tab with the live sets and with the rows and transcripts of the run (the folders the variable `BENCH_V2_SOURCES` names) and refuses a tab that shares a run of text with them |
 
 A live `tests.json` that sits on the GPU machine holds the hidden cases and expected values of
-its tasks, as every tests file of this benchmark does; that is why it goes there and nowhere
+its tasks, as every tests file of this benchmark does; that is why it goes there - to the GPU machines of the run - and nowhere
 else. Nothing in this folder copies or publishes anything; whoever copies files to the GPU
 machine or builds a page applies this table (`bench\_staging_runners_v2\DEPLOY.md` is the
 description of the copy).
