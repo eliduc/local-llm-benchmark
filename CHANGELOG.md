@@ -2,6 +2,15 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-14 - Page: the two benchmarks are called only «Benchmark 26.12» and «Benchmark 26.09»
+
+On the owner's request the page and the PDF name the two benchmarks only by the names of their
+tabs: the words "Benchmark v2.0" are gone from the subtitle of «Benchmark 26.12», from its note
+on provisional scores, from the line on top of «Benchmark 26.09» and from the third statement
+of the PDF's banner ("Benchmark 26.12 (новые задачи, ...)"); "the v2 runners" in the note on GPU
+placement became "the new runners". The repository keeps the name Benchmark v2.0 for the code
+in `v2/`. No number changed; `selftest_aggregate.py` checks the new wording.
+
 ## 2026-12-14 - Documents: the state of the run; the live sets also on a second GPU machine
 
 - `README.md`, "Status": brought to 2026-12-14 - the published tables are protocol v4.2; of the

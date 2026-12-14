@@ -310,7 +310,7 @@ STRINGS = {
     # ---- the two benchmarks, since 2026-12-13: the tab "Benchmark 26.12" (Benchmark v2.0) and the tab
     # "Benchmark 26.09" (everything the page showed before). The names of the tabs are the same in both languages.
     "btabs_aria": ("Бенчмарки", "Benchmarks"),
-    "v2_sub": ("новые задачи — Benchmark v2.0", "new tasks — Benchmark v2.0"),
+    "v2_sub": ("новые задачи", "new tasks"),
     # (2026-12-14) a short lead: the weights stand once, in the formula under it; that the places are computed again
     # after every model is said in the notes (v2_n_places)
     "v2_lead": ("Пять наборов задач — кодинг, ризонинг, текст, длинный контекст с кодом и агентные; у каждой задачи не "
@@ -324,8 +324,8 @@ STRINGS = {
                   "там прежний набор задач и модели, проверенные на нём.",
                   "To pick a model by GPU memory, see the tab <a href=\"#b2609\">Benchmark 26.09</a>: the earlier task set "
                   "and the models run on it."),
-    "b09_intro": ("Прежний набор задач. Новый, Benchmark v2.0, — на вкладке <a href=\"#b2612\">Benchmark 26.12</a>.",
-                  "The earlier task set. The new one, Benchmark v2.0, is on the tab <a href=\"#b2612\">Benchmark 26.12</a>."),
+    "b09_intro": ("Прежний набор задач. Новый — на вкладке <a href=\"#b2612\">Benchmark 26.12</a>.",
+                  "The earlier task set. The new one is on the tab <a href=\"#b2612\">Benchmark 26.12</a>."),
     # (2026-12-14) one line under the table: what the shading, the interval and k mean (the same words as the tooltips)
     "v2_legend": ("<b>Лига 1</b> (строки с фоном) — лидеры (наибольший I) и все модели, которых данные от них не "
                   "отделяют. <b>95% интервал</b> — бутстреп по задачам: насколько I может сдвинуться при другой выборке "
@@ -383,10 +383,10 @@ STRINGS = {
                      "conditions; the speed under the same conditions has not been measured yet."),
     "v2_cost_aria": ("Длина ответа и время на задачу по наборам", "Output length and time per task, by suite"),
     "v2_notes_h": ("Как читать эту таблицу", "How to read this table"),
-    "v2_n_rule": ("<b>Подсчёт предварительный.</b> Баллы посчитаны нынешними проверками Benchmark v2.0. Таблица будет "
+    "v2_n_rule": ("<b>Подсчёт предварительный.</b> Баллы посчитаны нынешними проверками. Таблица будет "
                   "пересчитана по правилу владельца бенчмарка: ошибка — только конкретный ответ, неверный по существу; обрыв "
                   "генерации по лимиту токенов или времени и верный ответ в другой формулировке ошибкой не считаются.",
-                  "<b>The scores are provisional.</b> They were computed with the current checkers of Benchmark v2.0. The "
+                  "<b>The scores are provisional.</b> They were computed with the current checkers. The "
                   "table will be scored again under the rule of the benchmark's owner: an error is only a concrete answer "
                   "that is wrong in substance; a generation cut off by the token or time limit and a correct answer in other "
                   "words are not errors."),
@@ -484,7 +484,7 @@ EN_OF = {
                    "affects a place and never breaks a tie. It was measured under different conditions (one GPU or two "
                    "over OCuLink, with and without MTP speculative decoding, different engines), so across models it "
                    "compares only roughly. The mark 1 GPU / 2 GPUs tells on how many GPUs the run went: {placement}"),
-    "placement_who": ("the v2 runners record the placement in the result row (meta.devices); the runners that wrote the "
+    "placement_who": ("the new runners record the placement in the result row (meta.devices); the runners that wrote the "
                       "corpus did not"),
     "placement_none": "no row of these tables records the placement",
     "placement_some": "in these tables the placement is recorded for {n} of {total} rows; a row without the mark has none recorded",

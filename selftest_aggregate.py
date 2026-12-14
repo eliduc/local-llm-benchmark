@@ -3837,7 +3837,7 @@ def test_page(root, data, code, out, meta):
     # counted in the markup: the i18n block of a redesigned page holds each Russian tooltip once more, as the key of its English twin
     mk = re.sub(r'(?s)<script id="i18n" type="application/json">.*?</script>', "", html)
     check("с протокола v2" not in html and len(mats) == 3 and n_tag == 3 and mk.count(said) == 3
-          and mk.count("размещение записывают в строку результата раннеры v2 (meta.devices); раннеры, которыми собран корпус, его не записывали") == 3,
+          and mk.count("размещение записывают в строку результата новые раннеры (meta.devices); раннеры, которыми собран корпус, его не записывали") == 3,
           "the tok/s header of each matrix says who writes the GPU placement and how many rows of THIS page carry it (%d of %d) - "
           "not 'the runner records it since protocol v2' (old: that phrase, on a page whose corpus rows record none)" % (n_tag, n_rows))
     check("с протокола v2" not in open(bc, encoding="utf-8").read(),
@@ -4004,7 +4004,7 @@ def test_page(root, data, code, out, meta):
         check(re.search(r"\b\d+–\d+\b", txt) is not None and "прервана движком" in txt and "по длине" in txt,
               "PDF: tied models share a place range, and the legend names the three kinds of unfinished generation")
         flat_pdf = re.sub(r"\s+", " ", txt)
-        check("с протокола v2" not in flat_pdf and "размещение записывают в строку результата раннеры v2" in flat_pdf
+        check("с протокола v2" not in flat_pdf and "размещение записывают в строку результата новые раннеры" in flat_pdf
               and ("размещение записано у %d из %d строк" % (n_tag, n_rows)) in flat_pdf,
               "PDF: the legend says who writes the GPU placement and how many rows carry it, not 'since protocol v2' "
               "(old: 'если раннер это записал (с протокола v2)')")
@@ -5510,7 +5510,7 @@ console.log(JSON.stringify({rows:q.cases.map(c=>computeIntegral(q.MD,Object.keys
           "the status line stands above the folds and says how many models share the top group, each family counted once; the three "
           "statements of the old banner (one generation per cell at temperature 0.2; the top groups; Benchmark v2.0) are printed by the "
           "build and stand in the PDF")
-    check(bruns == 0 and "Benchmark v2.0 — новые задачи, не менее 3 генераций на ячейку — подготовлен и ещё не запускался" in b3,
+    check(bruns == 0 and "Benchmark 26.12 — новые задачи, не менее 3 генераций на ячейку — подготовлен и ещё не запускался" in b3,
           "... and that Benchmark v2.0 is prepared and has not been run - while the data directory holds no results_v2_* file")
     d3v = os.path.join(root, "r3_data_v2run")
     shutil.copytree(d3, d3v)
