@@ -250,6 +250,19 @@ STRINGS = {
     # (2026-12-14) the date and the PDF are those of Benchmark 26.09; the footer says so on both tabs
     "footer": ("Протокол подсчёта {proto} · данные Benchmark 26.09 от {date} · <a href=\"benchmark_combined_report.pdf\">PDF-версия Benchmark 26.09</a>",
                "Scoring protocol {proto} · Benchmark 26.09 data as of {date} · <a href=\"benchmark_combined_report.pdf\">PDF of Benchmark 26.09 (in Russian)</a>"),
+    # (2026-12-16) the privacy note, the target of the address #privacy (the sign-in through Google names it)
+    "priv": ("<b>Конфиденциальность.</b> Сайт открыт только по приглашению: вход проверяет Cloudflare Access — по коду, "
+             "присланному на почту, или через аккаунт Google. При входе Cloudflare узнаёт ваш адрес почты (при входе через "
+             "Google — ещё имя из профиля Google), ставит в браузер cookie с отметкой о входе и записывает вход в свой журнал "
+             "(почта, время, IP-адрес); всё это нужно только для проверки доступа. Сам сайт cookie не ставит, счётчиков и "
+             "аналитики не подключает, сведений о посетителях не собирает и никому не передаёт; в браузере страница хранит "
+             "лишь выбранные вами настройки вида. С вопросами обращайтесь к владельцу сайта, от которого получили приглашение.",
+             "<b>Privacy.</b> This site is open by invitation only: Cloudflare Access checks every sign-in, with a code sent "
+             "by e-mail or with a Google account. At sign-in Cloudflare learns your e-mail address (with Google, also the name "
+             "in your Google profile), sets a cookie that marks you as signed in and records the sign-in in its log (e-mail, "
+             "time, IP address); all of this serves only to check access. The site itself sets no cookies, runs no counters "
+             "or analytics, collects nothing about its visitors and passes nothing on; in your browser the page keeps only the "
+             "display settings you chose. Questions go to the owner of the site who sent you the invitation."),
 
     # ---- the key (legend); [cond] items are printed only when the page has such cells
     "k_cells": ("Ячейки", "Cells"),

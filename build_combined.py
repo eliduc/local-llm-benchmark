@@ -2197,6 +2197,7 @@ i.na::before{content:"\00B7";content:"\00B7" / "";color:var(--slate)}
 .test.flash{background:var(--mist)}
 footer{border-top:1px solid var(--frost);margin-top:48px}
 footer .wrap{padding-top:16px;padding-bottom:32px;font-size:13px;color:var(--slate)}
+footer .priv{margin:12px 0 0;max-width:72ch;line-height:1.5}
 #tip{position:absolute;z-index:20;max-width:320px;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font-size:13px;line-height:1.4;white-space:pre-line}
 #tip[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
@@ -2388,7 +2389,7 @@ __DESCS__
 </section>
 </section><!-- /tab-b2609 -->
 </main>
-<footer><div class="wrap" data-i18n-html="footer">@@!footer@@</div></footer>
+<footer><div class="wrap"><div data-i18n-html="footer">@@!footer@@</div><p id="privacy" class="priv" data-i18n-html="priv">@@!priv@@</p></div></footer>
 <div id="tip" role="tooltip" hidden></div>
 <script id="i18n" type="application/json">__I18N__</script>
 <script id="mdata" type="application/json">__MODELS__</script>
