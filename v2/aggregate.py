@@ -908,10 +908,16 @@ def agentic_cut_counted(test, row):
          counted plus the run's budget fits in it, with peak_prompt_tokens, meta.usage_estimated
          (false), meta.ended_by (CTX_COUNTED_ENDINGS) and eval_count (not above the budget)
          recorded.
-    An engine that counted only the part of a prompt it had not cached would show falls between
-    turns; the harness checks for a fall first on every turn and keeps the first of its
-    suspicions, so such counts stand under 1. A counted run is said in the model's flags
-    (build_table), with the context, the largest prompt and the budget."""
+    The rule rests on what llama-server does, and the row cannot show all of it: the harness keeps
+    only the FIRST suspicion of a run, so a count that fell on a later turn, after an earlier turn
+    already carried the ratio wording, leaves no mark in the row. An engine that counted only the
+    part of a prompt it had not cached would show such falls, and its largest count would be below
+    the largest prompt. llama-server counts the whole prompt, the cached part too (in the runs
+    this was decided for, the prompt counts of a run add up to several times its largest one,
+    as counts that include the cache do), and a prompt longer than its context is refused with
+    an error (meta.ended_by http_error, not one of CTX_COUNTED_ENDINGS), never cut. A counted run
+    is said in the model's flags (build_table), with the context, the largest prompt and the
+    budget."""
     meta = _meta(row)
     flag = meta.get("ctx_truncated_suspect")
     if not isinstance(flag, str) or CUT_RATIO_WORDING.fullmatch(flag.strip()) is None:

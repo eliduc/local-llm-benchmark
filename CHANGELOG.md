@@ -44,15 +44,18 @@ error): the flag of a cut stands only if the request could have reached the wind
   fills the context exactly and one token more; a count that fell, another wording, both
   wordings in one flag, no flag; Ollama, no engine, an engine spelled otherwise; `server_ctx`
   missing, unreadable or 0; `num_ctx` below the sum, equal to it (it decides, below
-  `server_ctx`), unreadable or not recorded; an estimated or unrecorded output count, no
-  largest prompt, `wall_clock_cut`, an error ending, no ending, an output above the budget, at
-  the budget or not recorded; the rule of 2026-12-14 with a counted flag and with flags that
-  stand; and a table in which four counted runs are scored and said in the flags while an
-  Ollama run with the same flag, and a run whose count fell next to a counted one, keep their
-  cells errors.
+  `server_ctx`), unreadable, recorded as 0, empty or false, or not recorded; an estimated or
+  unrecorded output count, no largest prompt, `wall_clock_cut`, an error ending, no ending, an
+  output above the budget, at the budget or not recorded; the rule of 2026-12-14 with a counted
+  flag and with flags that stand; a table in which four counted runs are scored and said in the
+  flags while an Ollama run with the same flag, and a run whose count fell next to a counted
+  one, keep their cells errors; and the pilot check, for which a counted run is no reason while
+  the same flag on an Ollama row is. The numbers of the tests are made up.
+- **The pilot check** (`v2/pilot_check.py`, the rule "context") counts only a flag that
+  stands: a counted run is scored, and its flag is no reason either (`v2/README.md`).
 - Not changed: the harness, which still writes the flag, and the agentic checker, which still
-  prints a warning for every flagged row. `v2/pilot_check.py` also counts a flag on a scored
-  sample as a reason of the pilot check, whatever this rule says of it.
+  prints a warning for every flagged row. `v2/agentic/README.md` now says that a run this rule
+  counts is valid and is not to be removed from the results file.
 
 ## 2026-12-14 - Page: the two benchmarks are called only «Benchmark 26.12» and «Benchmark 26.09»
 

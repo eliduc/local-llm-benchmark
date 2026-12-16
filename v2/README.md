@@ -452,7 +452,9 @@ with no verdict; external audit 1.7):
   plain threshold, agreed with the external auditor on 2026-12-09;
 - **context** - the prompt tokens the engine counted plus the budget exceed the context of the
   test (rows carry the engine's count in `meta.prompt_tokens`), or an agentic run is flagged
-  as cut by the engine, or - since 2026-12-11 (external audit, 1.4) - the largest prompt of a
+  as cut by the engine and the flag stands (rule 7: since 2026-12-16 a flagged run of
+  llama.cpp that could not have reached the window is no cut and no reason here), or - since
+  2026-12-11 (external audit, 1.4) - the largest prompt of a
   turn of an agentic run (`meta.peak_prompt_tokens`) is above the context of the test: the
   run had a larger context than the suite's. Not measured, and so a reason too: a task for which no row of any
   pilot model carries the engine's count; a pilot model without a count of its own for a task

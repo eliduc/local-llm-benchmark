@@ -4175,6 +4175,22 @@ def part_pilot():
           and any(r.startswith("incomplete: %s - " % rows[2]["model"]) for r in rep["reasons"]),
           "ctx_truncated_suspect is a reason, and since 2026-12-11 the cell of that run is not scored, so its model is incomplete: %s"
           % rep["reasons"])
+    # ... but not a flag that is no cut by the owner's decision of 2026-12-16 (aggregate.agentic_cut_counted): a run of
+    # llama.cpp flagged for a prompt count far below the text sent, whose largest prompt + budget (2600 + 1000) fit in the
+    # context the server was started with (4000), is scored like any other run - no reason of the pilot check either.
+    # The same flag on an Ollama row stands, and is a reason as before
+    lc = dict(engine="llama.cpp", server_ctx=4000, usage_estimated=False, ended_by="final_answer")
+    plain = verdict(ag, agentic_rows(lambda r: 9, **lc))
+    rows = agentic_rows(lambda r: 9, **lc)
+    rows[2]["meta"]["ctx_truncated_suspect"] = "300 prompt tokens reported for a conversation of 5000 characters"
+    rep = verdict(ag, rows)
+    rows[2]["meta"]["engine"] = "ollama"
+    rep_o = verdict(ag, rows)
+    check(rep["reasons"] == plain["reasons"] and not any(r.startswith("context:") for r in rep["reasons"])
+          and any(r.startswith("context: 1 run(s) are flagged ctx_truncated_suspect") for r in rep_o["reasons"])
+          and any(r.startswith("incomplete: %s - " % rows[2]["model"]) for r in rep_o["reasons"]),
+          "a flagged run of llama.cpp that could not have reached the window is no reason of the pilot check (2026-12-16); "
+          "the same flag on an Ollama row is: %s / %s / %s" % (plain["reasons"], rep["reasons"], rep_o["reasons"]))
     # A run cut at the token budget whose TOOL CALLS went round in circles is a loop, not an answer the budget
     # cut. (Until 2026-12-08 only the final message of a run was looked at, so every agentic run cut at the
     # budget counted against the budget - fourth external review, 3.6.)
@@ -4851,23 +4867,23 @@ def part_audit_1211_conditions():
           "agentic: a model whose smaller context could not have bound any run is ranked, and its flags say so: %s / %s"
           % (model_of(t, "m")["why_unranked"], model_of(t, "m")["flags"]))
     # ---- the owner's decision of 2026-12-16: the flag of a cut stands only if the request could have reached the window.
-    # The case it was made for: a model served by llama.cpp, started with a context of 65536, whose prompt counts are far
-    # below the text sent (its chat template leaves out the prose of a turn that calls a tool); largest prompt 9113,
-    # budget 32000
-    ratio = "3979 prompt tokens reported for a conversation of 37517 characters"
-    fell = "prompt tokens fell from 9113 to 4000 between turns"
+    # The kind of case it was made for (the numbers are made up, of the same size): a model served by llama.cpp, started
+    # with a context of 65536, whose prompt counts are far below the text sent (its chat template leaves out the prose of a
+    # turn that calls a tool); largest prompt 9100, budget 32000
+    ratio = "3600 prompt tokens reported for a conversation of 36000 characters"
+    fell = "prompt tokens fell from 9100 to 4000 between turns"
     cc_test = {"id": "a01", "budget_tokens": 32000, "num_ctx": 65536, "max_tool_calls": 20}
-    cc_row = {"model": "m", "test_id": "a01", "sample": 1, "ok_http": True, "response": "Done.", "eval_count": 31717,
+    cc_row = {"model": "m", "test_id": "a01", "sample": 1, "ok_http": True, "response": "Done.", "eval_count": 31500,
               "meta": {"max_tokens": 32000, "max_tool_calls": 20, "tool_calls": 20, "engine": "llama.cpp", "num_ctx": 65536,
-                       "server_ctx": "65536", "peak_prompt_tokens": 9113, "usage_estimated": False,
+                       "server_ctx": "65536", "peak_prompt_tokens": 9100, "usage_estimated": False,
                        "ended_by": "tool_call_limit", "ctx_truncated_suspect": ratio}}
 
-    def cc(drop=(), eval_count=31717, **extra):
+    def cc(drop=(), eval_count=31500, **extra):
         meta = dict(cc_row["meta"], **extra)
         for key in drop:
             meta.pop(key, None)
         return A.agentic_cut_counted(cc_test, dict(cc_row, eval_count=eval_count, meta=meta))
-    counted = {"engine": "llama.cpp", "ctx": 65536, "peak": 9113, "budget": 32000}
+    counted = {"engine": "llama.cpp", "ctx": 65536, "peak": 9100, "budget": 32000}
     said = {"a": cc(), "edge": cc(peak_prompt_tokens=33536), "padded": cc(ctx_truncated_suspect=" %s " % ratio),
             # 1. the wording: a count that fell always stands; so does any other text, or none
             "fell": cc(ctx_truncated_suspect=fell), "other": cc(ctx_truncated_suspect="the engine cut the conversation"),
@@ -4875,10 +4891,12 @@ def part_audit_1211_conditions():
             "none": cc(drop=("ctx_truncated_suspect",)),
             # 2. the engine: Ollama cuts silently and reports the count after the cut
             "ollama": cc(engine="ollama"), "noengine": cc(drop=("engine",)), "Llama": cc(engine="LLAMA.CPP"),
-            # 3. the context: server_ctx missing or unreadable; num_ctx recorded too - the smaller one decides
+            # 3. the context: server_ctx missing or unreadable; num_ctx recorded too - the smaller one decides, and one that
+            #    is recorded but no positive whole number (0, empty, false) cannot be read
             "nosrv": cc(drop=("server_ctx",)), "badsrv": cc(server_ctx="64k"), "zerosrv": cc(server_ctx=0),
-            "num_small": cc(num_ctx=40960), "num_fits": cc(num_ctx=41113), "num_over": cc(num_ctx=41112),
-            "srv_small": cc(server_ctx="41112"), "num_bad": cc(num_ctx="all"), "nonum": cc(drop=("num_ctx",)),
+            "num_small": cc(num_ctx=40960), "num_fits": cc(num_ctx=41100), "num_over": cc(num_ctx=41099),
+            "srv_small": cc(server_ctx="41099"), "num_bad": cc(num_ctx="all"), "num_zero": cc(num_ctx=0),
+            "num_empty": cc(num_ctx=""), "num_false": cc(num_ctx=False), "nonum": cc(drop=("num_ctx",)),
             # 4. what the bound needs
             "est": cc(usage_estimated=True), "noest": cc(drop=("usage_estimated",)), "nopeak": cc(drop=("peak_prompt_tokens",)),
             "wall": cc(ended_by="wall_clock_cut"), "http": cc(ended_by="http_error"), "noend": cc(drop=("ended_by",)),
@@ -4887,18 +4905,18 @@ def part_audit_1211_conditions():
             # 5. the largest prompt + the budget above the context
             "over": cc(peak_prompt_tokens=33537)}
     stand = ("fell", "other", "both", "true", "none", "ollama", "noengine", "Llama", "nosrv", "badsrv", "zerosrv", "num_small",
-             "num_over", "srv_small", "num_bad", "est", "noest", "nopeak", "wall", "http", "noend", "spent", "noeval",
-             "negeval", "over")
+             "num_over", "srv_small", "num_bad", "num_zero", "num_empty", "num_false", "est", "noest", "nopeak", "wall", "http",
+             "noend", "spent", "noeval", "negeval", "over")
     check(said["a"] == counted and said["padded"] == counted and said["atbudget"] == counted and said["nonum"] == counted
-          and said["edge"] == dict(counted, peak=33536) and said["num_fits"] == dict(counted, ctx=41113)
+          and said["edge"] == dict(counted, peak=33536) and said["num_fits"] == dict(counted, ctx=41100)
           and all(said[k] is None for k in stand),
           "agentic, the owner's decision of 2026-12-16: a run of llama.cpp flagged for a prompt count far below the text "
-          "sent is no cut when its largest prompt + the budget fit in the context it had (9113 + 32000 in 65536; 33536 + "
-          "32000 exactly; num_ctx 41113 below server_ctx decides), and the flag stands for a count that fell or any other "
+          "sent is no cut when its largest prompt + the budget fit in the context it had (9100 + 32000 in 65536; 33536 + "
+          "32000 exactly; num_ctx 41100 below server_ctx decides), and the flag stands for a count that fell or any other "
           "wording, for Ollama or no engine, for a server_ctx missing, unreadable or 0, for a num_ctx or server_ctx below "
-          "the sum or a num_ctx that cannot be read, for an estimated output count or none recorded, for a missing largest "
-          "prompt, for wall_clock_cut, an error ending or none, for an output above the budget or not recorded, and for "
-          "33537 + 32000: %s" % said)
+          "the sum or a num_ctx that cannot be read (also 0, empty or false), for an estimated output count or none "
+          "recorded, for a missing largest prompt, for wall_clock_cut, an error ending or none, for an output above the "
+          "budget or not recorded, and for 33537 + 32000: %s" % said)
     # the rule of 2026-12-14 takes a counted flag for no flag; a flag that stands keeps the run under other limits
     lc_row = dict(sm_row, meta=dict(sm_row["meta"], engine="llama.cpp", ctx_truncated_suspect=ratio))
     check(A.agentic_conditions(sm_test, lc_row) is None
@@ -4917,16 +4935,16 @@ def part_audit_1211_conditions():
                 meta = dict(cc_row["meta"], peak_prompt_tokens=4000 + 100 * i + k)
                 del meta["ctx_truncated_suspect"]
                 rows.append(dict(cc_row, model=name, test_id="a%02d" % i, sample=k, meta=meta))
-    for j in (1, 3, 4, 8):                                   # m: four flagged runs, the largest prompt 9113 among them
+    for j in (1, 3, 4, 8):                                   # m: four flagged runs, the largest prompt 9100 among them
         rows[j]["meta"]["ctx_truncated_suspect"] = ratio
-    rows[8]["meta"]["peak_prompt_tokens"] = 9113
+    rows[8]["meta"]["peak_prompt_tokens"] = 9100
     rows[9 + 4]["meta"].update(ctx_truncated_suspect=ratio, engine="ollama")    # o: a02, sample 2
     rows[18 + 3]["meta"]["ctx_truncated_suspect"] = ratio                      # f: a02, sample 1 counted ...
     rows[18 + 5]["meta"]["ctx_truncated_suspect"] = fell                       # ... and sample 3 cut
     scored = A.score_all([ag], {"agentic": rows})[0]["agentic"]
     t = A.build_table([ag], {"agentic": rows})
     flag = ("agentic: 4 scored run(s) flagged as cut by the engine's context (meta.ctx_truncated_suspect, a prompt count "
-            "far below the text sent) are counted: llama.cpp context 65536, largest prompt 9113 + budget 32000 = 41113 <= "
+            "far below the text sent) are counted: llama.cpp context 65536, largest prompt 9100 + budget 32000 = 41100 <= "
             "65536 tokens, so no request could have reached the window - by the owner's decision of 2026-12-16")
     check(scored["m"]["errors"] == {} and sorted(scored["m"]["cells"]) == ["a01", "a02", "a03"]
           and all(c["k"] == 3 for c in scored["m"]["cells"].values()) and scored["m"]["ctx_cut"] == {}

@@ -149,7 +149,8 @@ rules of this file:
                isolation_error - stand failures, rows without an answer or rows that are
                missing from the results file: "incomplete".
   context      measured prompt tokens + budget exceed the context of the test, or an agentic run
-               is flagged meta.ctx_truncated_suspect.
+               is flagged meta.ctx_truncated_suspect and the flag stands (not one that is no cut
+               by the owner's decision of 2026-12-16: aggregate.agentic_cut_counted).
                NOT MEASURED, which is a reason too: a task for which no row of any pilot model
                carries the engine's prompt count; a pilot model without a count of its own for
                a task on which it has a finished answer, or for a long prompt (LONG_PROMPT
@@ -727,7 +728,8 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
         entry = per_model[model]
         summary = A.summarize_suite(suite, entry)
         # rows the engine's context cut: since 2026-12-11 aggregate.py does not score their cells (an error of the
-        # cell, "ctx_cut"), so they are counted here and not among the samples below
+        # cell, "ctx_cut"), so they are counted here and not among the samples below; since 2026-12-16 ctx_cut holds
+        # only flags that stand, and a flagged run that is no cut is scored (aggregate.agentic_cut_counted)
         suspects += sum((entry.get("ctx_cut") or {}).values())
         finished, honest_cut, kinds, loops, generations = [], 0, {}, 0, 0
         loops_by_calls = 0                        # of the loops: seen in the list of tool calls, not in the text
@@ -815,7 +817,9 @@ def check_suite(suite, per_model, min_models=MIN_MODELS, expected=(), arm=None, 
                         if ctx and budget and measured + budget > ctx:
                             over = (measured + budget - ctx, model, tid, measured, budget, ctx)
                             worst_ctx = max(worst_ctx, over) if worst_ctx else over
-                if meta.get("ctx_truncated_suspect"):
+                if meta.get("ctx_truncated_suspect") and A.agentic_cut_counted(test, row) is None:
+                    # a flag that stands; one that is no cut by the owner's decision of 2026-12-16 (a run of
+                    # llama.cpp that could not have reached the window) is scored like any other run
                     suspects += 1
                 if multi and not is_stand_failure(row):
                     used = A.calls_used(row)
