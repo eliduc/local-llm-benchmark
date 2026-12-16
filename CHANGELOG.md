@@ -2,6 +2,58 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-16 - Benchmark v2.0: a run flagged as cut by the engine counts when no request could have reached the window
+
+On the owner's decision, by the base rule of his decision of 2026-12-14 (a limit is not an
+error): the flag of a cut stands only if the request could have reached the window.
+
+- **The rule** (`v2/aggregate.py`, `agentic_cut_counted`). Since the external audit of
+  2026-12-11 (1.4) a scored agentic run flagged `meta.ctx_truncated_suspect` made its cell an
+  error and the model incomplete. The harness writes the flag when the engine's prompt count
+  fell between turns, or when it is far below the text that was sent (fewer than one token per
+  8 characters). On Ollama the second is what a cut looks like: Ollama cuts a conversation
+  silently and reports the count after the cut. llama-server counts the whole prompt the model
+  was given and refuses a prompt longer than its context with an error instead of cutting it
+  (`bench_v2.ps1` starts it with one slot and without `--context-shift`). Now a flagged run is no
+  cut, and is scored like any other run, when all of these hold: the flag has the second
+  wording (a count that fell always stands); `meta.engine` is `llama.cpp` (an Ollama row keeps
+  the rule of 1.4); `meta.server_ctx` is a positive whole number, and so is `meta.num_ctx` when
+  it is recorded - the smaller of the two is the context; and the largest prompt the engine
+  counted (`meta.peak_prompt_tokens`) plus the run's budget fits in that context, with
+  `meta.usage_estimated` recorded and false, `meta.ended_by` one of the endings after which
+  every request came back, and `eval_count` recorded and not above the budget. Otherwise the
+  flag stands, in the words it had.
+- **One bound for both decisions**: the bound of 2026-12-14 (largest prompt + budget, and what
+  it needs recorded) is now one function, `_run_fits`, read by both rules. The rule of
+  2026-12-14 takes a flag that is no cut for no flag and is otherwise unchanged.
+- **The flags**: a counted run is said in the model's flags - how many runs, the engine, the
+  context, the largest prompt and the budget. `entry["ctx_cut"]`, which `v2/pilot_check.py`
+  counts, holds only flags that stand.
+- **The measured case**: the one model of the main run served by llama.cpp, its server started
+  with a context of 65 536 (`meta.num_ctx` 65 536 as well). 6 of its 12 agentic runs so far
+  carried the flag in the second wording - its chat template leaves out the prose of an
+  assistant turn that calls a tool, so the engine counts fewer tokens than the text holds. The
+  largest prompt of the six was 9 113 tokens, and 9 113 + 32 000 = 41 113 fit in 65 536; each
+  of them records the engine's own counts and ended with `final_answer`, `tool_call_limit` or
+  `token_budget`, with at most 32 000 output tokens. Its cells of the four agentic tasks it has
+  run are now scored (before: three of the four were errors); it stays unranked, incomplete with
+  4 of 6 tasks, until the other two are run. The entries of the other 14 models of the table in
+  `v2_table.json` are the same before and after.
+- `v2/README.md`, rule 7, and the head of `v2/aggregate.py` state the rule. Tests:
+  `v2/selftest_aggregate_v2.py`, the section of 1.4 - the case above; a largest prompt that
+  fills the context exactly and one token more; a count that fell, another wording, both
+  wordings in one flag, no flag; Ollama, no engine, an engine spelled otherwise; `server_ctx`
+  missing, unreadable or 0; `num_ctx` below the sum, equal to it (it decides, below
+  `server_ctx`), unreadable or not recorded; an estimated or unrecorded output count, no
+  largest prompt, `wall_clock_cut`, an error ending, no ending, an output above the budget, at
+  the budget or not recorded; the rule of 2026-12-14 with a counted flag and with flags that
+  stand; and a table in which four counted runs are scored and said in the flags while an
+  Ollama run with the same flag, and a run whose count fell next to a counted one, keep their
+  cells errors.
+- Not changed: the harness, which still writes the flag, and the agentic checker, which still
+  prints a warning for every flagged row. `v2/pilot_check.py` also counts a flag on a scored
+  sample as a reason of the pilot check, whatever this rule says of it.
+
 ## 2026-12-14 - Page: the two benchmarks are called only «Benchmark 26.12» and «Benchmark 26.09»
 
 On the owner's request the page and the PDF name the two benchmarks only by the names of their

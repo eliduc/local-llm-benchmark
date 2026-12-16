@@ -336,7 +336,8 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    above, unless all of these hold: that sum fits in its context; the engine gave its own
    output count for every turn (`meta.usage_estimated` recorded and false - the harness sets it
    when it estimated an output count, and such a response may carry no prompt count either);
-   the engine did not cut the conversation (no `meta.ctx_truncated_suspect`); every request of
+   the engine did not cut the conversation (no `meta.ctx_truncated_suspect`, or one that is no
+   cut by the decision of 2026-12-16 below); every request of
    the run came back and the run is no error row (`meta.ended_by` recorded and not
    `wall_clock_cut`, `http_error`, `isolation_error` or an ending the harness does not write);
    and the run's output (`eval_count`) is recorded and not above the budget. A row that does not
@@ -352,9 +353,32 @@ of the full table. The rules, as the code has them (the head of `aggregate.py` s
    limits, as before. A scored agentic run the
    engine's context cut (`meta.ctx_truncated_suspect`) is no measurement of the model: its cell
    is an error under rule 1, never a failed sample, and the model is incomplete until the run
-   is made again. Every v2.0 row on the workstation on 2026-12-11 (the pilot and the main run
+   is made again. Since 2026-12-16 (the owner's decision, by the same base rule) that flag
+   stands only if the request could have reached the window. The harness flags a run when the
+   engine's prompt count fell between turns, or when it is far below the text that was sent
+   (fewer than one token per 8 characters). On Ollama the second is what a cut looks like:
+   Ollama cuts a conversation silently and reports the count after the cut, so its count
+   cannot show whether a request reached the window. llama-server counts the whole prompt the
+   model was given, the cached part too, and refuses a prompt longer than its context with an
+   error instead of cutting it (`bench_v2.ps1` starts it with one slot and without
+   `--context-shift`); there a count far below the text comes from the chat template, which
+   renders less than was sent. A flagged run is no cut, and is scored like any other run, when
+   all of these hold: the flag is of the second kind (a count that fell always stands); the
+   row's `meta.engine` is `llama.cpp`; the context the server was started with
+   (`meta.server_ctx`) is recorded and is a positive whole number, and so is `meta.num_ctx`
+   when it is recorded - the smaller of the two is the context; and the bound above holds
+   against that context: the largest prompt the engine counted plus the run's budget fits in
+   it, `meta.usage_estimated` is recorded and false, `meta.ended_by` is recorded and is none of
+   the endings named above, and `eval_count` is recorded and not above the budget. Otherwise
+   the flag stands, in the words above. A counted run is said in the model's flags, with the
+   context, the largest prompt and the budget (`agentic_cut_counted` in `aggregate.py`). The
+   case it was decided for: the one model of the main run served by llama.cpp, started with a
+   context of 65 536; 6 of its 12 agentic runs so far were flagged for a prompt count far
+   below the text (its chat template leaves out the prose of an assistant turn that calls a
+   tool); the largest prompt of those six was 9 113 tokens, and 9 113 + 32 000 = 41 113 fit in
+   65 536. Every v2.0 row on the workstation on 2026-12-11 (the pilot and the main run
    so far) records the context of its test, and none carries a warning or a cut; the rows of
-   the case above were made later. These counts are read as whole numbers whether a row carries
+   the two cases above were made later. These counts are read as whole numbers whether a row carries
    them as numbers or as text. A
    recorded token budget that is not a positive whole number (`-1`, `0`, `"64k"`) does not
    get as far as this rule: the row is a damaged row for every checker (above), its cell is

@@ -54,9 +54,14 @@ for every value a JSON document can hold, and should a checker's damaged() ever 
 that row is one the checker cannot read and is damaged by that name); and, in the agentic
 suite, when a scored run has NO VERDICT in the way that was asked for (the checker's
 no_verdict(): with a replay, a run without final_files or with a truncated snapshot; with
---agentic-trust, a run without a recorded verdict). Such a cell is "not scored", never a failed
-sample. A test whose definition carries "annulled" is not graded here, is in no count and no
-denominator, and is listed as annulled.
+--agentic-trust, a run without a recorded verdict), or when a scored run is flagged as cut by
+the engine's context (meta.ctx_truncated_suspect; external audit of 2026-12-11, 1.4). Such a
+cell is "not scored", never a failed sample. Since 2026-12-16 (the owner's decision) the flag
+of a cut stands only if the request could have reached the window: a run of an engine that
+reports the uncut count (llama.cpp), flagged for a prompt count far below the text sent, whose
+largest prompt plus budget fits in the context the server was started with, is scored like any
+other run and said in the model's flags (agentic_cut_counted). A test whose definition carries
+"annulled" is not graded here, is in no count and no denominator, and is listed as annulled.
 
 THE SUITE. A model has a suite score - the mean of p over the tasks - only for a COMPLETE run of
 the suite: every task that is not annulled attempted, every cell scored, the same k in every
@@ -825,9 +830,105 @@ CTX_DECISION = "2026-12-14"         # the owner's decision on a smaller context 
 # The endings of an agentic run (meta.ended_by, agentic/harness.py) after which every request the harness sent
 # came back with the engine's answer, and with it the engine's counts: only then can meta.peak_prompt_tokens hold
 # the prompt of every turn the engine ran. Not wall_clock_cut (the last request never came back), http_error or
-# isolation_error (error rows), and not a missing ending or one the harness does not write (_agentic_context).
+# isolation_error (error rows), and not a missing ending or one the harness does not write (_run_fits).
 CTX_COUNTED_ENDINGS = ("final_answer", "empty_turn", "token_budget", "length_cut", "engine_abort",
                        "tool_call_limit", "wall_clock")
+CUT_DECISION = "2026-12-16"         # the owner's decision on a run flagged as cut by the engine (agentic_cut_counted)
+# The one wording of meta.ctx_truncated_suspect (agentic/harness.py) that a count of the whole prompt can carry
+# without a cut: the engine counted far fewer prompt tokens than the characters sent (fewer than one token per 8
+# characters). The other wording, "prompt tokens fell from A to B between turns", always stands.
+CUT_RATIO_WORDING = re.compile(r"\d+ prompt tokens reported for a conversation of \d+ characters", re.ASCII)
+# The engines whose prompt count is the count of the whole prompt the model was given, and which refuse a prompt
+# longer than their context instead of cutting it: llama-server (meta.engine "llama.cpp"; bench_v2.ps1 starts it
+# with one slot and without --context-shift). Ollama cuts a conversation silently and reports the count AFTER the
+# cut: its count cannot show whether a request reached the window (agentic_cut_counted).
+CUT_COUNTED_ENGINES = ("llama.cpp",)
+
+
+def _run_fits(test, row, ctx):
+    """The bound of the owner's base rule (a limit is not an error) that both of his decisions on
+    the context of an agentic run read - 2026-12-14 (_agentic_context) and 2026-12-16
+    (agentic_cut_counted) -> {"peak", "budget"} when the run could not have needed more than ctx
+    tokens, else None. The most one turn could have needed is meta.peak_prompt_tokens - the
+    largest prompt the engine counted for one turn of the run - plus the run's token budget, the
+    larger of the test's budget_tokens and the budget the row names: the budget is ONE budget for
+    the whole run, and each request asks for at most what is left of it (agentic/README.md), so a
+    turn's prompt and output together are at most the sum. ALL of these must hold, and a row that
+    does not record what one of them needs gets None:
+      - peak_prompt_tokens is a positive whole number, and the budget is one;
+      - meta.usage_estimated is recorded and false. The harness sets it when it estimated a turn's
+        OUTPUT count from the text because the engine gave none; such a response may carry no
+        prompt count either, and that prompt is then not in peak_prompt_tokens;
+      - meta.ended_by is one of CTX_COUNTED_ENDINGS: every request of the run came back. The last
+        request of a wall_clock_cut run never did, so the engine never counted its prompt, which
+        was longer than every prompt it did count;
+      - eval_count, the output of the whole run, is recorded, not below zero and not above the
+        budget (an engine that did not hold max_tokens may have written more than the budget in
+        one turn);
+      - peak_prompt_tokens + the budget <= ctx.
+    The bound takes every turn's prompt to be in peak_prompt_tokens. That holds when every
+    response carried a prompt count: the harness takes one only when usage.prompt_tokens is a
+    whole number, and a turn whose response gave an output count but no prompt count leaves no
+    mark in the row."""
+    meta = _meta(row)
+    peak = _count(meta.get("peak_prompt_tokens"))
+    budget = max([b for b in (_count(test.get("budget_tokens")), row_budget(row)) if b] or [0])
+    spent = whole(row.get("eval_count"))
+    ended = meta.get("ended_by")
+    if (peak is None or not budget or meta.get("usage_estimated") is not False
+            or not isinstance(ended, str) or ended not in CTX_COUNTED_ENDINGS
+            or spent is None or spent < 0 or spent > budget or not ctx or peak + budget > ctx):
+        return None
+    return {"peak": peak, "budget": budget}
+
+
+def agentic_cut_counted(test, row):
+    """THE DECISION OF 2026-12-16 (the owner: a flag of a cut stands only if the request could have
+    reached the window) -> for a run flagged meta.ctx_truncated_suspect that is NOT a cut by the
+    engine's context, {"engine", "ctx", "peak", "budget"}; else None (no flag, or a flag that
+    stands). Such a run is scored like any other run; a flag that stands makes its cell an error,
+    as since 2026-12-11 (external audit, 1.4; score_suite).
+    The harness flags a run when a turn's usage.prompt_tokens fell between turns, or when it is
+    far below the text that was sent (fewer than one token per 8 characters). The second is what
+    a conversation cut to fit the window looks like on Ollama, which cuts silently and reports the
+    count after the cut. It is also what a chat template looks like that renders less than was
+    sent: the model it was decided for has a template that leaves out the prose of an assistant
+    turn that calls a tool, and the engine's count is the count of what the model was given. The
+    flag is no cut, and the run is counted, only when ALL of these hold; otherwise it stands:
+      1. the flag has the ratio wording (CUT_RATIO_WORDING); a count that fell always stands;
+      2. meta.engine is one of CUT_COUNTED_ENGINES (llama.cpp): an engine that counts the whole
+         prompt the model was given - the cached part too - and refuses a prompt longer than its
+         context with an error instead of cutting it (one slot, context shift off: bench_v2.ps1);
+         a row of Ollama keeps the rule of 1.4, because its count cannot show whether the request
+         reached the window;
+      3. the context the run had is recorded and readable: meta.server_ctx (what llama-server was
+         started with, --ctx-size) is a positive whole number, and when meta.num_ctx is recorded
+         as well it is one too, and the smaller of the two is the context;
+      4. and 5. the bound of _run_fits against that context: the largest prompt the engine
+         counted plus the run's budget fits in it, with peak_prompt_tokens, meta.usage_estimated
+         (false), meta.ended_by (CTX_COUNTED_ENDINGS) and eval_count (not above the budget)
+         recorded.
+    An engine that counted only the part of a prompt it had not cached would show falls between
+    turns; the harness checks for a fall first on every turn and keeps the first of its
+    suspicions, so such counts stand under 1. A counted run is said in the model's flags
+    (build_table), with the context, the largest prompt and the budget."""
+    meta = _meta(row)
+    flag = meta.get("ctx_truncated_suspect")
+    if not isinstance(flag, str) or CUT_RATIO_WORDING.fullmatch(flag.strip()) is None:
+        return None
+    engine = meta.get("engine")
+    if not isinstance(engine, str) or engine not in CUT_COUNTED_ENGINES:
+        return None
+    ctx = _count(meta.get("server_ctx"))
+    if ctx is None:
+        return None
+    if meta.get("num_ctx") is not None:
+        n = _count(meta.get("num_ctx"))
+        if n is None:
+            return None
+        ctx = min(ctx, n)
+    fits = _run_fits(test, row, ctx)
+    return dict(fits, engine=engine, ctx=ctx) if fits else None
 
 
 def _agentic_context(test, row):
@@ -846,30 +947,19 @@ def _agentic_context(test, row):
     model package declares, not what was loaded (Ollama loads a model with at most its own largest
     context, so a package that declares more than that runs with less than it says). The most one
     turn could have needed is meta.peak_prompt_tokens - the largest prompt the engine counted for
-    one turn of the run - plus the run's token budget, the larger of the test's budget_tokens and
-    the budget the row names: the budget is ONE budget for the whole run, and each request asks
-    for at most what is left of it (agentic/README.md), so a turn's prompt and output together are
-    at most the sum. The context is no other limit only when ALL of these hold; when one does not,
-    or the row does not record what it needs, the wording of 1.4 stays:
+    one turn of the run - plus the run's token budget (_run_fits, which says why). The context is
+    no other limit only when ALL of these hold; when one does not, or the row does not record what
+    it needs, the wording of 1.4 stays:
       - ctx_loaded is recorded and readable;
-      - peak_prompt_tokens is a positive whole number;
-      - meta.usage_estimated is recorded and false. The harness sets it when it estimated a turn's
-        OUTPUT count from the text because the engine gave none; such a response may carry no
-        prompt count either, and that prompt is then not in peak_prompt_tokens;
-      - the row is not flagged meta.ctx_truncated_suspect (such a cell is an error before this
-        is asked: score_suite);
-      - meta.ended_by is one of CTX_COUNTED_ENDINGS: every request of the run came back. The last
-        request of a wall_clock_cut run never did, so the engine never counted its prompt, which
-        was longer than every prompt it did count;
-      - eval_count, the output of the whole run, is recorded, not below zero and not above the
-        budget (an engine that did not hold max_tokens may have written more than the budget in
-        one turn);
-      - peak_prompt_tokens + the budget <= the context the run had.
-    The bound takes every turn's prompt to be in peak_prompt_tokens. That holds when every
-    response carried a prompt count: the harness takes one only when usage.prompt_tokens is a
-    whole number, and a turn whose response gave an output count but no prompt count leaves no
-    mark in the row. In the runs this was decided for (Ollama's /v1 endpoint) each of the 156
-    responses carried both counts, and the wrapper records ctx_loaded only for Ollama.
+      - the row is not flagged meta.ctx_truncated_suspect, or carries a flag that is no cut by the
+        owner's decision of 2026-12-16 (agentic_cut_counted). A flag that stands makes the cell
+        an error before this is asked (score_suite);
+      - the bound of _run_fits against the context the run had: peak_prompt_tokens a positive
+        whole number, meta.usage_estimated recorded and false, meta.ended_by one of
+        CTX_COUNTED_ENDINGS, eval_count recorded and not above the budget, and
+        peak_prompt_tokens + the budget <= the context the run had.
+    In the runs this was decided for (Ollama's /v1 endpoint) each of the 156 responses carried
+    both counts, and the wrapper records ctx_loaded only for Ollama.
     A context below the suite's that could not have bound is said in the model's flags
     (agentic_ctx_below, build_table). A warning without a reading below the suite's (no reading,
     or a package that declares a LARGER num_ctx) stays other limits, as before. A recorded
@@ -901,16 +991,12 @@ def _agentic_context(test, row):
     ctx = min(have)
     if ctx >= ctx_want:
         return why, None
-    peak = _count(meta.get("peak_prompt_tokens"))
-    budget = max([b for b in (_count(test.get("budget_tokens")), row_budget(row)) if b] or [0])
-    spent = whole(row.get("eval_count"))
-    ended = meta.get("ended_by")
-    if (peak is None or not budget or meta.get("usage_estimated") is not False
-            or meta.get("ctx_truncated_suspect") not in (None, False)
-            or not isinstance(ended, str) or ended not in CTX_COUNTED_ENDINGS
-            or spent is None or spent < 0 or spent > budget or peak + budget > ctx):
+    if meta.get("ctx_truncated_suspect") not in (None, False) and agentic_cut_counted(test, row) is None:
         return why, None
-    return None, {"ctx": ctx, "want": ctx_want, "peak": peak, "budget": budget}
+    fits = _run_fits(test, row, ctx)
+    if fits is None:
+        return why, None
+    return None, {"ctx": ctx, "want": ctx_want, "peak": fits["peak"], "budget": fits["budget"]}
 
 
 def agentic_ctx_below(test, row):
@@ -1030,9 +1116,13 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
              "errors":     {test id: why the cell has no score} - rows with and without a sample index,
                            a sample index that is not a whole number, a damaged row (suite.damaged),
                            a scored row without a verdict (suite.unscored), a scored row the engine's
-                           context cut (meta.ctx_truncated_suspect, since 2026-12-11),
-             "ctx_cut":    {test id: scored rows flagged meta.ctx_truncated_suspect} - the cells of
-                           that last kind (pilot_check counts them),
+                           context cut (meta.ctx_truncated_suspect, since 2026-12-11, unless the flag is
+                           no cut by the owner's decision of 2026-12-16: agentic_cut_counted),
+             "ctx_cut":    {test id: scored rows flagged meta.ctx_truncated_suspect whose flag stands} -
+                           the cells of that last kind (pilot_check counts them),
+             "cut_counted": {"<engine>/<context>": {"engine", "ctx", "rows", "peak", "budget"}} - scored rows
+                           of scored cells whose flag is no cut (agentic_cut_counted), with the largest
+                           prompt + budget among them; they are scored like any other row,
              "foreign":    {what: rows} - rows that cannot be matched to the instance set of the tests
                            file (another set, or none recorded); they are not scored,
              "conditions": {what: rows} - rows generated under other limits than the suite's,
@@ -1053,8 +1143,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             raise InputError("suite %s: a row has no model name" % suite.name)
         if split_arms:
             model = "%s [%s]" % (model, row_arm(row))
-        entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "foreign": {}, "conditions": {}, "ctx_below": {},
-                                       "labels": {}, "engines": {}, "unknown": 0, "annulled": 0})
+        entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "cut_counted": {}, "foreign": {}, "conditions": {},
+                                       "ctx_below": {}, "labels": {}, "engines": {}, "unknown": 0, "annulled": 0})
         tid = row.get("test_id")
         if tid in suite.annulled:
             entry["annulled"] += 1
@@ -1125,13 +1215,27 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             # A scored run whose conversation the ENGINE cut (meta.ctx_truncated_suspect, written by the agentic
             # harness) is no measurement of the model: agentic/README.md calls such rows not valid. The cell is
             # not scored - never a failed sample, which would count the stand's cut against the model - and
-            # the model is incomplete until the run is made again (external audit of 2026-12-11, 1.4).
-            cut = [r.get("sample") for r in picked if _meta(r).get("ctx_truncated_suspect")]
+            # the model is incomplete until the run is made again (external audit of 2026-12-11, 1.4). Since
+            # 2026-12-16 (the owner's decision) a flag stands only if the request could have reached the
+            # window: a flagged run that could not have is scored like any other, and said (agentic_cut_counted).
+            cut, counted = [], []
+            for r in picked:
+                if _meta(r).get("ctx_truncated_suspect"):
+                    held = agentic_cut_counted(test, r)
+                    if held:
+                        counted.append(held)
+                    else:
+                        cut.append(r.get("sample"))
             if cut:
                 entry["errors"][tid] = ("%d of its %d scored sample(s) were cut by the engine's context (meta.ctx_truncated_suspect) "
                                         "and are not scored - sample %s" % (len(cut), len(picked), cut[0]))
                 entry["ctx_cut"][tid] = len(cut)
                 continue
+            for held in counted:
+                said = entry["cut_counted"].setdefault("%s/%d" % (held["engine"], held["ctx"]), dict(held, rows=0))
+                said["rows"] += 1
+                if held["peak"] + held["budget"] > said["peak"] + said["budget"]:
+                    said.update(peak=held["peak"], budget=held["budget"])
             samples = []
             for row in picked:
                 what = suite.conditions(test, row)
@@ -1713,6 +1817,14 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                                  "needed more (largest prompt %d + budget %d = %d tokens) - not other limits, by the "
                                  "owner's decision of %s" % (suite.name, b["rows"], b["ctx"], b["want"], b["peak"],
                                                              b["budget"], b["peak"] + b["budget"], CTX_DECISION))
+                # a run flagged as cut by the engine that could not have reached the window is counted, and said
+                # (the owner's decision of 2026-12-16; agentic_cut_counted)
+                for _, c in sorted((entry.get("cut_counted") or {}).items()):
+                    flags.append("%s: %d scored run(s) flagged as cut by the engine's context (meta.ctx_truncated_suspect, "
+                                 "a prompt count far below the text sent) are counted: %s context %d, largest prompt %d + "
+                                 "budget %d = %d <= %d tokens, so no request could have reached the window - by the "
+                                 "owner's decision of %s" % (suite.name, c["rows"], c["engine"], c["ctx"], c["peak"],
+                                                             c["budget"], c["peak"] + c["budget"], c["ctx"], CUT_DECISION))
                 if entry["unknown"]:
                     flags.append("%s: %d row(s) name a test that is not in the tests file" % (suite.name, entry["unknown"]))
                 if per[suite.name]["no_answer"]:
