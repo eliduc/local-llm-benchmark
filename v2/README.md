@@ -31,9 +31,12 @@ workstation like every live set. Text, reasoning and long-context code are the s
 
 A new scoring rule is being built on the owner's decision of 2026-12-09: an error is a
 concrete answer that is wrong in substance, and a token or time limit is not an error (the
-limit is raised, and then the owner is asked). It is not in this version. The checkers here
-apply the old rule of Benchmark v2.0: an unfinished generation fails ("An unfinished
-generation fails", below). The defects of the present checkers that the audit of the pilot
+limit is raised, and then the owner is asked). One part of it is in the table since
+2026-12-20, by the owner's decision of that day: a sample that the token budget cut is said
+to be no error, and a generation of the same sample with the budget raised is scored in its
+place ("Raised limits", below). The rest is not in this version. The checkers here apply
+the old rule of Benchmark v2.0: an unfinished generation fails ("An unfinished generation
+fails", below) - and a cut sample that has not been generated again is scored that way. The defects of the present checkers that the audit of the pilot
 rows confirmed are open in this version; the READMEs of `text`, `reasoning`, `longctx_code`
 and `coding` list them under "Known issues".
 
@@ -86,6 +89,40 @@ the same fields - `done_reason`, `finish_reason`, `stop_type`, `stop_reason`, on
 its `meta` - and take `length`, `max_tokens` and `limit` for a length stop; the agentic harness
 records how its own run ended (`meta.ended_by`). (The published-table graders are more lenient;
 that is a difference between the two generations of task sets.)
+
+**Raised limits (since 2026-12-20, the owner's decision of that day).** A sample whose
+generation the token budget cut (`cap` or `length`) is no error: until it is generated again
+it is scored as a failed sample, as above, and the table says it is the budget - in the
+model's flags ("cut by the token budget - NOT an error") and in the column of unfinished
+generations. It is generated again with the budget raised x2 and, if that generation is cut
+too, x4; after that the owner is asked. The four single-turn suites only: the agentic
+suite's budget, wall clock and tool-call limit belong to its harness, and a raised row there
+makes its cell an error. The steps:
+
+    python -B v2/raise_limits.py plan  --suite coding --model <tag> --factor 2 --rows results_v2_coding.jsonl --tests <tests.json> --out plan.json
+    bench\bench_v2_raise.ps1 -Suite coding -Model <tag> -Plan plan.json      (on the GPU machine; -DryRun first)
+    python -B v2/raise_limits.py merge --plan plan.json --raised <rows of the raised run> --rows results_v2_coding.jsonl --tests <tests.json>
+
+The plan names the cut samples (test id, sample index, the test's numbers and the raised
+ones) and what the model's rows say about how they were generated - no prompt and no
+answer. `bench_v2_raise.ps1` writes, for each number of samples the plan asks for, a tests
+file with only those tests, budget x factor and the context grown by the tokens added
+(`num_ctx + budget_tokens x (factor - 1)`), every other field as in the suite's file; it runs
+them through `bench_new_model.ps1` with the arguments `bench_v2.ps1` gives a single-turn
+suite, under the GPU lock, into files of their own (`bench\_raise\`), never into the results
+file. `merge` checks every row (the model, the test, the raised budget and context it
+records, the seed entry of the tests file), gives it the index of the sample it stands for
+and `meta.limit_raise` (2 or 4), and appends it to the results file; nothing is written if
+one row fails a check. In `aggregate.py` the rows under the suite's own limits are picked by
+the cell rule exactly as before; then a picked sample that was cut is replaced by its first
+usable x2 row, and that one, if it was cut too, by its first usable x4 row. A raised row is
+asked about other limits, its stop kind and its verdict against the raised numbers. A
+raised row that takes no sample's place (its sample was not cut, the step before was not
+cut, it holds no answer) is not scored and is named in the flags; a mark that is not 2 or 4,
+and a raised row without a sample index, make the cell an error. Raised rows add no sample:
+`k` stays the number of samples under the suite's own limits. The version of the scoring
+rules is not changed by this: the checkers are the same, and a table with no raised row is
+the table it was (`selftest_aggregate_v2.py` checks both).
 
 **A damaged row is not graded - in all five suites.** A row does not show whether its
 generation ran into the suite's budget when its token count (`eval_count`) is there and is not
@@ -825,7 +862,8 @@ publishes everything, the seed included.
 | `seed_live.txt` | the live seed; not to be published before the season is rotated, and at a rotation only once the generators take a list of retired seeds (the five narrow task families were widened on 2026-12-09; "Rotating the season") |
 | `aggregate.py` | the table: scores, intervals, leagues, the stage-two list |
 | `pilot_check.py` | the calibration gate between the pilot and the pool |
-| `selftest_aggregate_v2.py` | `python -B selftest_aggregate_v2.py` - selftest of the two programs above (`--no-study`, `--no-real` leave out the slow parts) |
+| `raise_limits.py` | raised limits: the plan of a raised run and the merge of its rows ("Raised limits") |
+| `selftest_aggregate_v2.py` | `python -B selftest_aggregate_v2.py` - selftest of the three programs above (`--no-study`, `--no-real` leave out the slow parts) |
 | `RUN_PLAN.md` | the plan of the first run, for the owner of the GPU machine to approve |
 | `README.md` | this file |
 

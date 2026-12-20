@@ -174,6 +174,8 @@
 !/bench_new_text.ps1
 !/bench_speed.ps1
 !/bench_v2.ps1
+# raised limits (the owner's rule on limits, in the table since 2026-12-20): a raised run of the cut samples of one model
+!/bench_v2_raise.ps1
 !/bench_wtf.ps1
 !/device_overrides.json
 !/driver_drain.ps1
@@ -208,10 +210,11 @@
 #HELD and the questions put to its owner.
 #HELD !/v2/RUN_PLAN.md
 !/v2/aggregate.py
-# the 15 models of the run, by name and tag, as the tab "Benchmark 26.12" of the page lists them (added 2026-12-13;
+# the models of the run (15, and a 16th since 2026-12-20), by name and tag, as the tab "Benchmark 26.12" of the page lists them (added 2026-12-13;
 # the table itself, v2_table.json / v2_table.md, is data of a run and stays out like every file not named here)
 !/v2/pool.json
 !/v2/pilot_check.py
+!/v2/raise_limits.py
 !/v2/selftest_aggregate_v2.py
 # per suite: generator, checker, selftest, README, the PUBLIC instance set and its reference answers
 !/v2/*/README.md

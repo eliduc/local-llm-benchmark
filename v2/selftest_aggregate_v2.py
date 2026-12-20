@@ -1379,6 +1379,199 @@ def part_cache():
           "with the benchmark folder elsewhere the programs of this folder dropped out of the fingerprint: %s" % elsewhere)
 
 
+def part_limits():
+    section("limits: a sample cut by the token budget is no error; a raised generation is scored in its place "
+            "(the owner's rule of 2026-12-09, in the table since 2026-12-20)")
+    s = make_suite("s", 4)
+    base = make_rows("m", s, all_pass(s))
+
+    def cut(rows, tid="s01", sample=2, kind="cap"):
+        return [dict(r, _kind=kind, _ok=False) if (r["test_id"] == tid and r["sample"] == sample) else r for r in rows]
+
+    def raised(f, ok=True, kind=None, tid="s01", sample=2, budget=None, **meta):
+        mm = {"num_predict": budget if budget is not None else BUDGET * f, "engine": "ollama", A.RAISE_KEY: f}
+        mm.update(meta)
+        r = {"tier": "v2_s", "model": "m", "test_id": tid, "sample": sample, "ok_http": True, "response": "an answer",
+             "eval_count": 300, "total_s": 2.0, "done_reason": "stop", "sampling": "vendor_declared", "meta": mm, "_ok": ok}
+        if kind:
+            r["_kind"] = kind
+        if sample is None:
+            del r["sample"]
+        return r
+
+    def one(rows):
+        t = A.build_table([s], {"s": rows})
+        m = model_of(t, "m")
+        return m, m["suites"]["s"], " | ".join(m["flags"]), " | ".join(m["why_unranked"]), A.render_markdown(t)
+
+    # ---- the helpers
+    check([A.raise_factor(r) for r in ({}, {"meta": {}}, {"meta": {A.RAISE_KEY: 2}}, {"meta": {A.RAISE_KEY: "4"}}, {"meta": {A.RAISE_KEY: 4.0}})]
+          == [(None, None), (None, None), (2, None), (4, None), (4, None)], "raise_factor: no mark is no factor; 2 and 4 are factors, as text or number")
+    for bad in (3, 1, 8, True, "x2", None, 2.5, -2):
+        f, why = A.raise_factor({"meta": {A.RAISE_KEY: bad}})
+        check(f is None and why and "is not one of 2, 4" in why, "raise_factor(%r) is no factor and says so: %r" % (bad, why))
+    t0 = {"id": "x", "budget_tokens": 32000, "num_ctx": 36864}
+    check(A.raised_test(t0, 2) == {"id": "x", "budget_tokens": 64000, "num_ctx": 68864}
+          and A.raised_test(t0, 4) == {"id": "x", "budget_tokens": 128000, "num_ctx": 132864}
+          and A.raised_test(t0, None) is t0 and A.raised_test(t0, 1) is t0 and t0["budget_tokens"] == 32000,
+          "raised_test: budget x factor, context grown by the tokens added; the test itself is not changed")
+    # ---- no raised row: the cut sample is a failed sample, as before, and said to be no error
+    plain = cut(base, kind=None)                            # the same sample, failed in substance
+    m0, s0, f0, w0, md0 = one(plain)
+    m1, s1, f1, w1, md1 = one(cut(base))
+    check(m1["I"] == m0["I"] and m1["interval"] == m0["interval"] and m1["ranked"],
+          "a sample cut by the budget and not raised yet is scored as a failed sample: I %s, as %s" % (m1["I"], m0["I"]))
+    check(s1["limit_cut"] == 1 and s1["raised"] == {} and s1["raise_unused"] == 0 and s0["limit_cut"] == 0,
+          "the suite counts the cut sample: %r / %r" % (s1["limit_cut"], s0["limit_cut"]))
+    check("cut by the token budget - NOT an error" in f1 and "NOT an error" not in f0, "the flags say it is no error: %s" % f1)
+    check("(cap / length: the budget, not an error)" in md1 and "not an error" not in md0,
+          "the column of unfinished generations says it is the budget, not an error")
+    m1l, s1l, f1l, _, _ = one(cut(base, kind="length"))
+    check(s1l["limit_cut"] == 1 and "NOT an error" in f1l, "stop kind length is the budget too")
+    m1a, s1a, f1a, _, _ = one(cut(base, kind="aborted"))
+    check(s1a["limit_cut"] == 0 and "NOT an error" not in f1a, "stop kind aborted is not the budget")
+    # ---- x2, finished and right: scored in the cut sample's place
+    full, _, _, _, _ = one(base)
+    m2, s2, f2, w2, md2 = one(cut(base) + [raised(2)])
+    check(m2["ranked"] and m2["I"] == full["I"] == 1.0, "a raised x2 generation that finished and is right takes the sample's place: I %s" % m2["I"])
+    check(s2["raised"] == {"x2": 1} and s2["limit_cut"] == 0 and s2["raise_unused"] == 0, "counted as raised x2: %r" % ({k: s2[k] for k in ("raised", "limit_cut", "raise_unused")},))
+    check("generated again with the budget raised" in f2 and "x2: 1" in f2 and "raised and scored: x2 1" in md2, "flags and table say it: %s" % f2)
+    # ---- x2 finished and wrong: a failed sample, now in substance
+    m3, s3, f3, _, _ = one(cut(base) + [raised(2, ok=False)])
+    check(m3["I"] == m0["I"] and s3["raised"] == {"x2": 1} and s3["limit_cut"] == 0, "a raised generation that is wrong is a failed sample: I %s" % m3["I"])
+    # ---- x2 cut again: still the budget; x4 takes its place only then
+    m4, s4, f4, _, _ = one(cut(base) + [raised(2, ok=False, kind="cap")])
+    check(m4["I"] == m0["I"] and s4["limit_cut"] == 1 and s4["raised"] == {"x2": 1} and "NOT an error" in f4,
+          "a raised x2 generation cut again stays the budget: %r" % ({k: s4[k] for k in ("raised", "limit_cut")},))
+    m5, s5, _, _, _ = one(cut(base) + [raised(2, ok=False, kind="cap"), raised(4)])
+    check(m5["I"] == 1.0 and s5["raised"] == {"x4": 1} and s5["limit_cut"] == 0 and s5["raise_unused"] == 0,
+          "x4 takes the place of a cut x2: I %s, %r" % (m5["I"], s5["raised"]))
+    m6, s6, f6, _, _ = one(cut(base) + [raised(2), raised(4, ok=False)])
+    check(m6["I"] == 1.0 and s6["raised"] == {"x2": 1} and s6["raise_unused"] == 1 and "take no sample's place" in f6,
+          "x4 does not count when x2 finished: I %s, unused %d" % (m6["I"], s6["raise_unused"]))
+    m7, s7, _, _, _ = one(cut(base) + [raised(4)])
+    check(m7["I"] == m0["I"] and s7["raise_unused"] == 1 and s7["limit_cut"] == 1, "x4 without x2 takes no place: unused %d" % s7["raise_unused"])
+    # ---- a raised row for a sample that was not cut, or one that holds no answer
+    m8, s8, f8, _, _ = one(cut(base, kind=None) + [raised(2)])
+    check(m8["I"] == m0["I"] and s8["raise_unused"] == 1 and s8["raised"] == {}, "a wrong sample (not cut) is never replaced by a raised row")
+    m9, s9, _, _, _ = one(cut(base) + [dict(raised(2), response="ERROR: timed out", ok_http=False)])
+    check(m9["I"] == m0["I"] and s9["raise_unused"] == 1 and s9["limit_cut"] == 1, "a raised row without an answer takes no place")
+    m10, s10, _, _, _ = one(cut(base) + [raised(2, ok=False), raised(2)])
+    check(m10["I"] == m0["I"] and s10["raise_unused"] == 1, "of two x2 rows of one sample the first usable one counts (file order), not the better one")
+    m11, s11, _, _, _ = one(cut(base) + [raised(2, sample=3)])
+    check(m11["I"] == m0["I"] and s11["raise_unused"] == 1, "a raised row counts for the sample it names only")
+    # ---- the cell rule is the rule of the rows under the suite's own limits: a raised row adds no sample
+    check(s2["samples"] == s1["samples"] == 12 and s8["samples"] == 12, "raised rows add no sample: %d" % s2["samples"])
+    # ---- marks that cannot be read, and rows that do not say the raised limits
+    for bad, said in (({A.RAISE_KEY: 3}, "is not one of 2, 4"), ({A.RAISE_KEY: "x2"}, "is not one of 2, 4")):
+        r = raised(2)
+        r["meta"].update(bad)
+        mb, sb, _, wb, _ = one(cut(base) + [r])
+        check(not mb["ranked"] and said in wb, "a raised row with mark %r: the cell is not scored: %s" % (bad, wb))
+    mb, _, _, wb, _ = one(cut(base) + [raised(2, sample=None)])
+    check(not mb["ranked"] and "without a sample index" in wb, "a raised row without a sample index: %s" % wb)
+    mb, _, _, wb, _ = one(cut(base) + [raised(2, budget=BUDGET)])
+    check(not mb["ranked"] and "other limits" in wb, "a raised row that says the suite's own budget is a row under other limits: %s" % wb)
+    mb, _, _, wb, _ = one(cut(base) + [raised(2, budget=BUDGET * 4)])
+    check(not mb["ranked"] and "other limits" in wb, "a raised x2 row that says x4's budget is a row under other limits: %s" % wb)
+    # ---- the agentic suite has no raised rows (its limits belong to the harness)
+    ag = A.Suite("agentic", s.tests, s.grade, s.stop_kind, {"suite": "agentic", "benchmark": "constructed", "set": "constructed", "seed": 1})
+    rows = [dict(r, tier="agentic") for r in cut(base) + [raised(2)]]
+    t = A.build_table([ag], {"agentic": rows})
+    ma = model_of(t, "m")
+    check(not ma["ranked"] and "agentic suite" in " | ".join(ma["why_unranked"]), "a raised row in the agentic suite: %s" % " | ".join(ma["why_unranked"]))
+    # ---- the scoring of rows without a raised row is the scoring of bench/scoring.py, unchanged
+    check(A.scored_rows([r for r in cut(base) if r["test_id"] == "s01"]) == [r for r in cut(base) if r["test_id"] == "s01"],
+          "scored_rows is not asked about raised rows")
+
+
+def part_raise_tool():
+    section("raise_limits.py: the plan of a raised run, and the merge of its rows (public coding set)")
+    import raise_limits as RL
+    tests = os.path.join(HERE, "coding", "tests_public.json")
+    with open(tests, encoding="utf-8") as f:
+        doc = json.load(f)
+    t1, t2 = doc["tests"][0], doc["tests"][1]
+    b1, c1 = t1["budget_tokens"], t1["num_ctx"]
+    tmp = tempfile.mkdtemp(prefix="raise_selftest_")
+    try:
+        def row(tid, sample, tokens, budget=None, ctx=None, **meta):
+            mm = {"num_predict": budget or b1, "num_ctx": ctx or c1, "tests_seed": doc["seed"], "kv_cache": "q8_0", "think": "not sent"}
+            mm.update(meta)
+            return {"tier": "v2_coding", "model": "m", "test_id": tid, "sample": sample, "ok_http": True, "response": "no code here",
+                    "eval_count": tokens, "sampling": "vendor_declared", "meta": mm}
+        rows = [row(t1["id"], 1, 100), row(t1["id"], 2, b1), row(t1["id"], 3, b1),
+                row(t2["id"], 1, 100), row(t2["id"], 2, 100), row(t2["id"], 3, b1 - 1),
+                row(t1["id"], 1, b1, model_note="another model")]
+        rows[-1]["model"] = "other"
+        rf, pf = os.path.join(tmp, "rows.jsonl"), os.path.join(tmp, "plan.json")
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        out = io.StringIO()
+        old, sys.stdout = sys.stdout, out
+        try:
+            code = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests, "--out", pf])
+        finally:
+            sys.stdout = old
+        with open(pf, encoding="utf-8") as f:
+            plan = json.load(f)
+        check(code == 0 and plan["samples"] == 2 and [(i["test_id"], i["samples"]) for i in plan["items"]] == [(t1["id"], [2, 3])],
+              "plan x2: the two samples of the first task that reached the budget, none of the second: %r" % (plan["items"],))
+        it = plan["items"][0]
+        check(it["raised_budget_tokens"] == 2 * b1 and it["raised_num_ctx"] == c1 + b1 and "q8_0" in json.dumps(plan["rows_say"]),
+              "the plan names the raised numbers and what the rows say about how they were generated")
+        check("prompt" not in json.dumps(plan) and doc["tests"][0].get("prompt", "\x00")[:40] not in json.dumps(plan),
+              "the plan holds no prompt")
+        code4 = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "4", "--rows", rf, "--tests", tests, "--out", os.path.join(tmp, "p4.json")])
+        with open(os.path.join(tmp, "p4.json"), encoding="utf-8") as f:
+            check(code4 == 0 and json.load(f)["samples"] == 0, "plan x4 before any x2 row: nothing to do")
+        check(RL.main(["plan", "--suite", "agentic", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests]) == 1,
+              "plan refuses the agentic suite")
+        check(RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "3", "--rows", rf, "--tests", tests]) == 1,
+              "plan refuses a factor that is not a step of the rule")
+
+        # the raised run's rows: samples 1..n of the run, in the plan's order
+        def raised_rows(**kw):
+            rr = [row(t1["id"], 1, 500, budget=2 * b1, ctx=c1 + b1), row(t1["id"], 2, 2 * b1, budget=2 * b1, ctx=c1 + b1)]
+            for r in rr:
+                r["meta"].update(kw)
+            return rr
+        xf = os.path.join(tmp, "raised.jsonl")
+
+        def merge(rr, *extra):
+            with open(xf, "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(r) + "\n" for r in rr))
+            return RL.main(["merge", "--plan", pf, "--raised", xf, "--rows", rf, "--tests", tests] + list(extra))
+        before = open(rf, encoding="utf-8").read()
+        check(merge(raised_rows(num_predict=b1)) == 1 and open(rf, encoding="utf-8").read() == before,
+              "merge refuses rows that do not say the raised budget, and writes nothing")
+        check(merge(raised_rows(tests_seed="another")) == 1 and open(rf, encoding="utf-8").read() == before,
+              "merge refuses rows of another instance set")
+        check(merge(raised_rows()[:1]) == 1 and open(rf, encoding="utf-8").read() == before,
+              "merge refuses when a planned sample has no row")
+        check(merge(raised_rows(), "--dry-run") == 0 and open(rf, encoding="utf-8").read() == before, "--dry-run writes nothing")
+        check(merge(raised_rows()) == 0, "merge of right rows")
+        got = [r for r in A.read_rows(rf) if A.raise_factor(r)[0]]
+        check(sorted((r["test_id"], r["sample"], r["meta"]["limit_raise_run_sample"], r["meta"][A.RAISE_KEY]) for r in got)
+              == [(t1["id"], 2, 1, 2), (t1["id"], 3, 2, 2)], "each raised row carries the sample it stands for and the factor: %r"
+              % [(r["sample"], r["meta"].get("limit_raise_run_sample")) for r in got])
+        check(merge(raised_rows()) == 0 and len([r for r in A.read_rows(rf) if A.raise_factor(r)[0]]) == 2, "a second merge writes nothing twice")
+        # the table: sample 2 is replaced by an x2 row that finished (wrong: no code), sample 3 by one cut again
+        suite = A.load_v2_suite("coding", tests)
+        t = A.build_table([suite], {"coding": [r for r in A.read_rows(rf) if r["model"] == "m"]})
+        sm = model_of(t, "m")["suites"]["coding"]
+        check(sm["raised"] == {"x2": 2} and sm["limit_cut"] == 1 and sm["raise_unused"] == 0,
+              "the real checker: two samples raised x2, one of them cut again at the raised budget - the only sample cut now (the "
+              "second task's sample one token short of the budget was never cut): %r" % ({k: sm[k] for k in ("raised", "limit_cut", "raise_unused")},))
+        code4 = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "4", "--rows", rf, "--tests", tests, "--out", os.path.join(tmp, "p4.json")])
+        with open(os.path.join(tmp, "p4.json"), encoding="utf-8") as f:
+            p4 = json.load(f)
+        check(code4 == 0 and [(i["test_id"], i["samples"], i["raised_budget_tokens"], i["raised_num_ctx"]) for i in p4["items"]]
+              == [(t1["id"], [3], 4 * b1, c1 + 3 * b1)], "plan x4: only the sample whose x2 row was cut again: %r" % (p4["items"],))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def part_guards():
     section("rows that do not say which instance set or which limits they were generated under")
     s = make_suite("s", 4)
@@ -5178,6 +5371,8 @@ def main(argv):
     part_arms_and_sets()
     part_cache()
     part_guards()
+    part_limits()
+    part_raise_tool()
     part_damaged_battery()
     part_study_frozen()
     part_audit_1211_league()

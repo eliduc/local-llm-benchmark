@@ -63,6 +63,24 @@ largest prompt plus budget fits in the context the server was started with, is s
 other run and said in the model's flags (agentic_cut_counted). A test whose definition carries
 "annulled" is not graded here, is in no count and no denominator, and is listed as annulled.
 
+LIMITS (the owner's rule of 2026-12-09, applied in this table by the owner's decision of 2026-12-20).
+An error is a concrete answer that is wrong in substance; a generation that the token budget cut
+(the suite checker's stop kind "cap" or "length", LIMIT_KINDS) is not one. Such a sample is
+generated again with the budget raised x2 - and, if that generation is cut too, x4; after that the
+owner is asked - by bench_v2_raise.ps1 and raise_limits.py. The raised row carries meta.limit_raise (2 or 4) and
+the sample index of the sample it stands for; it is generated with budget_tokens x factor and a
+context grown by the tokens added to the budget (raised_test), and it is asked about other limits,
+its stop kind and its verdict against those numbers. In the cell, the rows generated under the
+suite's own limits are picked by the cell rule above, unchanged; then a picked sample that was cut
+by the budget is replaced by its first usable x2 row, and that one - if it was cut too - by its
+first usable x4 row. A raised row that takes no sample's place (its sample was not cut, the step
+before it was not cut, or it holds no answer) is not scored and is said in the model's flags. A
+sample cut by the budget that has not been raised yet stays a failed sample, and is said - in the
+model's flags and in the column of unfinished generations - as the budget, not an error. A row
+with a meta.limit_raise that is not 2 or 4, a raised row without a sample index, and a raised row
+in the agentic suite (whose budget, wall clock and tool-call limit belong to the harness) make the
+cell "not scored".
+
 THE SUITE. A model has a suite score - the mean of p over the tasks - only for a COMPLETE run of
 the suite: every task that is not annulled attempted, every cell scored, the same k in every
 cell. Anything less is shown as incomplete, with the mean over the cells that exist printed in
@@ -276,6 +294,14 @@ NO_FIELD_LABELS = ("vendor_declared", "engine_default")
 SAMPLER_NAMES = ("temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty", "frequency_penalty")
 NO_ANSWER = "no answer (transport failure or empty response)"
 REASON_MAX = 300
+# THE OWNER'S RULE ON LIMITS (2026-12-09; in this table since 2026-12-20, the owner's decision of that day):
+# a generation the token budget cut is no error. Its sample is generated again with the budget raised
+# x2, then - if that one is cut too - x4 (then the owner is asked), and the raised generation is scored in
+# its place (score_suite, "LIMITS" in the head of this file).
+LIMIT_KINDS = ("cap", "length")     # stop kinds of the suite checkers that mean "the token budget cut it"
+RAISE_FACTORS = (2, 4)              # the steps of the rule, in order
+RAISE_KEY = "limit_raise"           # meta key of a raised row: its factor
+LIMIT_DECISION = "2026-12-20"       # the owner's decision to apply the rule in this table
 
 
 def clip_middle(text, limit=REASON_MAX):
@@ -552,6 +578,39 @@ def is_usable(row):
     """The row holds a model answer (not a transport failure of the stand)."""
     resp = row.get("response")
     return row.get("ok_http") is not False and isinstance(resp, str) and bool(resp.strip()) and not resp.startswith("ERROR:")
+
+
+def raise_factor(row):
+    """(the factor a row's limits were raised by, what is wrong with the mark). (None, None): a row
+    generated under the suite's own limits - it carries no meta.limit_raise. A raised row says
+    meta.limit_raise = 2 or 4 (RAISE_FACTORS; a whole number, as text or as a number); anything
+    else under that key is no factor, and the cell is not scored (score_suite)."""
+    meta = _meta(row)
+    if RAISE_KEY not in meta:
+        return None, None
+    v = meta.get(RAISE_KEY)
+    n = whole(v)
+    if n in RAISE_FACTORS:
+        return n, None
+    return None, "meta.%s %r is not one of %s" % (RAISE_KEY, v, ", ".join(map(str, RAISE_FACTORS)))
+
+
+def raised_test(test, factor):
+    """The test as a generation raised by `factor` was run: budget_tokens times the factor, and the
+    context grown by the tokens added to the budget (num_ctx + budget_tokens x (factor - 1)), so the
+    prompt and the larger answer fit as they did at the suite's own numbers. bench_v2_raise.ps1
+    sends exactly these numbers and records them in the row (meta.num_predict, meta.num_ctx); the
+    question of other limits (default_conditions) and the suite checker's stop_kind and grade_one are
+    asked against them. A factor of None or 1 is the test itself."""
+    if not factor or factor == 1:
+        return test
+    b, c = _count(test.get("budget_tokens")), _count(test.get("num_ctx"))
+    t = dict(test)
+    if b:
+        t["budget_tokens"] = b * factor
+        if c:
+            t["num_ctx"] = c + b * (factor - 1)
+    return t
 
 
 def scored_rows(rows):
@@ -1137,8 +1196,11 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                            have bound the run (suite.ctx_below; the owner's decision of 2026-12-14), with
                            the largest prompt + budget among them,
              "labels":     {sampling label: rows}, "engines": {engine: rows},
-             "unknown":    rows whose test id is not in the tests file, "annulled": rows of annulled tests}
-    sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row"}
+             "unknown":    rows whose test id is not in the tests file, "annulled": rows of annulled tests,
+             "raise_unused": raised rows (LIMITS) that take no sample's place - the sample they name was not cut
+                           by the budget, or the step before them was not cut, or they hold no answer}
+    sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row",
+              "raised" (None, or the factor of the raised row that is scored in the cut sample's place)}
     """
     grouped, out = {}, {}
     for row in rows:
@@ -1150,7 +1212,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
         if split_arms:
             model = "%s [%s]" % (model, row_arm(row))
         entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "cut_counted": {}, "foreign": {}, "conditions": {},
-                                       "ctx_below": {}, "labels": {}, "engines": {}, "unknown": 0, "annulled": 0})
+                                       "ctx_below": {}, "labels": {}, "engines": {}, "unknown": 0, "annulled": 0,
+                                       "raise_unused": 0})
         tid = row.get("test_id")
         if tid in suite.annulled:
             entry["annulled"] += 1
@@ -1202,13 +1265,55 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             if odd:
                 entry["errors"][tid] = "a sample index that is not a whole number (%r)" % (odd[0],)
                 continue
+            # Raised rows (LIMITS): kept apart from the cell rule, which picks among the rows generated under
+            # the suite's own limits exactly as bench/scoring.py does; a raised row then takes the place of
+            # the sample it was generated for, if that sample was cut by the budget.
+            raises, own, mark = [], [], None
+            for r in cell_rows:
+                f, wrong = raise_factor(r)
+                if wrong and mark is None:
+                    mark = wrong
+                (raises if (f or wrong) else own).append(r)
+            if mark is None and raises and suite.name == "agentic":
+                mark = ("a raised row (meta.%s) in the agentic suite: its budget, wall clock and tool-call limit belong "
+                        "to the harness, and raising them is not part of this rule yet" % RAISE_KEY)
+            if mark is None and any(r.get("sample") is None for r in raises):
+                mark = "a raised row (meta.%s) without a sample index: it cannot take the place of a sample" % RAISE_KEY
+            if mark:
+                entry["errors"][tid] = "a row of the cell is not scored: %s" % mark
+                continue
             try:
-                picked = scored_rows(cell_rows)
+                picked = scored_rows(own)
             except MixedCell as e:
                 entry["errors"][tid] = str(e)
                 continue
-            if not picked:                       # retry rows only: the task itself was never run
+            if not picked:                       # retry or raised rows only: the task itself was never run
+                if raises:
+                    entry["raise_unused"] += len(raises)
                 continue
+            factors = []
+            if raises:
+                chosen, used = [], set()
+                for p in picked:
+                    row_used, f_used = p, None
+                    if is_usable(p) and suite.stop_kind(test, p) in LIMIT_KINDS:
+                        # the chain: x2 takes the place of the cut sample; x4 counts only when the x2 row
+                        # was cut too. In each step the first usable row of that factor (file order).
+                        for f in RAISE_FACTORS:
+                            step = [r for r in raises if r.get("sample") == p.get("sample")
+                                    and raise_factor(r)[0] == f and is_usable(r)]
+                            if not step:
+                                break
+                            row_used, f_used = step[0], f
+                            used.add(id(step[0]))
+                            if suite.stop_kind(raised_test(test, f), row_used) not in LIMIT_KINDS:
+                                break
+                    chosen.append(row_used)
+                    factors.append(f_used)
+                entry["raise_unused"] += sum(1 for r in raises if id(r) not in used)
+                picked = chosen
+            else:
+                factors = [None] * len(picked)
             # A scored row that has no verdict in the way that was asked for (agentic: nothing to
             # replay, or no recorded verdict under --agentic-trust). The suite's checker answers
             # such a row with "NO VERDICT" and does not score its cell; counted here as a failed
@@ -1243,7 +1348,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 if held["peak"] + held["budget"] > said["peak"] + said["budget"]:
                     said.update(peak=held["peak"], budget=held["budget"])
             samples = []
-            for row in picked:
+            for row, factor in zip(picked, factors):
+                test = raised_test(suite.by_id[tid], factor)     # a raised row is asked against its own numbers
                 what = suite.conditions(test, row)
                 if what:
                     entry["conditions"][what] = entry["conditions"].get(what, 0) + 1
@@ -1257,7 +1363,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                             held.update(peak=below["peak"], budget=below["budget"])
                 kind = suite.stop_kind(test, row)
                 if not is_usable(row):
-                    samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row})
+                    samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row,
+                                    "raised": factor})
                     continue
                 key = cache.key(suite, test, row) if cache is not None else None
                 verdict = cache.get(key) if cache is not None else None
@@ -1270,7 +1377,9 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                     verdict = [bool(ok), str(why)[:REASON_MAX]]
                     if cache is not None:
                         cache.put(key, verdict)
-                samples.append({"ok": bool(verdict[0]), "reason": verdict[1], "kind": kind, "usable": True, "row": row})
+                samples.append({"ok": bool(verdict[0]), "reason": verdict[1], "kind": kind, "usable": True, "row": row,
+                                "raised": factor})
+            test = suite.by_id[tid]
             entry["cells"][tid] = {"k": len(samples), "p": sum(1 for s in samples if s["ok"]) / len(samples),
                                    "samples": samples}
     return out
@@ -1299,7 +1408,8 @@ def summarize_suite(suite, entry):
     if entry is None:
         return {"status": "no rows", "complete": False, "n": len(ids), "attempted": 0, "k_min": None, "k_max": None,
                 "mean": None, "partial_mean": None, "p": {}, "k": {}, "tokens_median": None, "seconds_median": None,
-                "calls_median": None, "unfinished": {}, "samples": 0, "no_answer": 0, "why": ["no rows"]}
+                "calls_median": None, "unfinished": {}, "samples": 0, "no_answer": 0,
+                "limit_cut": 0, "raised": {}, "raise_unused": 0, "why": ["no rows"]}
     cells = entry["cells"]
     got = [i for i in ids if i in cells]
     ks = sorted(set(cells[i]["k"] for i in got))
@@ -1315,13 +1425,18 @@ def summarize_suite(suite, entry):
     if len(ks) > 1:
         why.append("cells hold %d to %d samples" % (ks[0], ks[-1]))
     complete = not why and bool(ids)
-    unfinished, samples, no_answer = {}, 0, 0
+    unfinished, samples, no_answer, limit_cut, raised = {}, 0, 0, 0, {}
     for i in got:
         for s in cells[i]["samples"]:
             samples += 1
             no_answer += 0 if s["usable"] else 1
             if s["kind"]:
                 unfinished[s["kind"]] = unfinished.get(s["kind"], 0) + 1
+            if s["usable"] and s["kind"] in LIMIT_KINDS:
+                limit_cut += 1
+            if s.get("raised"):
+                key = "x%d" % s["raised"]
+                raised[key] = raised.get(key, 0) + 1
     mean = sum(cells[i]["p"] for i in got) / len(got) if got else None
     return {"status": "complete" if complete else "incomplete: " + "; ".join(why or ["no tasks"]),
             "complete": complete, "n": len(ids), "attempted": len(got),
@@ -1331,7 +1446,8 @@ def summarize_suite(suite, entry):
             "tokens_median": _task_median(cells, ids, lambda r: _count(r.get("eval_count"))),
             "seconds_median": _task_median(cells, ids, lambda r: _number(r.get("total_s"))),
             "calls_median": _task_median(cells, ids, calls_used) if suite.name == "agentic" else None,
-            "unfinished": unfinished, "samples": samples, "no_answer": no_answer, "why": why}
+            "unfinished": unfinished, "samples": samples, "no_answer": no_answer,
+            "limit_cut": limit_cut, "raised": raised, "raise_unused": entry.get("raise_unused", 0), "why": why}
 
 
 # =============================================================================================
@@ -1837,6 +1953,23 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                     flags.append("%s: %d of %d sample(s) hold no answer (a transport failure, an error text or an empty "
                                  "reply) and are scored as failed samples"
                                  % (suite.name, per[suite.name]["no_answer"], per[suite.name]["samples"]))
+                # LIMITS: a sample cut by the budget is no error; until it is generated again with a raised budget it
+                # is scored as a failed sample, and said
+                ps = per[suite.name]
+                if ps["limit_cut"]:
+                    flags.append("%s: %d of %d sample(s) were cut by the token budget - NOT an error (the owner's rule on "
+                                 "limits): scored as failed samples until they are generated again with the budget "
+                                 "raised x2, then x4" % (suite.name, ps["limit_cut"], ps["samples"]))
+                if ps["raised"]:
+                    flags.append("%s: %s sample(s) cut by the token budget were generated again with the budget raised; "
+                                 "the raised generation is scored in the cut one's place (the owner's decision of %s)"
+                                 % (suite.name, ", ".join("%s: %d" % (k, n) for k, n in sorted(ps["raised"].items(),
+                                                                                            key=lambda kv: int(kv[0][1:]))),
+                                    LIMIT_DECISION))
+                if ps["raise_unused"]:
+                    flags.append("%s: %d raised row(s) take no sample's place (the sample they name was not cut by the "
+                                 "budget, or the step before was not cut, or they hold no answer) and are not scored"
+                                 % (suite.name, ps["raise_unused"]))
         for s in names:
             if weights[s] > 0 and not per[s]["complete"]:
                 why.append("%s %s" % (s, per[s]["status"]))
@@ -2112,7 +2245,7 @@ def render_markdown(table, title="Benchmark v2.0"):
             "| model | sampling (as the rows say) | engine | " + " | ".join(names) + " | unfinished generations |",
             "|---|---|---|" + "---|" * (len(names) + 1)]
     for m in table["models"]:
-        cells, cut = [], {}
+        cells, cut, raised = [], {}, {}
         for s in names:
             v = m["suites"][s]
             text = "%s tok / %s s" % (_f(v["tokens_median"], "%.0f"), _f(v["seconds_median"], "%.1f"))
@@ -2121,10 +2254,16 @@ def render_markdown(table, title="Benchmark v2.0"):
             cells.append(text if v["attempted"] else "-")
             for kind, n in v["unfinished"].items():
                 cut[kind] = cut.get(kind, 0) + n
+            for key, n in (v.get("raised") or {}).items():
+                raised[key] = raised.get(key, 0) + n
         total = sum(m["suites"][s]["samples"] for s in names)
+        said = (", ".join("%s %d" % (k, cut[k]) for k in sorted(cut)) + " of %d" % total) if cut else "none of %d" % total
+        if any(k in LIMIT_KINDS for k in cut):
+            said += " (cap / length: the budget, not an error)"
+        if raised:
+            said += "; raised and scored: " + ", ".join("%s %d" % (k, raised[k]) for k in sorted(raised, key=lambda k: int(k[1:])))
         out.append("| %s | %s | %s | %s | %s |" % (
-            m["model"], ", ".join(m["sampling"]) or "-", ", ".join(m["engines"]) or "-", " | ".join(cells),
-            (", ".join("%s %d" % (k, cut[k]) for k in sorted(cut)) + " of %d" % total) if cut else "none of %d" % total))
+            m["model"], ", ".join(m["sampling"]) or "-", ", ".join(m["engines"]) or "-", " | ".join(cells), said))
     flagged = [(m["model"], f) for m in table["models"] for f in m["flags"]]
     if flagged or table["notes"]:
         out += ["", "## Notes", ""]

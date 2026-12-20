@@ -1856,6 +1856,7 @@ table.v2t{border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-n
 .v2t tr[data-v2lg="1"]>*{background-color:var(--lg1)}
 .v2t tr[data-v2lg="1"] td.v2l{color:var(--ink);font-weight:650}
 .v2t td.v2s{background-image:linear-gradient(var(--edge),var(--edge)),linear-gradient(var(--frost),var(--frost));background-repeat:no-repeat;background-position:right calc(10px + (100 - var(--p)) * .44px) bottom 6px,right 10px bottom 6px;background-size:calc(var(--p) * .44px) 3px,44px 3px}
+.v2t sup.v2lim{font-size:10px;line-height:0;margin-left:3px;color:var(--slate);font-weight:600;cursor:help;white-space:nowrap}
 .v2t thead button.v2sb{all:unset;cursor:pointer;display:inline-flex;align-items:flex-end;gap:3px}
 .v2t thead button.v2sb:hover span[data-i18n]{text-decoration:underline}
 .v2t thead button.v2sb:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:2px}
@@ -3211,13 +3212,45 @@ def _v2_num(x):
     return s.replace(".", ","), s
 
 
-def v2_suite_td(x):
+def v2_limit_marks(e, key):
+    """(2026-12-20, the owner's decision of that day) the marks of a suite cell for the token budget: "⌛N" - N samples
+    the budget cut, which are no error and count as failed until they are generated again with the budget raised; "×2"
+    / "×4" - samples generated again with the budget raised that are scored in the cut ones' place. Every number is one
+    of v2_table.json (limit_cut, raised). "" when there is none. The marks follow the score in the cell: the page
+    script sorts by parseFloat of its text, which reads the score and stops at the mark."""
+    cut = e.get("limit_cut") or 0
+    raised = sorted(((int(str(k).lstrip("x")), n) for k, n in (e.get("raised") or {}).items() if n), key=lambda kv: kv[0])
+    out = []
+    if cut:
+        one = cut % 10 == 1 and cut % 100 != 11          # the Russian verb agrees with the noun ru_n chose
+        ru = ("%s %s в лимит длины ответа — это не ошибка, а нехватка лимита. Пока %s как %s; %s перегонят с лимитом в 2 "
+              "раза больше (затем в 4)" % (ru_n(cut, "попытка", "попытки", "попыток"), "упёрлась" if one else "упёрлись",
+                                          "она засчитана" if one else "они засчитаны", "непройденная" if one else "непройденные",
+                                          "её" if one else "их"))
+        en = ("%d generation%s ran into the output limit — not an error, a limit that was too small. For now %s counted as "
+              "failed; %s generated again with the limit raised 2 times (then 4)"
+              % (cut, "" if cut == 1 else "s", "it is" if cut == 1 else "they are", "it will be" if cut == 1 else "they will be"))
+        k = _v2_dyn(key + "_c", ru, en)
+        out.append('<sup class="v2lim" title="%s" data-i18n-title="%s">⌛%d</sup>' % (attr(ru), k, cut))
+    for f, n in raised:
+        one = n % 10 == 1 and n % 100 != 11
+        ru = ("%s %s в лимит длины ответа и %s с лимитом в %d раза больше; засчитана новая генерация"
+              % (ru_n(n, "попытка", "попытки", "попыток"), "упёрлась" if one else "упёрлись",
+                 "перегнана" if one else "перегнаны", f))
+        en = ("%d generation%s ran into the output limit and %s generated again with the limit raised %d times; the new "
+              "generation is scored" % (n, "" if n == 1 else "s", "was" if n == 1 else "were", f))
+        k = _v2_dyn("%s_x%d" % (key, f), ru, en)
+        out.append('<sup class="v2lim v2rz" title="%s" data-i18n-title="%s">×%d</sup>' % (attr(ru), k, f))
+    return "".join(out)
+
+
+def v2_suite_td(x, marks=""):
     """(2026-12-14) a suite's score with a thin bar under it: its length is the score in hundredths (an integer, so that
-    the attribute holds nothing the privacy gate could read as an address). The text of the cell is the number alone:
-    the page script sorts by it."""
+    the attribute holds nothing the privacy gate could read as an address). The text of the cell starts with the
+    number: the page script sorts by it. (2026-12-20) the marks of the token budget follow it (v2_limit_marks)."""
     if isinstance(x, (int, float)) and not isinstance(x, bool):
-        return '<td class="v2s" style="--p:%d">%s</td>' % (max(0, min(100, int(round(x * 100)))), _v2f(x))
-    return '<td>%s</td>' % _v2f(x)
+        return '<td class="v2s" style="--p:%d">%s%s</td>' % (max(0, min(100, int(round(x * 100)))), _v2f(x), marks)
+    return '<td>%s%s</td>' % (_v2f(x), marks)
 
 
 def v2_panel_html():
@@ -3284,7 +3317,8 @@ def v2_panel_html():
                  '<td class="v2i"><b>%s</b></td>' % _v2f(m["I"]),
                  '<td class="v2c">%s–%s</td>' % (_v2f(lo), _v2f(hi)),
                  '<td class="v2l"%s>%d</td>' % (lg_title, m["league"])] \
-            + [v2_suite_td(m["suites"][s]["mean"]) for s in V2_SUITES] + ['<td>%s</td>' % esc(kk)]
+            + [v2_suite_td(m["suites"][s]["mean"], v2_limit_marks(m["suites"][s], "v2lim_%d_%s" % (i, s))) for s in V2_SUITES] \
+            + ['<td>%s</td>' % esc(kk)]
         out.append('<tr data-v2lg="%d" data-v2o="%d">\n%s\n</tr>' % (m["league"], i, "\n".join(cells)))
     if not V2_RANKED:
         out.append('<tr><td class="v2p">—</td>\n<td class="v2m" colspan="%d" data-i18n="v2_noranked">%s</td></tr>'
@@ -3294,6 +3328,8 @@ def v2_panel_html():
     if V2_RANKED:
         out.append('<p class="v2legend"><span class="v2sw" aria-hidden="true"></span><span data-i18n-html="v2_legend">%s</span></p>'
                    % HX("v2_legend"))
+        if any((m["suites"][s].get("limit_cut") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
+            out.append('<p class="v2legend v2limleg" data-i18n-html="v2_lim_legend">%s</p>' % HX("v2_lim_legend"))
         out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     st2 = (t.get("stage_two") or {}).get("needs_k") or []
     if st2:
