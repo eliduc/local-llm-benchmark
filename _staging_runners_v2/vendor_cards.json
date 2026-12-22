@@ -36,6 +36,13 @@
       "url": "https://huggingface.co/thinkingmachines/Inkling-2-Mini/blob/main/generation_config.json",
       "date": "2026-12-09",
       "note": "Rule (b): the author's card names no sampling value, and generation_config.json of the author's own repository does. Repository thinkingmachines/Inkling-2-Mini (its card names the model provider, Thinking Machines Lab, Inc.); the file at revision fcd43a4241eb71e9f56f5f4d4bb125438cc613d9, 98 bytes, holds four keys: do_sample true, temperature 1.0, eos_token_id 200006, pad_token_id 199999. It names no top_p, no top_k and no penalty, so none is entered and none is sent: those keep the engine's defaults, and the row says so. do_sample is quoted for the record; it is not a value the runners send. Read twice on that day, at main and at that revision, with the same bytes. The README.md of the repository was read on the same day and names no sampling value - the words temperature, top_p, top_k and sampling do not occur in it - and neither does the vendor's page www.thinkingmachines.ai/model-card/inkling-2-mini/. The name is the official Ollama tag; a trailing :latest is ignored, so the same model run as inkling-2-mini finds this entry."
+    },
+    {
+      "models": ["qwen4-35b-a3b-uncensored:q4_K_M"],
+      "sampler": { "temperature": 1.0, "top_p": 0.95, "top_k": 20 },
+      "url": "https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+      "date": "2026-12-21",
+      "note": "The author's card (OpenUncensored), section 'Run it': 'Qwen's recommended sampling: thinking on temperature=1.0, top_p=0.95, top_k=20; thinking off temperature=0.7, top_p=0.8, top_k=20, presence_penalty=1.5.' The card gives one profile per thinking mode, not alternatives to choose from: the mode of our runs is fixed (the think field is not sent and the package thinks by default), so the author's profile for that mode is entered. The GGUF's own metadata (general.sampling.*) and the official qwen4 package state the same three values. Read in README.md at revision 81a0b3d826fcfb27cdc3a04ee91df94218a451d7. The model name is the LOCAL Ollama tag the benchmark packages from the repository's Q4_K_M GGUF (sha256 15de1f950864ffa55ab2dcfe1da06addb69cff87e83538afed2165024d329e05) with the renderer and the parser of the official qwen4 package: through the GGUF's own template the engine returned the reasoning inside the answer. If that package is given a sampler parameter of its own, this entry is not used."
     }
   ]
 }

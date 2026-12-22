@@ -119,8 +119,9 @@ foreach ($r in $runs) {
 $lock = Join-Path $bench "bench_lock.ps1"
 if (-not $DryRun) {
   $a = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $lock -Action acquire -OwnerPid $PID -Owner ("bench_v2_raise.ps1 " + $Model + " x" + $factor) 2>&1)
-  Say ("lock: " + [string]$a[0])
-  if ([string]$a[0] -notmatch '^LOCK ACQUIRED') { Say "RAISE_REFUSED the GPU lock is busy; nothing was started"; exit 1 }
+  Say ("lock: " + (($a | ForEach-Object { [string]$_ }) -join " / "))
+  # any line: after a stale lock (the owner died in a crash) the first line says it was reclaimed, the next that it is acquired
+  if (-not (@($a | Where-Object { [string]$_ -match '^LOCK ACQUIRED' }).Count)) { Say "RAISE_REFUSED the GPU lock is busy; nothing was started"; exit 1 }
 }
 try {
   foreach ($r in $runs) {

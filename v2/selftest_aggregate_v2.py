@@ -1443,6 +1443,28 @@ def part_limits():
     m4, s4, f4, _, _ = one(cut(base) + [raised(2, ok=False, kind="cap")])
     check(m4["I"] == m0["I"] and s4["limit_cut"] == 1 and s4["raised"] == {"x2": 1} and "NOT an error" in f4,
           "a raised x2 generation cut again stays the budget: %r" % ({k: s4[k] for k in ("raised", "limit_cut")},))
+    # ---- a raised generation that was cut too and repeats itself: the model's failure (the owner's decision of 2026-12-22)
+    loop = "I check the next item of the list again and it is still the same one. " * 400
+    prose = " ".join("w%d" % i for i in range(6000))
+    check(A.looped({"response": loop}) and A.looped({"response": prose + " " + loop}) and not A.looped({"response": prose})
+          and not A.looped({"response": loop + " " + prose[-A.LOOP_TAIL:]}), "looped: the end of the text decides, not its start")
+    check(not any(A.looped(r) for r in ({}, {"response": None}, {"response": ""}, {"response": "same words " * 25})),
+          "looped: no text and a short text are no loop")
+    m4l, s4l, f4l, _, md4l = one(cut(base) + [dict(raised(2, ok=False, kind="cap"), response=loop)])
+    check(m4l["I"] == m0["I"] and m4l["ranked"] and s4l["looped"] == 1 and s4l["limit_cut"] == 0 and s4l["raised"] == {"x2": 1},
+          "a raised generation that looped is a failed sample and not the budget: %r" % ({k: s4l[k] for k in ("looped", "limit_cut", "raised")},))
+    check("1 of 12 sample(s) looped" in f4l and "the model's failure" in f4l and "NOT an error" not in f4l
+          and "(looped: the model's failure)" in md4l and "not an error" not in md4l, "flags and table say it is the model's failure: %s" % f4l)
+    _, s4p, f4p, _, _ = one(cut(base) + [dict(raised(2, ok=False, kind="cap"), response=prose)])
+    check(s4p["looped"] == 0 and s4p["limit_cut"] == 1 and "NOT an error" in f4p, "a long raised generation that does not repeat stays the budget")
+    _, s4o, f4o, _, _ = one([dict(r, response=loop) for r in cut(base)])
+    check(s4o["looped"] == 0 and s4o["limit_cut"] == 1 and "NOT an error" in f4o, "a cut sample under the suite's own limits is raised first, loop or not")
+    m4f, s4f, _, _, _ = one(cut(base) + [dict(raised(2), response=loop)])
+    check(m4f["I"] == 1.0 and s4f["looped"] == 0, "a raised generation that finished is graded, however much of it repeats")
+    both = cut(cut(base), tid="s02") + [dict(raised(2, ok=False, kind="cap"), response=loop), dict(raised(2, ok=False, kind="cap", tid="s02"), response=prose)]
+    _, s4b, _, _, md4b = one(both)
+    check(s4b["looped"] == 1 and s4b["limit_cut"] == 1 and "the budget, not an error; but 1 of them looped: the model's failure" in md4b,
+          "a loop and a long one side by side are counted apart")
     m5, s5, _, _, _ = one(cut(base) + [raised(2, ok=False, kind="cap"), raised(4)])
     check(m5["I"] == 1.0 and s5["raised"] == {"x4": 1} and s5["limit_cut"] == 0 and s5["raise_unused"] == 0,
           "x4 takes the place of a cut x2: I %s, %r" % (m5["I"], s5["raised"]))
@@ -1568,6 +1590,14 @@ def part_raise_tool():
             p4 = json.load(f)
         check(code4 == 0 and [(i["test_id"], i["samples"], i["raised_budget_tokens"], i["raised_num_ctx"]) for i in p4["items"]]
               == [(t1["id"], [3], 4 * b1, c1 + 3 * b1)], "plan x4: only the sample whose x2 row was cut again: %r" % (p4["items"],))
+        lf, loop = os.path.join(tmp, "rows_loop.jsonl"), "I check the next item of the list again and it is still the same one. " * 400
+        with open(lf, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(dict(r, response=loop) if A.raise_factor(r)[0] and r["sample"] == 3 else r) + "\n" for r in A.read_rows(rf)))
+        code5 = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "4", "--rows", lf, "--tests", tests, "--out", os.path.join(tmp, "p5.json")])
+        with open(os.path.join(tmp, "p5.json"), encoding="utf-8") as f:
+            p5 = json.load(f)
+        check(code5 == 0 and p5["samples"] == 0 and p5["looped_not_raised"] == 1 and p4["looped_not_raised"] == 0,
+              "plan x4: a sample whose x2 row looped is not raised further (the owner's decision of 2026-12-22): %r" % (p5["items"],))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

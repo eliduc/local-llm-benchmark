@@ -210,7 +210,7 @@
 #HELD and the questions put to its owner.
 #HELD !/v2/RUN_PLAN.md
 !/v2/aggregate.py
-# the models of the run (15, and a 16th since 2026-12-20), by name and tag, as the tab "Benchmark 26.12" of the page lists them (added 2026-12-13;
+# the models of the run (15, a 16th since 2026-12-20, a 17th since 2026-12-21), by name and tag, as the tab "Benchmark 26.12" of the page lists them (added 2026-12-13;
 # the table itself, v2_table.json / v2_table.md, is data of a run and stays out like every file not named here)
 !/v2/pool.json
 !/v2/pilot_check.py

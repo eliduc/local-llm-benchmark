@@ -95,7 +95,14 @@ generation the token budget cut (`cap` or `length`) is no error: until it is gen
 it is scored as a failed sample, as above, and the table says it is the budget - in the
 model's flags ("cut by the token budget - NOT an error") and in the column of unfinished
 generations. It is generated again with the budget raised x2 and, if that generation is cut
-too, x4; after that the owner is asked. The four single-turn suites only: the agentic
+too, x4; after that the owner is asked. A loop is the exception (the owner's decision of
+2026-12-22): a raised generation that is cut too and ends in a repetition did not lack a
+budget. It is the model's failure - a failed sample for good, counted as `looped` and not as
+`limit_cut`, said so in the flags, and not raised to x4. The test is `looped` in
+`aggregate.py`: of the 12-word runs in the last 24,000 characters of the text fewer than 35
+in 100 are distinct. On the 55 generations of the x2 pass that were cut again the 32 loops
+have a share of 0.001 to 0.274 and the 23 long ones 0.462 to 1. The score is the same either
+way - a cut sample is a failed one until its raised generation passes. The four single-turn suites only: the agentic
 suite's budget, wall clock and tool-call limit belong to its harness, and a raised row there
 makes its cell an error. The steps:
 
@@ -929,7 +936,11 @@ publishes everything, the seed included.
   was read and not entered - no entry for Suri-Qwen3.8-27B-Uncensored and none for
   gemma-4-31B-it-scotoma-2, decided on 2026-12-09). Inkling-2-Mini and Darwin-27B-RSI
   have rows of the main run labelled `vendor_card`: the main run of Benchmark v2.0 sent the
-  values of their entries. Qwen-AgentWorld-35B-A3B and Muse-Glimmer-30B have not been run on
-  Benchmark v2.0. The first three have not been run in the no-sampler arm of the published
+  values of their entries, and so did the later runs of Qwen-AgentWorld-35B-A3B and
+  Muse-Glimmer-30B. A fifth entry was made on 2026-12-21, for Qwen4-35B-A3B-Uncensored
+  (OpenUncensored, Q4_K_M), from its author's card, which gives one profile per thinking mode:
+  the profile for thinking on, the package's default, is entered. Its package on the
+  GPU machine names the renderer and the parser of the official Qwen4 package: with the GGUF's own
+  template the engine returned the reasoning inside the answer. The first three have not been run in the no-sampler arm of the published
   suites; Inkling-2-Mini has rows of that arm from the sampling study of 2026-12-05,
   generated on the engine's defaults before it had an entry.

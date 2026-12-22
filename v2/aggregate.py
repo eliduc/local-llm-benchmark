@@ -76,7 +76,12 @@ by the budget is replaced by its first usable x2 row, and that one - if it was c
 first usable x4 row. A raised row that takes no sample's place (its sample was not cut, the step
 before it was not cut, or it holds no answer) is not scored and is said in the model's flags. A
 sample cut by the budget that has not been raised yet stays a failed sample, and is said - in the
-model's flags and in the column of unfinished generations - as the budget, not an error. A row
+model's flags and in the column of unfinished generations - as the budget, not an error.
+LOOPS (the owner's decision of 2026-12-22): a raised generation that was cut too and whose text ends
+in a repetition (looped: of the 12-word runs in its last 24000 characters fewer than 35 in 100 are
+distinct) did not lack a budget - it is the model's failure. It is a failed sample for good, is
+counted and said as looped and not as the budget, and gets no x4. A sample cut under the suite's own
+limits is raised once in any case, whatever its text looks like. A row
 with a meta.limit_raise that is not 2 or 4, a raised row without a sample index, and a raised row
 in the agentic suite (whose budget, wall clock and tool-call limit belong to the harness) make the
 cell "not scored".
@@ -302,6 +307,14 @@ LIMIT_KINDS = ("cap", "length")     # stop kinds of the suite checkers that mean
 RAISE_FACTORS = (2, 4)              # the steps of the rule, in order
 RAISE_KEY = "limit_raise"           # meta key of a raised row: its factor
 LIMIT_DECISION = "2026-12-20"       # the owner's decision to apply the rule in this table
+# A LOOP IS THE MODEL'S FAILURE (the owner's decision of 2026-12-22): a raised generation that was cut too and
+# ends in a repetition is no lack of budget. Measured on the 55 generations of the x2 pass that were cut again:
+# the 32 that repeat themselves have a share of 0.001 to 0.274, the 23 that are merely long one of 0.462 to 1.
+LOOP_DECISION = "2026-12-22"
+LOOP_TAIL = 24000                   # characters at the end of the text that are looked at
+LOOP_RUN = 12                       # words in a run
+LOOP_MIN_RUNS = 50                  # fewer runs than this say nothing: no loop
+LOOP_SHARE = 0.35                   # below this share of distinct runs the text is a repetition
 
 
 def clip_middle(text, limit=REASON_MAX):
@@ -593,6 +606,18 @@ def raise_factor(row):
     if n in RAISE_FACTORS:
         return n, None
     return None, "meta.%s %r is not one of %s" % (RAISE_KEY, v, ", ".join(map(str, RAISE_FACTORS)))
+
+
+def looped(row):
+    """The generation ends in a repetition: of the runs of LOOP_RUN words in the last LOOP_TAIL characters of
+    its text, fewer than LOOP_SHARE are distinct. Asked only about a raised generation the budget cut
+    (score_suite): an answer that finished is graded, however much of it repeats."""
+    text = row.get("response")
+    words = text[-LOOP_TAIL:].split() if isinstance(text, str) else []
+    runs = len(words) - LOOP_RUN + 1
+    if runs < LOOP_MIN_RUNS:
+        return False
+    return len(set(tuple(words[i:i + LOOP_RUN]) for i in range(runs))) / runs < LOOP_SHARE
 
 
 def raised_test(test, factor):
@@ -1200,7 +1225,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
              "raise_unused": raised rows (LIMITS) that take no sample's place - the sample they name was not cut
                            by the budget, or the step before them was not cut, or they hold no answer}
     sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row",
-              "raised" (None, or the factor of the raised row that is scored in the cut sample's place)}
+              "raised" (None, or the factor of the raised row that is scored in the cut sample's place),
+              "looped" (a raised row that was cut too and ends in a repetition: the model's failure)}
     """
     grouped, out = {}, {}
     for row in rows:
@@ -1364,7 +1390,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 kind = suite.stop_kind(test, row)
                 if not is_usable(row):
                     samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row,
-                                    "raised": factor})
+                                    "raised": factor, "looped": False})
                     continue
                 key = cache.key(suite, test, row) if cache is not None else None
                 verdict = cache.get(key) if cache is not None else None
@@ -1378,7 +1404,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                     if cache is not None:
                         cache.put(key, verdict)
                 samples.append({"ok": bool(verdict[0]), "reason": verdict[1], "kind": kind, "usable": True, "row": row,
-                                "raised": factor})
+                                "raised": factor, "looped": bool(factor) and kind in LIMIT_KINDS and looped(row)})
             test = suite.by_id[tid]
             entry["cells"][tid] = {"k": len(samples), "p": sum(1 for s in samples if s["ok"]) / len(samples),
                                    "samples": samples}
@@ -1409,7 +1435,7 @@ def summarize_suite(suite, entry):
         return {"status": "no rows", "complete": False, "n": len(ids), "attempted": 0, "k_min": None, "k_max": None,
                 "mean": None, "partial_mean": None, "p": {}, "k": {}, "tokens_median": None, "seconds_median": None,
                 "calls_median": None, "unfinished": {}, "samples": 0, "no_answer": 0,
-                "limit_cut": 0, "raised": {}, "raise_unused": 0, "why": ["no rows"]}
+                "limit_cut": 0, "looped": 0, "raised": {}, "raise_unused": 0, "why": ["no rows"]}
     cells = entry["cells"]
     got = [i for i in ids if i in cells]
     ks = sorted(set(cells[i]["k"] for i in got))
@@ -1425,7 +1451,7 @@ def summarize_suite(suite, entry):
     if len(ks) > 1:
         why.append("cells hold %d to %d samples" % (ks[0], ks[-1]))
     complete = not why and bool(ids)
-    unfinished, samples, no_answer, limit_cut, raised = {}, 0, 0, 0, {}
+    unfinished, samples, no_answer, limit_cut, loops, raised = {}, 0, 0, 0, 0, {}
     for i in got:
         for s in cells[i]["samples"]:
             samples += 1
@@ -1433,7 +1459,10 @@ def summarize_suite(suite, entry):
             if s["kind"]:
                 unfinished[s["kind"]] = unfinished.get(s["kind"], 0) + 1
             if s["usable"] and s["kind"] in LIMIT_KINDS:
-                limit_cut += 1
+                if s.get("looped"):
+                    loops += 1
+                else:
+                    limit_cut += 1
             if s.get("raised"):
                 key = "x%d" % s["raised"]
                 raised[key] = raised.get(key, 0) + 1
@@ -1447,7 +1476,7 @@ def summarize_suite(suite, entry):
             "seconds_median": _task_median(cells, ids, lambda r: _number(r.get("total_s"))),
             "calls_median": _task_median(cells, ids, calls_used) if suite.name == "agentic" else None,
             "unfinished": unfinished, "samples": samples, "no_answer": no_answer,
-            "limit_cut": limit_cut, "raised": raised, "raise_unused": entry.get("raise_unused", 0), "why": why}
+            "limit_cut": limit_cut, "looped": loops, "raised": raised, "raise_unused": entry.get("raise_unused", 0), "why": why}
 
 
 # =============================================================================================
@@ -1960,6 +1989,11 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                     flags.append("%s: %d of %d sample(s) were cut by the token budget - NOT an error (the owner's rule on "
                                  "limits): scored as failed samples until they are generated again with the budget "
                                  "raised x2, then x4" % (suite.name, ps["limit_cut"], ps["samples"]))
+                if ps["looped"]:
+                    flags.append("%s: %d of %d sample(s) looped - generated again with the budget raised, the model repeated "
+                                 "the same text until that budget cut it too: the model's failure, scored as failed samples "
+                                 "and not raised further (the owner's decision of %s)"
+                                 % (suite.name, ps["looped"], ps["samples"], LOOP_DECISION))
                 if ps["raised"]:
                     flags.append("%s: %s sample(s) cut by the token budget were generated again with the budget raised; "
                                  "the raised generation is scored in the cut one's place (the owner's decision of %s)"
@@ -2245,7 +2279,7 @@ def render_markdown(table, title="Benchmark v2.0"):
             "| model | sampling (as the rows say) | engine | " + " | ".join(names) + " | unfinished generations |",
             "|---|---|---|" + "---|" * (len(names) + 1)]
     for m in table["models"]:
-        cells, cut, raised = [], {}, {}
+        cells, cut, raised, loops = [], {}, {}, 0
         for s in names:
             v = m["suites"][s]
             text = "%s tok / %s s" % (_f(v["tokens_median"], "%.0f"), _f(v["seconds_median"], "%.1f"))
@@ -2256,10 +2290,13 @@ def render_markdown(table, title="Benchmark v2.0"):
                 cut[kind] = cut.get(kind, 0) + n
             for key, n in (v.get("raised") or {}).items():
                 raised[key] = raised.get(key, 0) + n
+            loops += v.get("looped") or 0
         total = sum(m["suites"][s]["samples"] for s in names)
         said = (", ".join("%s %d" % (k, cut[k]) for k in sorted(cut)) + " of %d" % total) if cut else "none of %d" % total
-        if any(k in LIMIT_KINDS for k in cut):
-            said += " (cap / length: the budget, not an error)"
+        if sum(n for k, n in cut.items() if k in LIMIT_KINDS) > loops:
+            said += " (cap / length: the budget, not an error%s)" % ("; but %d of them looped: the model's failure" % loops if loops else "")
+        elif loops:
+            said += " (looped: the model's failure)"
         if raised:
             said += "; raised and scored: " + ", ".join("%s %d" % (k, raised[k]) for k in sorted(raised, key=lambda k: int(k[1:])))
         out.append("| %s | %s | %s | %s | %s |" % (

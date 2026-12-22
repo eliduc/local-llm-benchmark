@@ -3215,23 +3215,34 @@ def _v2_num(x):
 def v2_limit_marks(e, key):
     """(2026-12-20, the owner's decision of that day) the marks of a suite cell for the token budget: "⌛N" - N samples
     the budget cut, which are no error and count as failed until they are generated again with the budget raised; "×2"
-    / "×4" - samples generated again with the budget raised that are scored in the cut ones' place. Every number is one
-    of v2_table.json (limit_cut, raised). "" when there is none. The marks follow the score in the cell: the page
+    / "×4" - samples generated again with the budget raised that are scored in the cut ones' place. "↻N" (2026-12-22, the
+    owner's decision) - N samples that repeated the same text until the raised budget cut them too: the model's failure,
+    not raised further. Every number is one of v2_table.json (limit_cut, looped, raised). "" when there is none. The marks follow the score in the cell: the page
     script sorts by parseFloat of its text, which reads the score and stops at the mark."""
     cut = e.get("limit_cut") or 0
     raised = sorted(((int(str(k).lstrip("x")), n) for k, n in (e.get("raised") or {}).items() if n), key=lambda kv: kv[0])
     out = []
     if cut:
         one = cut % 10 == 1 and cut % 100 != 11          # the Russian verb agrees with the noun ru_n chose
-        ru = ("%s %s в лимит длины ответа — это не ошибка, а нехватка лимита. Пока %s как %s; %s перегонят с лимитом в 2 "
-              "раза больше (затем в 4)" % (ru_n(cut, "попытка", "попытки", "попыток"), "упёрлась" if one else "упёрлись",
+        ru = ("%s %s в лимит длины ответа — это не ошибка, а нехватка лимита. Пока %s как %s; %s перегоняют с лимитом в 2 "
+              "раза больше, затем в 4" % (ru_n(cut, "попытка", "попытки", "попыток"), "упёрлась" if one else "упёрлись",
                                           "она засчитана" if one else "они засчитаны", "непройденная" if one else "непройденные",
                                           "её" if one else "их"))
         en = ("%d generation%s ran into the output limit — not an error, a limit that was too small. For now %s counted as "
-              "failed; %s generated again with the limit raised 2 times (then 4)"
-              % (cut, "" if cut == 1 else "s", "it is" if cut == 1 else "they are", "it will be" if cut == 1 else "they will be"))
+              "failed; %s generated again with the limit raised 2 times, then 4"
+              % (cut, "" if cut == 1 else "s", "it is" if cut == 1 else "they are", "it is" if cut == 1 else "they are"))
         k = _v2_dyn(key + "_c", ru, en)
         out.append('<sup class="v2lim" title="%s" data-i18n-title="%s">⌛%d</sup>' % (attr(ru), k, cut))
+    loops = e.get("looped") or 0
+    if loops:
+        one = loops % 10 == 1 and loops % 100 != 11
+        ru = ("%s %s: модель повторяла один и тот же текст и с увеличенным лимитом. Это провал модели, а не нехватка лимита; "
+              "%s больше не перегоняют" % (ru_n(loops, "попытка", "попытки", "попыток"), "зациклилась" if one else "зациклились",
+                                           "её" if one else "их"))
+        en = ("%d generation%s looped: the model repeated the same text even with the limit raised. This is the model's failure, "
+              "not a limit that was too small; %s not run again" % (loops, "" if loops == 1 else "s", "it is" if loops == 1 else "they are"))
+        k = _v2_dyn(key + "_l", ru, en)
+        out.append('<sup class="v2lim" title="%s" data-i18n-title="%s">↻%d</sup>' % (attr(ru), k, loops))
     for f, n in raised:
         one = n % 10 == 1 and n % 100 != 11
         ru = ("%s %s в лимит длины ответа и %s с лимитом в %d раза больше; засчитана новая генерация"
@@ -3328,7 +3339,7 @@ def v2_panel_html():
     if V2_RANKED:
         out.append('<p class="v2legend"><span class="v2sw" aria-hidden="true"></span><span data-i18n-html="v2_legend">%s</span></p>'
                    % HX("v2_legend"))
-        if any((m["suites"][s].get("limit_cut") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
+        if any((m["suites"][s].get("limit_cut") or m["suites"][s].get("looped") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
             out.append('<p class="v2legend v2limleg" data-i18n-html="v2_lim_legend">%s</p>' % HX("v2_lim_legend"))
         out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     st2 = (t.get("stage_two") or {}).get("needs_k") or []

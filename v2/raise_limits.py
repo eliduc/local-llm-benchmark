@@ -13,7 +13,9 @@ plan   finds the samples of one model in one suite that need the step `factor`: 
        whose scored row (the cell rule of aggregate.py on the rows generated under the suite's own
        limits) was cut by the budget - the suite checker's stop kind "cap" or "length" - and that
        has no usable x2 row yet; for x4, a sample whose x2 row (the first usable one) was cut too
-       and that has no usable x4 row yet. The plan names test ids, sample indices and the numbers
+       and that has no usable x4 row yet - unless that x2 row ends in a repetition (aggregate.py,
+       looped): a loop is the model's failure and is not raised further (the owner's decision of
+       2026-12-22); the plan says how many there are. The plan names test ids, sample indices and the numbers
        of each test (budget_tokens and num_ctx, as the tests file has them, and as they are to be
        sent: budget x factor, context + budget x (factor - 1)) - no prompt, no answer, no seed
        entry. It also lists what the rows of the model say about how they were generated (KV cache
@@ -89,7 +91,7 @@ def plan(a):
     rows = _rows_of(a.rows, a.model)
     if not rows:
         raise Refused("%s has no rows of %r" % (a.rows, a.model))
-    items = []
+    items, loops = [], 0
     for tid, cell in sorted(_cells(rows).items(), key=lambda kv: str(kv[0])):
         if tid not in suite.by_id or tid in suite.annulled:
             continue
@@ -116,6 +118,10 @@ def plan(a):
                     step_ok = False         # the step before was not made, or its generation finished
                     break
                 prev = step[0]
+                if A.looped(prev):          # it repeated itself: the model's failure, no larger budget (2026-12-22)
+                    loops += 1
+                    step_ok = False
+                    break
             if not step_ok:
                 continue
             done = [r for r in raises if r.get("sample") == p.get("sample") and A.raise_factor(r)[0] == a.factor
@@ -131,7 +137,7 @@ def plan(a):
                           "raised_budget_tokens": rt["budget_tokens"], "raised_num_ctx": rt["num_ctx"]})
     doc = {"rule": "the owner's rule on limits (2026-12-09), raised step x%d" % a.factor, "suite": a.suite,
            "model": a.model, "factor": a.factor, "items": items,
-           "samples": sum(len(i["samples"]) for i in items),
+           "samples": sum(len(i["samples"]) for i in items), "looped_not_raised": loops,
            "rows_say": _conditions([r for r in rows if A.raise_factor(r)[0] is None])}
     text = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     if a.out:
@@ -139,6 +145,8 @@ def plan(a):
             f.write(text)
     print("PLAN %s %s x%d: %d sample(s) in %d task(s)%s" % (a.suite, a.model, a.factor, doc["samples"], len(items),
                                                          (" -> " + a.out) if a.out else ""))
+    if loops:
+        print("  %d sample(s) looped at the step before: the model's failure, not raised further" % loops)
     for i in items:
         print("  %s samples %s: budget %d -> %d, context %d -> %d" % (i["test_id"], i["samples"], i["budget_tokens"],
                                                                     i["raised_budget_tokens"], i["num_ctx"], i["raised_num_ctx"]))

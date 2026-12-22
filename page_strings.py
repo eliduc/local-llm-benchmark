@@ -377,13 +377,16 @@ STRINGS = {
     # (2026-12-13) the table can be ordered by a column: the place and the league stay those by I
     # (2026-12-20, the owner's decision of that day) the marks of the token budget in the suite cells
     "v2_lim_legend": ("<b>⌛N</b> у балла набора — N попыток упёрлись в лимит длины ответа: это не ошибка, а нехватка лимита. "
-                      "Пока они засчитаны как непройденные; их перегонят с лимитом в 2 раза больше (затем в 4). "
+                      "Пока они засчитаны как непройденные; их перегоняют с лимитом в 2 раза больше, затем в 4. "
                       "<b>×2</b> / <b>×4</b> — попытки перегнаны с таким лимитом и засчитаны по новой генерации. "
+                      "<b>↻N</b> — N попыток зациклились: модель повторяла один и тот же текст и с увеличенным лимитом; "
+                      "это провал модели. "
                       "Подробности — в подсказке у метки.",
                       "<b>⌛N</b> next to a suite's score: N generations ran into the output limit — not an error, a limit "
-                      "that was too small. For now they are counted as failed; they will be generated again with the limit "
-                      "raised 2 times (then 4). <b>×2</b> / <b>×4</b>: generations run again with such a limit and scored "
-                      "by the new generation. The details are in the tooltip of the mark."),
+                      "that was too small. For now they are counted as failed; they are generated again with the limit "
+                      "raised 2 times, then 4. <b>×2</b> / <b>×4</b>: generations run again with such a limit and scored "
+                      "by the new generation. <b>↻N</b>: N generations looped — the model repeated the same text even with "
+                      "the limit raised; this is the model's failure. The details are in the tooltip of the mark."),
     "v2_sort_hint": ("Заголовок столбца со стрелкой (место, I или набор) выстраивает таблицу по нему, повторное нажатие — в "
                      "обратном порядке. Место и лига всегда считаются по I.",
                      "A column header with an arrow (place, I or a suite) orders the table by it; press it again to reverse "
@@ -409,13 +412,14 @@ STRINGS = {
                   "пересчитана по правилу владельца бенчмарка: ошибка — только конкретный ответ, неверный по существу; обрыв "
                   "генерации по лимиту токенов или времени и верный ответ в другой формулировке ошибкой не считаются. "
                   "С 20.12.2026 часть этого правила уже в таблице: попытки, оборванные лимитом длины ответа, помечены ⌛ "
-                  "и будут перегнаны с повышенным лимитом; перегнанные (×2, ×4) засчитаны по новой генерации.",
+                  "и перегоняются с повышенным лимитом; перегнанные (×2, ×4) засчитаны по новой генерации. Попытка, "
+                  "которая и с повышенным лимитом повторяла один и тот же текст (↻), — провал модели.",
                   "<b>The scores are provisional.</b> They were computed with the current checkers. The "
                   "table will be scored again under the rule of the benchmark's owner: an error is only a concrete answer "
                   "that is wrong in substance; a generation cut off by the token or time limit and a correct answer in other "
                   "words are not errors. Since 2026-12-20 part of this rule is in the table: generations cut by the output "
-                  "limit are marked ⌛ and will be run again with a raised limit; those run again (×2, ×4) are scored by the "
-                  "new generation."),
+                  "limit are marked ⌛ and are run again with a raised limit; those run again (×2, ×4) are scored by the "
+                  "new generation. One that repeated the same text even with a raised limit (↻) is the model's failure."),
     "v2_n_places": ("<b>Места.</b> Место — по I; модели с равным I делят группу мест. Места всех моделей пересчитываются "
                     "после каждой модели, прошедшей все пять наборов. Модель, у которой готовы не все пять наборов, места не "
                     "получает и стоит в списке под таблицей.",
