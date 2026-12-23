@@ -1698,6 +1698,12 @@ def part_raise_agentic():
         for what, bad in (("the suite's own budget", row(t1, 1, 900, name=tname)), ("another instance", row(t1, 1, 900, f=2, name=tname, instance="0" * 16)),
                           ("no transcript", row(t1, 1, 900, f=2, name="x.jsonl.transcripts/m/none.json"))):
             check(merge(bad) == 1 and open(rf, encoding="utf-8").read() == before, "merge refuses a raised agentic row: %s" % what)
+        # the path of the transcript comes out of a row: only the form the harness writes, inside the raised file's own folder
+        with open(os.path.join(xdir, "outside.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        for bad in ("../rows.jsonl", "outside.json", "x.jsonl.transcripts/../outside.json", "x.jsonl.transcripts/m/../../outside.json", "x.jsonl.transcripts/m\\one.json",
+                    os.path.join(xdir, "outside.json").replace("\\", "/"), "x.jsonl.transcripts/./one.json", "y.jsonl.transcripts/m/one.json", "", None, 5, ["m"]):
+            check(merge(row(t1, 1, 900, f=2, name=bad)) == 1 and open(rf, encoding="utf-8").read() == before, "merge refuses a transcript path of another form: %r" % (bad,))
         check(merge(row(t1, 1, 2 * b, f=2, name=tname)) == 0, "merge of a right row")
         got = [r for r in A.read_rows(rf) if A.raise_factor(r)[0]]
         check(len(got) == 1 and got[0]["sample"] == 2 and got[0]["meta"][A.LAST_TURN_KEY].endswith("again \nend") and len(got[0]["meta"][A.LAST_TURN_KEY]) == A.LOOP_TAIL

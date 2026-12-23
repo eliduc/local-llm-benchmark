@@ -47,6 +47,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -208,6 +209,23 @@ def _line_key(row):
     return hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=True).encode("utf-8")).hexdigest()
 
 
+def _transcript(raised, said):
+    """The transcript a raised row names -> (its path, its folder, its file name), or None. The path comes out of a
+    row, so it is not used as it stands: it must have the one form the harness writes - <raised file>.transcripts/
+    <model>/<run>.json, every part of letters, digits, '.', '_' and '-' and none made of dots only - and the file must
+    lie, links resolved, in the transcripts folder of the raised file itself."""
+    root = os.path.basename(raised) + ".transcripts"
+    parts = said.split("/") if isinstance(said, str) else []
+    if (len(parts) != 3 or parts[0] != root or not parts[2].endswith(".json")
+            or not all(re.fullmatch(r"[A-Za-z0-9._-]+", p) and p.strip(".") for p in parts[1:])):
+        return None
+    base = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(raised)), root))
+    src = os.path.realpath(os.path.join(base, parts[1], parts[2]))
+    if os.path.dirname(os.path.dirname(src)) != base or not os.path.isfile(src):
+        return None
+    return src, parts[1], parts[2]
+
+
 def _last_turn(path):
     """The end of the last generation of an agentic run, reasoning and message, as long as looped reads it."""
     with open(path, encoding="utf-8") as f:
@@ -257,13 +275,12 @@ def merge(a):
                 other = suite.foreign(A.raised_test(suite.by_id[tid], factor), r)
                 if other:                                       # (its text names a set; the live one is not printed)
                     problems.append(where + ": not a run of the raised test of the plan (meta.instance)")
-                said = meta.get("transcript")
-                src = os.path.join(os.path.dirname(os.path.abspath(path)), *said.split("/")) if isinstance(said, str) and said else None
-                if not src or not os.path.isfile(src):
-                    problems.append(where + ": its transcript is not beside the raised file (%s)" % said)
+                found = _transcript(path, meta.get("transcript"))
+                if not found:
+                    problems.append(where + ": its transcript is not in the transcripts folder of the raised file (%r)" % (meta.get("transcript"),))
                     continue
-                name = "%s.transcripts/%s/raise_x%d_%s" % (os.path.basename(a.rows), src.replace("\\", "/").split("/")[-2], factor,
-                                                           os.path.basename(src))
+                src, folder, leaf = found
+                name = "%s.transcripts/%s/raise_x%d_%s" % (os.path.basename(a.rows), folder, factor, leaf)
                 row["meta"]["transcript"] = name
                 row["meta"][A.LAST_TURN_KEY] = _last_turn(src)
                 copies.append((src, os.path.join(os.path.dirname(os.path.abspath(a.rows)), *name.split("/"))))
