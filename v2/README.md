@@ -944,3 +944,22 @@ publishes everything, the seed included.
   template the engine returned the reasoning inside the answer. The first three have not been run in the no-sampler arm of the published
   suites; Inkling-2-Mini has rows of that arm from the sampling study of 2026-12-05,
   generated on the engine's defaults before it had an entry.
+- The official Ollama package of Qwen4-35B-A3B (`qwen4:latest`) was generated a second time on
+  2026-12-22: all five suites at k = 3, on the same task sets and the same two cards, with Ollama
+  0.40.25, the version that generated Qwen4-35B-A3B-Uncensored. Its first rows were made with
+  Ollama 0.40.21, like the first-run rows of the other models on Ollama except
+  Muse-Glimmer-1.5-30B. The owner decided on the second run before it was made, and the new rows
+  take the place of the old ones whatever they say; the old rows are kept on the workstation. `I`
+  was 0.892 with the old rows and is 0.897 with the new ones.
+- The same model has a second row since 2026-12-23, by the owner's decision:
+  `qwen4-35b-a3b-bartowski:q4_K_M`, on the page "Qwen4-35B-A3B (bartowski)"; the row of the
+  official package is "Qwen4-35B-A3B (Ollama)" there. The weights are the file
+  `Qwen4-35B-A3B-Q4_K_M.gguf` of `huggingface.co/bartowski/Qwen4-35B-A3B-GGUF` (sha256 `e460b427a027...`).
+  Both packages are called Q4_K_M and are not the same quantization: the official one
+  stores the hyper-connection tensors and `ssm_beta_alpha` in 4-bit and 6-bit types and was made without
+  an importance matrix; bartowski's keeps those tensors in 8-bit or wider types and was made with
+  one. Which of the two differences matters has not been measured. The package on the GPU machine names
+  the renderer and the parser of the official package and declares the same sampler values, so
+  its rows are labelled `vendor_declared` and it needs no entry in `vendor_cards.json`. Before the run the
+  text suite was generated once as a check, and it was decided before that check was read that
+  its rows are not in the table: the table holds the text rows of the run of all five suites.

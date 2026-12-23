@@ -1,9 +1,9 @@
 {
-  "_comment": "The models of the first run of Benchmark v2.0 - RUN_PLAN.md, section 2 (2.1: lines 1-10, 2.3: lines 11-15), in the plan's order; line 16 added by the owner's decision of 2026-12-20 (Muse Glimmer 1.5, run on the same task sets); line 17 by the decision of 2026-12-21 (Qwen4-35B-A3B Uncensored by OpenUncensored, Q4_K_M, run on the same task sets). The web page (build_combined.py, tab 'Benchmark 26.12') reads this list to say how many models of the run are done and which are still being run; the scores come from aggregate.py's table only. 'tag' is the model as the result rows name it; 'name' is what the page shows.",
+  "_comment": "The models of the first run of Benchmark v2.0 - RUN_PLAN.md, section 2 (2.1: lines 1-10, 2.3: lines 11-15), in the plan's order; line 16 added by the owner's decision of 2026-12-20 (Muse Glimmer 1.5, run on the same task sets); line 17 by the decision of 2026-12-21 (Qwen4-35B-A3B Uncensored by OpenUncensored, Q4_K_M, run on the same task sets); line 18 by the owner's decision of 2026-12-23 (the same Qwen4-35B-A3B as line 3 in another file of the weights, bartowski's Q4_K_M: the names of the two lines say whose package each is). The web page (build_combined.py, tab 'Benchmark 26.12') reads this list to say how many models of the run are done and which are still being run; the scores come from aggregate.py's table only. 'tag' is the model as the result rows name it; 'name' is what the page shows.",
   "pool": [
     {"line": 1, "name": "Qwen3.8-27B", "tag": "qwen3.8:27b"},
     {"line": 2, "name": "Suri-Qwen3.8-27B-Uncensored", "tag": "hf.co/SpaceTimee/Suri-Qwen-3.8-27B-Uncensored-GGUF:Q4_K_M"},
-    {"line": 3, "name": "Qwen4-35B-A3B", "tag": "qwen4:latest"},
+    {"line": 3, "name": "Qwen4-35B-A3B (Ollama)", "tag": "qwen4:latest"},
     {"line": 4, "name": "Inkling-2-Mini", "tag": "inkling-2-mini:latest"},
     {"line": 5, "name": "Gemma4-31B", "tag": "gemma4:31b-it-q4_K_M"},
     {"line": 6, "name": "gemma-4-31B-scotoma-2", "tag": "hf.co/ReadyArt/gemma-4-31B-it-scotoma-2-GGUF:Q4_K_M"},
@@ -17,6 +17,7 @@
     {"line": 14, "name": "Qwen3-14B", "tag": "qwen3:14b"},
     {"line": 15, "name": "Gemma4-12B", "tag": "gemma4:12b"},
     {"line": 16, "name": "Muse-Glimmer-1.5-30B", "tag": "muse-glimmer-1.5:30b"},
-    {"line": 17, "name": "Qwen4-35B-A3B-Uncensored", "tag": "qwen4-35b-a3b-uncensored:q4_K_M"}
+    {"line": 17, "name": "Qwen4-35B-A3B-Uncensored", "tag": "qwen4-35b-a3b-uncensored:q4_K_M"},
+    {"line": 18, "name": "Qwen4-35B-A3B (bartowski)", "tag": "qwen4-35b-a3b-bartowski:q4_K_M"}
   ]
 }
