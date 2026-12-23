@@ -191,6 +191,12 @@
 # a model package that declares its own "PARAMETER num_ctx" overrides. The wrapper cannot change that; it
 # says so (log WARNING, meta.model_num_ctx / meta.ctx_warning) and records the context /api/ps reports
 # for the loaded model when the installed Ollama reports one (meta.ctx_loaded).
+#
+# RAISED LIMITS (-RaisedTests, agentic only; since 2026-12-23): bench_v2_raise.ps1 hands over a tests file it
+# wrote under bench\_raise\ - the tests of the runs the token budget cut, with the raised budget and context
+# (v2\README.md, "Raised limits"). The run then has a results file (next to that tests file), a log and an
+# ALL DONE word of its own (v2_agentic_raise_x<F>), and the harness gets the wall clock x F. The tool-call
+# limit is the test's own. Not for a start by hand.
 param(
   [Parameter(Mandatory=$true)][ValidateSet("coding","reasoning","text","longctx_code","agentic")][string]$Suite,
   [Parameter(Mandatory=$true)][string]$Model,
@@ -205,6 +211,7 @@ param(
   [string]$AcceptNoIsolation = "",                           # agentic, required with -Isolation none: who accepted it and why
   [string]$DockerImage = "",                                 # agentic, optional with -Isolation docker: the image (default: the harness's own)
   [switch]$Public,                                           # a rehearsal on the PUBLIC instance set (tests_public.json), in files of its own
+  [string]$RaisedTests = "",                                 # agentic, from bench_v2_raise.ps1 only: the name of a raised tests file in bench\_raise
   [switch]$DryRun
 )
 $ErrorActionPreference = "Continue"
@@ -226,6 +233,14 @@ if ($Public) { $runTag = "rehearsal_public_" + $runTag }
 $resN   = if ($Public) { $runTag + ".jsonl" } else { "results_" + $runTag + ".jsonl" }
 $engine = if ($Gguf) { "llama.cpp" } else { "ollama" }
 function Say([string]$m) { if ($DryRun) { Write-Output ("DRYRUN " + $m) } else { Add-Content (Join-Path $bench ("run_" + $runTag + ".log")) ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss), $m) -Encoding utf8 } }
+$raise = 0                                                   # the factor of a raised run (header, "RAISED LIMITS"); 0: the suite's own limits
+if ($RaisedTests) {
+  if (($Suite -ne "agentic") -or $Public -or ($Sampling -ne "unpinned") -or ($RaisedTests -cnotmatch '^raise_v2_agentic_x([248])_\w+\.json$')) { Say ("BAD_ARGS -RaisedTests '{0}' is for bench_v2_raise.ps1: -Suite agentic, the primary arm, the live set, and the name of a file raise_v2_agentic_x<F>_<stamp>_n<n>.json in bench\_raise; nothing was started" -f $RaisedTests); return }
+  $raise  = [int]$Matches[1]
+  $tests  = Join-Path (Join-Path $bench "_raise") $RaisedTests
+  $runTag = "v2_agentic_raise_x" + $raise
+  $resN   = "_raise\" + ($RaisedTests -replace '\.json$', '.jsonl')
+}
 # The shared library: arms and labels (Get-BenchRowArm), the resume pass, and for the agentic suite the
 # placement logic. An old copy is refused here, before any file is looked at.
 try { . (Join-Path $bench "repro_meta.ps1") } catch {}
@@ -508,6 +523,7 @@ function Harness-Args($pairs, [int]$N = $Samples, $CardOn = $cardUse) {
   $a = @("-B", $harness, "--isolation", $iso)
   if ($iso -eq "none") { $a += @("--accept-no-isolation", $isoAccept) }
   if ($isoImage) { $a += @("--docker-image", $isoImage) }
+  if ($raise) { $a += @("--wall", [string](3600 * $raise)) }   # the harness's own 3600 s, raised with the budget
   # the harness's word for the arm that sends no sampler field is "vendor" (v2\agentic\harness.py --sampling)
   $a += @("--base-url", $baseUrl, "--model", $Model, "--tests", $tests, "--out", $resF, "--samples", "$N", "--sampling", $(if ($Sampling -eq "unpinned") { "vendor" } else { $Sampling }))
   # the comparison arm on llama.cpp pins what every llama.cpp runner pins next to temperature 0.2

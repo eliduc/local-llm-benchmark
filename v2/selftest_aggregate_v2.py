@@ -1407,9 +1407,10 @@ def part_limits():
     # ---- the helpers
     check([A.raise_factor(r) for r in ({}, {"meta": {}}, {"meta": {A.RAISE_KEY: 2}}, {"meta": {A.RAISE_KEY: "4"}}, {"meta": {A.RAISE_KEY: 4.0}})]
           == [(None, None), (None, None), (2, None), (4, None), (4, None)], "raise_factor: no mark is no factor; 2 and 4 are factors, as text or number")
-    for bad in (3, 1, 8, True, "x2", None, 2.5, -2):
+    check(A.raise_factor({"meta": {A.RAISE_KEY: 8}}) == (8, None) and A.OWNER_FACTORS == (8,), "raise_factor: 8 is a factor, and one the owner decides")
+    for bad in (3, 1, 16, True, "x2", None, 2.5, -2):
         f, why = A.raise_factor({"meta": {A.RAISE_KEY: bad}})
-        check(f is None and why and "is not one of 2, 4" in why, "raise_factor(%r) is no factor and says so: %r" % (bad, why))
+        check(f is None and why and "is not one of 2, 4, 8" in why, "raise_factor(%r) is no factor and says so: %r" % (bad, why))
     t0 = {"id": "x", "budget_tokens": 32000, "num_ctx": 36864}
     check(A.raised_test(t0, 2) == {"id": "x", "budget_tokens": 64000, "num_ctx": 68864}
           and A.raised_test(t0, 4) == {"id": "x", "budget_tokens": 128000, "num_ctx": 132864}
@@ -1473,6 +1474,17 @@ def part_limits():
           "x4 does not count when x2 finished: I %s, unused %d" % (m6["I"], s6["raise_unused"]))
     m7, s7, _, _, _ = one(cut(base) + [raised(4)])
     check(m7["I"] == m0["I"] and s7["raise_unused"] == 1 and s7["limit_cut"] == 1, "x4 without x2 takes no place: unused %d" % s7["raise_unused"])
+    # ---- x8 (the owner's word for a named sample, 2026-12-23): counts only when the x4 row was cut too
+    c2, c4 = raised(2, ok=False, kind="cap"), raised(4, ok=False, kind="cap")
+    m7a, s7a, _, _, md7a = one(cut(base) + [c2, c4, raised(8)])
+    check(m7a["I"] == 1.0 and s7a["raised"] == {"x8": 1} and s7a["limit_cut"] == 0 and s7a["raise_unused"] == 0 and "raised and scored: x8 1" in md7a,
+          "x8 takes the place of a cut x4: I %s, %r" % (m7a["I"], s7a["raised"]))
+    m7b, s7b, f7b, _, _ = one(cut(base) + [c2, c4])
+    check(m7b["I"] == m0["I"] and s7b["raised"] == {"x4": 1} and s7b["limit_cut"] == 1 and "x8 where the owner says so" in f7b,
+          "an x4 generation cut again stays the budget until the owner decides: %s" % f7b)
+    m7c, s7c, _, _, _ = one(cut(base) + [c2, raised(4, ok=False), raised(8)])
+    m7d, s7d, _, _, _ = one(cut(base) + [c2, raised(8)])
+    check(m7c["I"] == m7d["I"] == m0["I"] and s7c["raise_unused"] == s7d["raise_unused"] == 1, "x8 takes no place when x4 finished, or was never made")
     # ---- a raised row for a sample that was not cut, or one that holds no answer
     m8, s8, f8, _, _ = one(cut(base, kind=None) + [raised(2)])
     check(m8["I"] == m0["I"] and s8["raise_unused"] == 1 and s8["raised"] == {}, "a wrong sample (not cut) is never replaced by a raised row")
@@ -1485,7 +1497,7 @@ def part_limits():
     # ---- the cell rule is the rule of the rows under the suite's own limits: a raised row adds no sample
     check(s2["samples"] == s1["samples"] == 12 and s8["samples"] == 12, "raised rows add no sample: %d" % s2["samples"])
     # ---- marks that cannot be read, and rows that do not say the raised limits
-    for bad, said in (({A.RAISE_KEY: 3}, "is not one of 2, 4"), ({A.RAISE_KEY: "x2"}, "is not one of 2, 4")):
+    for bad, said in (({A.RAISE_KEY: 3}, "is not one of 2, 4, 8"), ({A.RAISE_KEY: "x2"}, "is not one of 2, 4, 8")):
         r = raised(2)
         r["meta"].update(bad)
         mb, sb, _, wb, _ = one(cut(base) + [r])
@@ -1496,12 +1508,30 @@ def part_limits():
     check(not mb["ranked"] and "other limits" in wb, "a raised row that says the suite's own budget is a row under other limits: %s" % wb)
     mb, _, _, wb, _ = one(cut(base) + [raised(2, budget=BUDGET * 4)])
     check(not mb["ranked"] and "other limits" in wb, "a raised x2 row that says x4's budget is a row under other limits: %s" % wb)
-    # ---- the agentic suite has no raised rows (its limits belong to the harness)
-    ag = A.Suite("agentic", s.tests, s.grade, s.stop_kind, {"suite": "agentic", "benchmark": "constructed", "set": "constructed", "seed": 1})
-    rows = [dict(r, tier="agentic") for r in cut(base) + [raised(2)]]
-    t = A.build_table([ag], {"agentic": rows})
-    ma = model_of(t, "m")
-    check(not ma["ranked"] and "agentic suite" in " | ".join(ma["why_unranked"]), "a raised row in the agentic suite: %s" % " | ".join(ma["why_unranked"]))
+    # ---- the agentic suite (since 2026-12-23): the instance of a run covers its budget, so a raised run is asked which
+    #      instance it is - and whether it has a verdict - against the raised test
+    inst = lambda t: "%s/%s" % (t["id"], t["budget_tokens"])
+    ag = A.Suite("agentic", s.tests, s.grade, s.stop_kind, {"suite": "agentic", "benchmark": "constructed", "set": "constructed", "seed": 1},
+                 foreign=A.agentic_foreign(inst), unscored=lambda t, r: None if r["meta"]["instance"] == inst(t) else "another instance",
+                 instance_id=inst)
+
+    def agentic(rows):
+        out = [dict(r, tier="agentic", meta=dict(r["meta"], instance="%s/%d" % (r["test_id"], BUDGET * (r["meta"].get(A.RAISE_KEY) or 1)))) for r in rows]
+        t = A.build_table([ag], {"agentic": out})
+        return out, model_of(t, "m")
+    _, ma = agentic(cut(base) + [raised(2)])
+    check(ma["ranked"] and ma["I"] == 1.0 and ma["suites"]["agentic"]["raised"] == {"x2": 1},
+          "a raised agentic run takes the cut one's place: I %s, %s" % (ma["I"], " | ".join(ma["why_unranked"])))
+    out, _ = agentic(cut(base) + [raised(2)])
+    out[-1]["meta"]["instance"] = "s01/%d" % BUDGET
+    ma = model_of(A.build_table([ag], {"agentic": out}), "m")
+    check(ma["suites"]["agentic"]["raised"] == {} and ma["suites"]["agentic"]["limit_cut"] == 1 and any("another instance" in w for w in ma["flags"] + ma["why_unranked"]),
+          "a raised agentic run that says the instance with the suite's own budget is not a run of the raised test: %r" % (ma["flags"],))
+    cutrow = dict(raised(2, ok=False, kind="cap"), response="(no final message; the loop ended by token_budget after 9 tool calls)")
+    _, ml = agentic(cut(base) + [dict(cutrow, meta=dict(cutrow["meta"], **{A.LAST_TURN_KEY: loop}))])
+    _, mp = agentic(cut(base) + [dict(cutrow, meta=dict(cutrow["meta"], **{A.LAST_TURN_KEY: prose}))])
+    check(ml["suites"]["agentic"]["looped"] == 1 and mp["suites"]["agentic"]["looped"] == 0 and mp["suites"]["agentic"]["limit_cut"] == 1,
+          "a raised agentic run cut again: the end of its last generation (meta.%s) says whether it looped" % A.LAST_TURN_KEY)
     # ---- the scoring of rows without a raised row is the scoring of bench/scoring.py, unchanged
     check(A.scored_rows([r for r in cut(base) if r["test_id"] == "s01"]) == [r for r in cut(base) if r["test_id"] == "s01"],
           "scored_rows is not asked about raised rows")
@@ -1547,8 +1577,15 @@ def part_raise_tool():
         code4 = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "4", "--rows", rf, "--tests", tests, "--out", os.path.join(tmp, "p4.json")])
         with open(os.path.join(tmp, "p4.json"), encoding="utf-8") as f:
             check(code4 == 0 and json.load(f)["samples"] == 0, "plan x4 before any x2 row: nothing to do")
-        check(RL.main(["plan", "--suite", "agentic", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests]) == 1,
-              "plan refuses the agentic suite")
+        check(RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests, "--only", t1["id"] + ":1"]) == 1,
+              "plan refuses --only for a sample that was not cut")
+        only = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests, "--only", t1["id"] + ":3",
+                        "--out", os.path.join(tmp, "p_only.json")])
+        with open(os.path.join(tmp, "p_only.json"), encoding="utf-8") as f:
+            check(only == 0 and [i["samples"] for i in json.load(f)["items"]] == [[3]], "plan --only: the named sample and no other")
+        for extra in ([], ["--only", t1["id"] + ":3"], ["--owner-word", "2026-12-23: 8x"], ["--only", t1["id"] + ":3", "--owner-word", "8x"]):
+            check(RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "8", "--rows", rf, "--tests", tests] + extra) == 1,
+                  "plan x8 without the named samples and the owner's words with their date is refused: %r" % (extra,))
         check(RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "3", "--rows", rf, "--tests", tests]) == 1,
               "plan refuses a factor that is not a step of the rule")
 
@@ -1590,6 +1627,16 @@ def part_raise_tool():
             p4 = json.load(f)
         check(code4 == 0 and [(i["test_id"], i["samples"], i["raised_budget_tokens"], i["raised_num_ctx"]) for i in p4["items"]]
               == [(t1["id"], [3], 4 * b1, c1 + 3 * b1)], "plan x4: only the sample whose x2 row was cut again: %r" % (p4["items"],))
+        # x8: the x4 row of sample 3 was cut too, the owner named the sample
+        with open(rf, encoding="utf-8") as f, open(os.path.join(tmp, "rows_x4.jsonl"), "w", encoding="utf-8") as g:
+            g.write(f.read() + json.dumps(row(t1["id"], 3, 4 * b1, budget=4 * b1, ctx=c1 + 3 * b1, **{A.RAISE_KEY: 4})) + "\n")
+        code8 = RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "8", "--rows", os.path.join(tmp, "rows_x4.jsonl"), "--tests", tests,
+                         "--only", t1["id"] + ":3", "--owner-word", "2026-12-23: 8x", "--out", os.path.join(tmp, "p8.json")])
+        with open(os.path.join(tmp, "p8.json"), encoding="utf-8") as f:
+            p8 = json.load(f)
+        check(code8 == 0 and p8["owner_word"] == "2026-12-23: 8x"
+              and [(i["test_id"], i["samples"], i["raised_budget_tokens"], i["raised_num_ctx"]) for i in p8["items"]] == [(t1["id"], [3], 8 * b1, c1 + 7 * b1)],
+              "plan x8: the named sample whose x4 row was cut, with the owner's words: %r" % (p8["items"],))
         lf, loop = os.path.join(tmp, "rows_loop.jsonl"), "I check the next item of the list again and it is still the same one. " * 400
         with open(lf, "w", encoding="utf-8") as f:
             f.write("".join(json.dumps(dict(r, response=loop) if A.raise_factor(r)[0] and r["sample"] == 3 else r) + "\n" for r in A.read_rows(rf)))
@@ -1598,6 +1645,70 @@ def part_raise_tool():
             p5 = json.load(f)
         check(code5 == 0 and p5["samples"] == 0 and p5["looped_not_raised"] == 1 and p4["looped_not_raised"] == 0,
               "plan x4: a sample whose x2 row looped is not raised further (the owner's decision of 2026-12-22): %r" % (p5["items"],))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def part_raise_agentic():
+    section("raise_limits.py on the agentic suite: plan, merge and score of a raised run (public set, recorded verdicts)")
+    import raise_limits as RL
+    tests = os.path.join(HERE, "agentic", "tests_public.json")
+    suite = A.load_v2_suite("agentic", tests, agentic={"mode": "trust"})
+    t1, t2 = suite.tests[0], suite.tests[1]
+    b, c, seed = t1["budget_tokens"], t1["num_ctx"], suite.header["seed"]
+    tmp = tempfile.mkdtemp(prefix="raise_selftest_")
+    try:
+        def row(t, sample, tokens, f=1, ok=True, name=None, **meta):
+            rt = A.raised_test(t, f)
+            cutoff = tokens >= rt["budget_tokens"]
+            mm = {"max_tokens": rt["budget_tokens"], "num_ctx": rt["num_ctx"], "ctx_loaded": rt["num_ctx"], "max_tool_calls": t["max_tool_calls"],
+                  "tool_calls": 3, "peak_prompt_tokens": 900, "usage_estimated": False, "harness": suite_harness, "ended_by": "token_budget" if cutoff else "final_answer",
+                  "instance": suite.instance_id(rt), "tests_seed": seed, "final_files": {}, "deleted_files": [], "final_files_truncated": False,
+                  "hidden": {"passed": ok, "reason": "constructed"}, "unfinished": "cap" if cutoff else None, "transcript": name}
+            mm.update(meta)
+            return {"tier": "agentic", "model": "m", "test_id": t["id"], "sample": sample, "ok_http": True, "passed": ok and not cutoff,
+                    "response": "(no final message)" if cutoff else "done", "eval_count": tokens, "sampling": "vendor_declared", "meta": mm}
+        suite_harness = sys.modules["v2_checker_agentic"].harness.HARNESS_VERSION
+        rf, pf, xdir = os.path.join(tmp, "rows.jsonl"), os.path.join(tmp, "plan.json"), os.path.join(tmp, "raise")
+        rows = [row(t, i, b if (t is t1 and i == 2) else 700) for t in suite.tests for i in (1, 2, 3)]
+        rows.append(dict(row(t2, 1, b, ctx_loaded=c - 1), model="small"))
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        args = ["--suite", "agentic", "--rows", rf, "--tests", tests]
+        code = RL.main(["plan", "--model", "m", "--factor", "2", "--out", pf] + args)
+        with open(pf, encoding="utf-8") as f:
+            plan = json.load(f)
+        check(code == 0 and [(i["test_id"], i["samples"], i["raised_budget_tokens"], i["raised_num_ctx"]) for i in plan["items"]] == [(t1["id"], [2], 2 * b, c + b)]
+              and plan["items"][0]["raised_instance"] == suite.instance_id(A.raised_test(t1, 2)) != suite.instance_id(t1),
+              "plan: the run its token budget cut, with the fingerprint of the raised test: %r" % (plan["items"],))
+        code = RL.main(["plan", "--model", "small", "--factor", "2", "--out", os.path.join(tmp, "ps.json")] + args)
+        with open(os.path.join(tmp, "ps.json"), encoding="utf-8") as f:
+            ps = json.load(f)
+        check(code == 0 and ps["samples"] == 0 and ps["window_too_small"] == 1, "plan: a run whose engine loaded less context than the suite's is not raised")
+        os.makedirs(os.path.join(xdir, "x.jsonl.transcripts", "m"))
+        xf, tname = os.path.join(xdir, "x.jsonl"), "x.jsonl.transcripts/m/one.json"
+        with open(os.path.join(xdir, *tname.split("/")), "w", encoding="utf-8") as f:
+            json.dump({"turns": [{"reasoning": "first", "content": ""}, {"reasoning": "again " * 9000, "content": "end"}]}, f)
+
+        def merge(r):
+            with open(xf, "w", encoding="utf-8") as f:
+                f.write(json.dumps(r) + "\n")
+            return RL.main(["merge", "--plan", pf, "--raised", xf, "--rows", rf, "--tests", tests])
+        before = open(rf, encoding="utf-8").read()
+        for what, bad in (("the suite's own budget", row(t1, 1, 900, name=tname)), ("another instance", row(t1, 1, 900, f=2, name=tname, instance="0" * 16)),
+                          ("no transcript", row(t1, 1, 900, f=2, name="x.jsonl.transcripts/m/none.json"))):
+            check(merge(bad) == 1 and open(rf, encoding="utf-8").read() == before, "merge refuses a raised agentic row: %s" % what)
+        check(merge(row(t1, 1, 2 * b, f=2, name=tname)) == 0, "merge of a right row")
+        got = [r for r in A.read_rows(rf) if A.raise_factor(r)[0]]
+        check(len(got) == 1 and got[0]["sample"] == 2 and got[0]["meta"][A.LAST_TURN_KEY].endswith("again \nend") and len(got[0]["meta"][A.LAST_TURN_KEY]) == A.LOOP_TAIL
+              and os.path.isfile(os.path.join(tmp, *got[0]["meta"]["transcript"].split("/"))), "the row names its sample, holds the end of its last generation, and its transcript lies beside the rows")
+        sm = model_of(A.build_table([suite], {"agentic": [r for r in A.read_rows(rf) if r["model"] == "m"]}), "m")
+        check(sm["ranked"] and sm["suites"]["agentic"]["raised"] == {"x2": 1} and sm["suites"]["agentic"]["looped"] == 1,
+              "the real checker: raised x2, cut again, a repetition - the model's failure: %s" % " | ".join(sm["why_unranked"] + sm["flags"]))
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write(before + json.dumps(row(t1, 2, 900, f=2, **{A.RAISE_KEY: 2})) + "\n")
+        sm = model_of(A.build_table([suite], {"agentic": [r for r in A.read_rows(rf) if r["model"] == "m"]}), "m")
+        check(sm["ranked"] and sm["I"] == 1.0, "the real checker: a raised run that finished and passes takes the cut one's place: I %s %s" % (sm["I"], sm["why_unranked"]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -5403,6 +5514,7 @@ def main(argv):
     part_guards()
     part_limits()
     part_raise_tool()
+    part_raise_agentic()
     part_damaged_battery()
     part_study_frozen()
     part_audit_1211_league()

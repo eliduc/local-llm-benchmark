@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """The owner's rule on limits (2026-12-09; in the table of Benchmark v2.0 since 2026-12-20): a
 generation that the token budget cut is no error. The sample is generated again with the budget
-raised x2 and, if that generation is cut too, x4 - then the owner is asked. aggregate.py scores the
-raised generation in the cut sample's place ("LIMITS" in its head). This file does the two steps on
-the grading workstation around a run of bench_v2_raise.ps1 on the GPU machine:
+raised x2 and, if that generation is cut too, x4 - then the owner is asked, and x8 is made only for the
+samples the owner names. aggregate.py scores the raised generation in the cut sample's place ("LIMITS"
+in its head). This file does the two steps on the grading workstation around a run of
+bench_v2_raise.ps1 on the GPU machine (all five suites; the agentic one since 2026-12-23):
 
     python -B raise_limits.py plan  --suite coding --model TAG --factor 2 --rows ROWS.jsonl --tests tests.json --out PLAN.json
     python -B raise_limits.py merge --plan PLAN.json --raised RAISED.jsonl [--raised ...] --rows ROWS.jsonl --tests tests.json [--dry-run]
@@ -15,20 +16,29 @@ plan   finds the samples of one model in one suite that need the step `factor`: 
        has no usable x2 row yet; for x4, a sample whose x2 row (the first usable one) was cut too
        and that has no usable x4 row yet - unless that x2 row ends in a repetition (aggregate.py,
        looped): a loop is the model's failure and is not raised further (the owner's decision of
-       2026-12-22); the plan says how many there are. The plan names test ids, sample indices and the numbers
+       2026-12-22); the plan says how many there are. For x8 the same is asked of the x4 row, and the
+       command line must name the samples (--only TEST:SAMPLE,...) and quote the owner (--owner-word
+       "date: words"); the plan keeps the quotation. --only works with every factor. The plan names test ids, sample indices and the numbers
        of each test (budget_tokens and num_ctx, as the tests file has them, and as they are to be
        sent: budget x factor, context + budget x (factor - 1)) - no prompt, no answer, no seed
        entry. It also lists what the rows of the model say about how they were generated (KV cache
        type, think, stop list, the Ollama version, the sampling label), so that the raised run is
        started with the same switches. bench_v2_raise.ps1 on the GPU machine reads the plan.
+       Agentic: the budget is the one budget of a whole run. A sample whose engine loaded less context
+       than the suite's (meta.ctx_loaded: the model's own window ends there) is not raised - the larger
+       budget would not fit - and the plan says how many there are. The plan names the fingerprint each
+       raised test must have (raised_instance); bench_v2_raise.ps1 compares it on the GPU machine.
 merge  takes the rows a raised run wrote (bench_v2_raise.ps1: one file per number of samples) and
        appends them to the results file of the suite: each row gets the sample index of the sample
        it stands for (the plan's order: the i-th generated sample of a test is the i-th sample the
        plan names for it; the generated index is kept as meta.limit_raise_run_sample) and
        meta.limit_raise = factor. Before anything is written every row is checked: the model and the
        test are the plan's, the row says it was generated with exactly the raised budget and context
-       (meta.num_predict, meta.num_ctx), and its meta.tests_seed is the seed entry of the tests file
-       (compared, never printed). A row that is already in the results file is not written twice.
+       (meta.num_predict - an agentic run: meta.max_tokens -, meta.num_ctx), and its meta.tests_seed is
+       the seed entry of the tests file (compared, never printed). An agentic run must also be one of the
+       raised instance, and its transcript must lie where the row says (beside the raised file): it is
+       copied to the transcripts of the results file, and the end of its last generation goes into the
+       row as meta.limit_raise_last_turn, where aggregate.py looks for a repetition. A row that is already in the results file is not written twice.
        Nothing is written when one row fails a check, or with --dry-run.
 Exit code 0; 1 when a check fails or nothing is to be done where something was expected; 2 for a usage
 error.
@@ -37,6 +47,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 
 sys.dont_write_bytecode = True
@@ -44,11 +55,30 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import aggregate as A  # noqa: E402
 
-SINGLE_TURN = ("coding", "reasoning", "text", "longctx_code")
+SUITES = ("coding", "reasoning", "text", "longctx_code", "agentic")
 
 
 class Refused(Exception):
     pass
+
+
+def _suite(name, tests):
+    """The suite as aggregate.py loads it. Nothing is graded here, so the agentic checker needs no place
+    to execute anything ("trust": the verdicts the harness recorded)."""
+    return A.load_v2_suite(name, tests, agentic={"mode": "trust"} if name == "agentic" else None)
+
+
+def _only(text):
+    """--only "test:sample,test:sample" -> {(test, sample)}, or None when it was not given."""
+    if text is None:
+        return None
+    out = set()
+    for part in text.split(","):
+        tid, _, i = part.strip().rpartition(":")
+        if not tid or not i.isdigit() or int(i) < 1:
+            raise Refused("--only %r: write TEST:SAMPLE,TEST:SAMPLE,..." % part)
+        out.add((tid, int(i)))
+    return out
 
 
 def _rows_of(path, model):
@@ -65,7 +95,8 @@ def _cells(rows):
 def _conditions(rows):
     """What the rows of the model say about how they were generated - the switches of a raised run."""
     keys = {"kv_cache": "kv_cache", "think": "think", "stop": "stop", "ollama": "ollama", "engine": "engine",
-            "runner_set": "runner_set", "runner_lib": "runner_lib", "devices": "devices",
+            "runner_set": "runner_set", "runner_lib": "runner_lib", "devices": "devices", "gguf": "gguf",
+            "release": "release", "isolation": "isolation", "ctx_loaded": "ctx_loaded",
             "devices_requested": "devices_requested", "flash_attn": "flash_attn"}
     out = {}
     for r in rows:
@@ -82,16 +113,19 @@ def _conditions(rows):
 
 
 def plan(a):
-    if a.suite not in SINGLE_TURN:
-        raise Refused("the suite %s: raised limits are for the four single-turn suites; the agentic suite's budget, "
-                      "wall clock and tool-call limit belong to its harness" % a.suite)
+    if a.suite not in SUITES:
+        raise Refused("no suite %r (the suites: %s)" % (a.suite, ", ".join(SUITES)))
     if a.factor not in A.RAISE_FACTORS:
         raise Refused("--factor %s: the steps of the rule are %s" % (a.factor, ", ".join(map(str, A.RAISE_FACTORS))))
-    suite = A.load_v2_suite(a.suite, a.tests)
-    rows = _rows_of(a.rows, a.model)
+    only, word = _only(a.only), (a.owner_word or "").strip()
+    if a.factor in A.OWNER_FACTORS and not (only and len(word.split()) >= 2):
+        raise Refused("--factor %d is made only for samples the owner has named: say which (--only TEST:SAMPLE,...) and quote "
+                      "the owner (--owner-word \"date: words\")" % a.factor)
+    suite = _suite(a.suite, a.tests)
+    rows = [suite.view(r) for r in _rows_of(a.rows, a.model)]
     if not rows:
         raise Refused("%s has no rows of %r" % (a.rows, a.model))
-    items, loops = [], 0
+    items, loops, small, seen = [], 0, 0, set()
     for tid, cell in sorted(_cells(rows).items(), key=lambda kv: str(kv[0])):
         if tid not in suite.by_id or tid in suite.annulled:
             continue
@@ -126,8 +160,14 @@ def plan(a):
                 continue
             done = [r for r in raises if r.get("sample") == p.get("sample") and A.raise_factor(r)[0] == a.factor
                     and A.is_usable(r)]
-            if not done:
-                need.append(p.get("sample"))
+            if done or (only is not None and (tid, p.get("sample")) not in only):
+                continue
+            seen.add((tid, p.get("sample")))
+            loaded, want = A.whole(A._meta(p).get("ctx_loaded")), A._count(test.get("num_ctx"))
+            if a.suite == "agentic" and loaded and want and loaded < want:
+                small += 1                  # the engine gave less than the suite asks for: the model's own window
+                continue
+            need.append(p.get("sample"))
         if need:
             b, c = A._count(test.get("budget_tokens")), A._count(test.get("num_ctx"))
             if not (b and c):
@@ -135,10 +175,17 @@ def plan(a):
             rt = A.raised_test(test, a.factor)
             items.append({"test_id": tid, "samples": sorted(need), "budget_tokens": b, "num_ctx": c,
                           "raised_budget_tokens": rt["budget_tokens"], "raised_num_ctx": rt["num_ctx"]})
+            if suite.instance_id:
+                items[-1]["raised_instance"] = suite.instance_id(rt)
+    if only is not None and only - seen:
+        raise Refused("--only names sample(s) that do not need the step x%d: %s" % (
+            a.factor, ", ".join("%s sample %d" % m for m in sorted(only - seen))))
     doc = {"rule": "the owner's rule on limits (2026-12-09), raised step x%d" % a.factor, "suite": a.suite,
            "model": a.model, "factor": a.factor, "items": items,
-           "samples": sum(len(i["samples"]) for i in items), "looped_not_raised": loops,
+           "samples": sum(len(i["samples"]) for i in items), "looped_not_raised": loops, "window_too_small": small,
            "rows_say": _conditions([r for r in rows if A.raise_factor(r)[0] is None])}
+    if word:
+        doc["owner_word"] = word
     text = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     if a.out:
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
@@ -147,6 +194,8 @@ def plan(a):
                                                          (" -> " + a.out) if a.out else ""))
     if loops:
         print("  %d sample(s) looped at the step before: the model's failure, not raised further" % loops)
+    if small:
+        print("  %d sample(s) not raised: the engine loaded less context than the suite asks for, a larger budget does not fit" % small)
     for i in items:
         print("  %s samples %s: budget %d -> %d, context %d -> %d" % (i["test_id"], i["samples"], i["budget_tokens"],
                                                                     i["raised_budget_tokens"], i["num_ctx"], i["raised_num_ctx"]))
@@ -159,16 +208,24 @@ def _line_key(row):
     return hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=True).encode("utf-8")).hexdigest()
 
 
+def _last_turn(path):
+    """The end of the last generation of an agentic run, reasoning and message, as long as looped reads it."""
+    with open(path, encoding="utf-8") as f:
+        turns = json.load(f).get("turns") or [{}]
+    return "\n".join(t for t in (turns[-1].get("reasoning"), turns[-1].get("content")) if isinstance(t, str) and t)[-A.LOOP_TAIL:]
+
+
 def merge(a):
     with open(a.plan, encoding="utf-8") as f:
         p = json.load(f)
     factor, model, suite_name = p["factor"], p["model"], p["suite"]
-    if factor not in A.RAISE_FACTORS or suite_name not in SINGLE_TURN:
+    if factor not in A.RAISE_FACTORS or suite_name not in SUITES:
         raise Refused("the plan names factor %r / suite %r" % (factor, suite_name))
     with open(a.tests, encoding="utf-8") as f:
         seed = json.load(f).get("seed")
+    suite = _suite(suite_name, a.tests)
     items = {i["test_id"]: i for i in p["items"]}
-    new, problems = [], []
+    new, problems, copies = [], [], []
     for path in a.raised:
         for r in A.read_rows(path):
             tid = r.get("test_id")
@@ -183,8 +240,8 @@ def merge(a):
             i = r.get("sample")
             if not isinstance(i, int) or isinstance(i, bool) or not 1 <= i <= len(it["samples"]):
                 continue                      # a sample the run made beyond what the plan needs for this test
-            if A.whole(meta.get("num_predict")) != it["raised_budget_tokens"]:
-                problems.append(where + ": meta.num_predict %r, the raised budget is %d" % (meta.get("num_predict"), it["raised_budget_tokens"]))
+            if A.row_budget(r) != it["raised_budget_tokens"]:
+                problems.append(where + ": the row says the budget %s, the raised budget is %d" % (A.row_budget(r), it["raised_budget_tokens"]))
             if A.whole(meta.get("num_ctx")) != it["raised_num_ctx"]:
                 problems.append(where + ": meta.num_ctx %r, the raised context is %d" % (meta.get("num_ctx"), it["raised_num_ctx"]))
             if str(meta.get("tests_seed")) != str(seed):
@@ -196,6 +253,20 @@ def merge(a):
             row["meta"][A.RAISE_KEY] = factor
             row["meta"]["limit_raise_run_sample"] = i
             row["sample"] = it["samples"][i - 1]
+            if suite_name == "agentic":
+                other = suite.foreign(A.raised_test(suite.by_id[tid], factor), r)
+                if other:                                       # (its text names a set; the live one is not printed)
+                    problems.append(where + ": not a run of the raised test of the plan (meta.instance)")
+                said = meta.get("transcript")
+                src = os.path.join(os.path.dirname(os.path.abspath(path)), *said.split("/")) if isinstance(said, str) and said else None
+                if not src or not os.path.isfile(src):
+                    problems.append(where + ": its transcript is not beside the raised file (%s)" % said)
+                    continue
+                name = "%s.transcripts/%s/raise_x%d_%s" % (os.path.basename(a.rows), src.replace("\\", "/").split("/")[-2], factor,
+                                                           os.path.basename(src))
+                row["meta"]["transcript"] = name
+                row["meta"][A.LAST_TURN_KEY] = _last_turn(src)
+                copies.append((src, os.path.join(os.path.dirname(os.path.abspath(a.rows)), *name.split("/"))))
             new.append(row)
     want = sum(len(i["samples"]) for i in p["items"])
     got = {(r["test_id"], r["sample"]) for r in new}
@@ -219,6 +290,9 @@ def merge(a):
     if a.dry_run or not todo:
         print("nothing written" + (" (--dry-run)" if a.dry_run else ""))
         return 0
+    for src, dst in copies:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
     with open(a.rows, "rb") as f:
         tail = f.read()[-1:] if os.path.getsize(a.rows) else b"\n"
     with open(a.rows, "a", encoding="utf-8", newline="\n") as f:
@@ -240,6 +314,8 @@ def main(argv=None):
     pp.add_argument("--rows", required=True)
     pp.add_argument("--tests", required=True)
     pp.add_argument("--out")
+    pp.add_argument("--only", help="only these samples: TEST:SAMPLE,TEST:SAMPLE,... (required with a step the owner decides)")
+    pp.add_argument("--owner-word", help="the owner's decision, quoted with its date (required with a step the owner decides)")
     pm = sub.add_parser("merge")
     pm.add_argument("--plan", required=True)
     pm.add_argument("--raised", action="append", required=True)

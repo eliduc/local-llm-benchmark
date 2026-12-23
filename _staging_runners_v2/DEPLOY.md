@@ -2300,3 +2300,23 @@ written stay as they are.
     before fails 14 of the 18 checks of that scenario). Every script of the set was searched for
     the same kind of fault - a variable that a script reads at its own level, in a loop or as an
     argument, and that only a function assigns: this was the only one.
+
+## 22. Raised limits for the agentic suite (2026-12-23)
+
+One change, in `bench_v2.ps1`: the parameter `-RaisedTests <file name>`. It is set by
+`bench_v2_raise.ps1` only and names a tests file that script wrote under `bench\_raise\`: the
+tests of the agentic runs the token budget cut, with the raised budget and context
+(`v2/README.md`, "Raised limits"). With it the run reads that file instead of the suite's, writes
+its rows, errors and transcripts next to it, has the log and the `ALL DONE` word
+`v2_agentic_raise_x<F>`, and hands the harness `--wall` 3,600 s x F. Any other suite, arm or
+instance set, and any other form of file name, is `BAD_ARGS`. Without the parameter the script does
+what it did: the block is skipped and the harness's command line is the same.
+
+`bench_v2_raise.ps1` is not part of this set (it lies next to the runners it starts). Since the same
+day it takes `-Suite agentic` with `-Isolation` / `-Python`, a model on llama.cpp (`-Gguf`), and the
+step x8, for which the plan must quote the owner.
+
+The GPU machine holds an older `bench_v2.ps1` (its receipt) and is in the middle of a run that must
+not change its scripts. The raised runs there are started from a folder of their own that holds this
+change applied to that older file, and unchanged copies of the two generation loops; the deployed
+set is not touched.

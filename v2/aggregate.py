@@ -67,13 +67,14 @@ LIMITS (the owner's rule of 2026-12-09, applied in this table by the owner's dec
 An error is a concrete answer that is wrong in substance; a generation that the token budget cut
 (the suite checker's stop kind "cap" or "length", LIMIT_KINDS) is not one. Such a sample is
 generated again with the budget raised x2 - and, if that generation is cut too, x4; after that the
-owner is asked - by bench_v2_raise.ps1 and raise_limits.py. The raised row carries meta.limit_raise (2 or 4) and
+owner is asked, and x8 is made only for the samples the owner names (the decision of 2026-12-23, for the
+first of them) - by bench_v2_raise.ps1 and raise_limits.py. The raised row carries meta.limit_raise (2, 4 or 8) and
 the sample index of the sample it stands for; it is generated with budget_tokens x factor and a
 context grown by the tokens added to the budget (raised_test), and it is asked about other limits,
 its stop kind and its verdict against those numbers. In the cell, the rows generated under the
 suite's own limits are picked by the cell rule above, unchanged; then a picked sample that was cut
 by the budget is replaced by its first usable x2 row, and that one - if it was cut too - by its
-first usable x4 row. A raised row that takes no sample's place (its sample was not cut, the step
+first usable x4 row, and that one in the same way by its first usable x8 row. A raised row that takes no sample's place (its sample was not cut, the step
 before it was not cut, or it holds no answer) is not scored and is said in the model's flags. A
 sample cut by the budget that has not been raised yet stays a failed sample, and is said - in the
 model's flags and in the column of unfinished generations - as the budget, not an error.
@@ -82,9 +83,16 @@ in a repetition (looped: of the 12-word runs in its last 24000 characters fewer 
 distinct) did not lack a budget - it is the model's failure. It is a failed sample for good, is
 counted and said as looped and not as the budget, and gets no x4. A sample cut under the suite's own
 limits is raised once in any case, whatever its text looks like. A row
-with a meta.limit_raise that is not 2 or 4, a raised row without a sample index, and a raised row
-in the agentic suite (whose budget, wall clock and tool-call limit belong to the harness) make the
+with a meta.limit_raise that is not 2, 4 or 8, and a raised row without a sample index make the
 cell "not scored".
+THE AGENTIC SUITE (since 2026-12-23; until then a raised row there made its cell an error). A run has
+one token budget for all its turns, and that is what is raised, with the context by the tokens
+added and the stand-safety wall clock by the factor; the tool-call limit is part of the task and
+stays as it is. The run says the instance of the task WITH the raised budget (meta.instance covers
+the budget), so a raised run is asked which instance it is, its verdict and its context against the
+raised test like everything else. The text of its last generation is not in the row (the answer
+of a run cut in its reasoning is "no final message"); raise_limits.py merge takes its end from the
+transcript into meta.limit_raise_last_turn, and looped reads it there.
 
 THE SUITE. A model has a suite score - the mean of p over the tasks - only for a COMPLETE run of
 the suite: every task that is not annulled attempted, every cell scored, the same k in every
@@ -301,11 +309,14 @@ NO_ANSWER = "no answer (transport failure or empty response)"
 REASON_MAX = 300
 # THE OWNER'S RULE ON LIMITS (2026-12-09; in this table since 2026-12-20, the owner's decision of that day):
 # a generation the token budget cut is no error. Its sample is generated again with the budget raised
-# x2, then - if that one is cut too - x4 (then the owner is asked), and the raised generation is scored in
+# x2, then - if that one is cut too - x4 (then the owner is asked: x8 only for the samples the owner names,
+# first on 2026-12-23; raise_limits.py plan asks for that word), and the raised generation is scored in
 # its place (score_suite, "LIMITS" in the head of this file).
 LIMIT_KINDS = ("cap", "length")     # stop kinds of the suite checkers that mean "the token budget cut it"
-RAISE_FACTORS = (2, 4)              # the steps of the rule, in order
+RAISE_FACTORS = (2, 4, 8)           # the steps of the rule, in order
+OWNER_FACTORS = (8,)                # the steps that are made only for samples the owner has named
 RAISE_KEY = "limit_raise"           # meta key of a raised row: its factor
+LAST_TURN_KEY = "limit_raise_last_turn"   # meta key of a raised agentic row: the end of its last generation (looped)
 LIMIT_DECISION = "2026-12-20"       # the owner's decision to apply the rule in this table
 # A LOOP IS THE MODEL'S FAILURE (the owner's decision of 2026-12-22): a raised generation that was cut too and
 # ends in a repetition is no lack of budget. Measured on the 55 generations of the x2 pass that were cut again:
@@ -596,7 +607,7 @@ def is_usable(row):
 def raise_factor(row):
     """(the factor a row's limits were raised by, what is wrong with the mark). (None, None): a row
     generated under the suite's own limits - it carries no meta.limit_raise. A raised row says
-    meta.limit_raise = 2 or 4 (RAISE_FACTORS; a whole number, as text or as a number); anything
+    meta.limit_raise = 2, 4 or 8 (RAISE_FACTORS; a whole number, as text or as a number); anything
     else under that key is no factor, and the cell is not scored (score_suite)."""
     meta = _meta(row)
     if RAISE_KEY not in meta:
@@ -611,8 +622,12 @@ def raise_factor(row):
 def looped(row):
     """The generation ends in a repetition: of the runs of LOOP_RUN words in the last LOOP_TAIL characters of
     its text, fewer than LOOP_SHARE are distinct. Asked only about a raised generation the budget cut
-    (score_suite): an answer that finished is graded, however much of it repeats."""
-    text = row.get("response")
+    (score_suite): an answer that finished is graded, however much of it repeats. The text of an agentic
+    run is the end of its last generation as raise_limits.py merge took it from the transcript
+    (meta.limit_raise_last_turn); every other row holds the text itself."""
+    text = _meta(row).get(LAST_TURN_KEY)
+    if not isinstance(text, str):
+        text = row.get("response")
     words = text[-LOOP_TAIL:].split() if isinstance(text, str) else []
     runs = len(words) - LOOP_RUN + 1
     if runs < LOOP_MIN_RUNS:
@@ -681,7 +696,7 @@ class Suite(object):
 
     def __init__(self, name, tests, grade, stop_kind=None, header=None, view=None, foreign=None,
                  conditions=None, source="", tests_file="", grading=None, damaged=None, unscored=None,
-                 ctx_below=None):
+                 ctx_below=None, instance_id=None):
         self.name = name
         self.tests = list(tests)
         self.by_id = {t["id"]: t for t in self.tests}
@@ -694,6 +709,7 @@ class Suite(object):
         self.damaged = damaged or (lambda row: None)
         self.unscored = unscored or (lambda test, row: None)
         self.ctx_below = ctx_below or (lambda test, row: None)
+        self.instance_id = instance_id      # the fingerprint of a test, where the suite's rows carry one (agentic)
         self.source = source                # which checker grades, for the printout
         # HOW the checker grades, as far as it changes a verdict: part of the key of a cached
         # verdict (VerdictCache). The agentic checker gives one row another verdict when it
@@ -832,7 +848,8 @@ def load_v2_suite(name, tests_file=None, public=False, agentic=None):
                      lambda t, r: mod.stop_kind(r, t), header, view=harness.scoring_view,
                      foreign=agentic_foreign(harness.instance_id, doc.get("seed")), conditions=agentic_conditions,
                      source=source + (" (%s)" % how), tests_file=path, grading="%s|%s" % (source, grading),
-                     damaged=damaged, unscored=lambda t, r: mod.no_verdict(t, r, replay=replay), ctx_below=agentic_ctx_below)
+                     damaged=damaged, unscored=lambda t, r: mod.no_verdict(t, r, replay=replay), ctx_below=agentic_ctx_below,
+                     instance_id=harness.instance_id)
     raise InputError("no suite %r in bench/v2 (the suites: %s)" % (name, ", ".join(SUITE_ORDER)))
 
 
@@ -1252,7 +1269,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
         entry["labels"][label] = entry["labels"].get(label, 0) + 1
         engine = str(_meta(row).get("engine") or "not recorded")
         entry["engines"][engine] = entry["engines"].get(engine, 0) + 1
-        what = suite.foreign(test, row)
+        # (a raised row answers the test with the raised numbers; the agentic suite's instance covers the budget)
+        what = suite.foreign(raised_test(test, raise_factor(row)[0]), row)
         if what:
             entry["foreign"][what] = entry["foreign"].get(what, 0) + 1
             continue
@@ -1300,9 +1318,6 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 if wrong and mark is None:
                     mark = wrong
                 (raises if (f or wrong) else own).append(r)
-            if mark is None and raises and suite.name == "agentic":
-                mark = ("a raised row (meta.%s) in the agentic suite: its budget, wall clock and tool-call limit belong "
-                        "to the harness, and raising them is not part of this rule yet" % RAISE_KEY)
             if mark is None and any(r.get("sample") is None for r in raises):
                 mark = "a raised row (meta.%s) without a sample index: it cannot take the place of a sample" % RAISE_KEY
             if mark:
@@ -1324,7 +1339,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                     row_used, f_used = p, None
                     if is_usable(p) and suite.stop_kind(test, p) in LIMIT_KINDS:
                         # the chain: x2 takes the place of the cut sample; x4 counts only when the x2 row
-                        # was cut too. In each step the first usable row of that factor (file order).
+                        # was cut too, x8 only when the x4 row was. In each step the first usable row of that
+                        # factor (file order).
                         for f in RAISE_FACTORS:
                             step = [r for r in raises if r.get("sample") == p.get("sample")
                                     and raise_factor(r)[0] == f and is_usable(r)]
@@ -1344,7 +1360,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             # replay, or no recorded verdict under --agentic-trust). The suite's checker answers
             # such a row with "NO VERDICT" and does not score its cell; counted here as a failed
             # sample it would be a verdict nobody gave.
-            blank = [(r.get("sample"), w) for r, w in ((r, suite.unscored(test, r)) for r in picked if is_usable(r)) if w]
+            blank = [(r.get("sample"), w) for r, w in ((r, suite.unscored(raised_test(test, f), r))
+                                                       for r, f in zip(picked, factors) if is_usable(r)) if w]
             if blank:
                 entry["errors"][tid] = "%d of its %d scored sample(s) have no verdict and are not scored - sample %s: %s" % (
                     len(blank), len(picked), blank[0][0], str(blank[0][1])[:REASON_MAX])
@@ -1356,9 +1373,9 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             # 2026-12-16 (the owner's decision) a flag stands only if the request could have reached the
             # window: a flagged run that could not have is scored like any other, and said (agentic_cut_counted).
             cut, counted = [], []
-            for r in picked:
+            for r, f in zip(picked, factors):
                 if _meta(r).get("ctx_truncated_suspect"):
-                    held = agentic_cut_counted(test, r)
+                    held = agentic_cut_counted(raised_test(test, f), r)
                     if held:
                         counted.append(held)
                     else:
@@ -1988,7 +2005,7 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                 if ps["limit_cut"]:
                     flags.append("%s: %d of %d sample(s) were cut by the token budget - NOT an error (the owner's rule on "
                                  "limits): scored as failed samples until they are generated again with the budget "
-                                 "raised x2, then x4" % (suite.name, ps["limit_cut"], ps["samples"]))
+                                 "raised x2, then x4 (and x8 where the owner says so)" % (suite.name, ps["limit_cut"], ps["samples"]))
                 if ps["looped"]:
                     flags.append("%s: %d of %d sample(s) looped - generated again with the budget raised, the model repeated "
                                  "the same text until that budget cut it too: the model's failure, scored as failed samples "

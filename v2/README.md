@@ -95,19 +95,20 @@ generation the token budget cut (`cap` or `length`) is no error: until it is gen
 it is scored as a failed sample, as above, and the table says it is the budget - in the
 model's flags ("cut by the token budget - NOT an error") and in the column of unfinished
 generations. It is generated again with the budget raised x2 and, if that generation is cut
-too, x4; after that the owner is asked. A loop is the exception (the owner's decision of
+too, x4; after that the owner is asked, and x8 is made only for the samples the owner names
+(the first on 2026-12-23: one coding sample). A loop is the exception (the owner's decision of
 2026-12-22): a raised generation that is cut too and ends in a repetition did not lack a
 budget. It is the model's failure - a failed sample for good, counted as `looped` and not as
 `limit_cut`, said so in the flags, and not raised to x4. The test is `looped` in
 `aggregate.py`: of the 12-word runs in the last 24,000 characters of the text fewer than 35
 in 100 are distinct. On the 55 generations of the x2 pass that were cut again the 32 loops
 have a share of 0.001 to 0.274 and the 23 long ones 0.462 to 1. The score is the same either
-way - a cut sample is a failed one until its raised generation passes. The four single-turn suites only: the agentic
-suite's budget, wall clock and tool-call limit belong to its harness, and a raised row there
-makes its cell an error. The steps:
+way - a cut sample is a failed one until its raised generation passes. All five suites: the
+agentic one since 2026-12-23 (until then a raised row there made its cell an error) - see below.
+The steps:
 
     python -B v2/raise_limits.py plan  --suite coding --model <tag> --factor 2 --rows results_v2_coding.jsonl --tests <tests.json> --out plan.json
-    bench\bench_v2_raise.ps1 -Suite coding -Model <tag> -Plan plan.json      (on the GPU machine; -DryRun first)
+    bench\bench_v2_raise.ps1 -Suite coding -Model <tag> -Plan plan.json      (on the GPU machine; -DryRun first; llama.cpp: -Gguf <file>)
     python -B v2/raise_limits.py merge --plan plan.json --raised <rows of the raised run> --rows results_v2_coding.jsonl --tests <tests.json>
 
 The plan names the cut samples (test id, sample index, the test's numbers and the raised
@@ -115,21 +116,37 @@ ones) and what the model's rows say about how they were generated - no prompt an
 answer. `bench_v2_raise.ps1` writes, for each number of samples the plan asks for, a tests
 file with only those tests, budget x factor and the context grown by the tokens added
 (`num_ctx + budget_tokens x (factor - 1)`), every other field as in the suite's file; it runs
-them through `bench_new_model.ps1` with the arguments `bench_v2.ps1` gives a single-turn
-suite, under the GPU lock, into files of their own (`bench\_raise\`), never into the results
+them through `bench_new_model.ps1` (llama.cpp: `bench_lcpp_suite.ps1`) with the arguments
+`bench_v2.ps1` gives a single-turn suite, under the GPU lock, into files of their own (`bench\_raise\`), never into the results
 file. `merge` checks every row (the model, the test, the raised budget and context it
 records, the seed entry of the tests file), gives it the index of the sample it stands for
-and `meta.limit_raise` (2 or 4), and appends it to the results file; nothing is written if
+and `meta.limit_raise` (2, 4 or 8), and appends it to the results file; nothing is written if
 one row fails a check. In `aggregate.py` the rows under the suite's own limits are picked by
 the cell rule exactly as before; then a picked sample that was cut is replaced by its first
-usable x2 row, and that one, if it was cut too, by its first usable x4 row. A raised row is
+usable x2 row, and that one, if it was cut too, by its first usable x4 row, and so on to x8. A raised row is
 asked about other limits, its stop kind and its verdict against the raised numbers. A
 raised row that takes no sample's place (its sample was not cut, the step before was not
-cut, it holds no answer) is not scored and is named in the flags; a mark that is not 2 or 4,
+cut, it holds no answer) is not scored and is named in the flags; a mark that is not 2, 4 or 8,
 and a raised row without a sample index, make the cell an error. Raised rows add no sample:
 `k` stays the number of samples under the suite's own limits. The version of the scoring
 rules is not changed by this: the checkers are the same, and a table with no raised row is
 the table it was (`selftest_aggregate_v2.py` checks both).
+
+*The agentic suite.* A run has one token budget for all its turns. That budget is what is raised,
+the context by the tokens added, and the wall clock (a stand-safety limit) by the factor; the
+tool-call limit is part of the task and stays. `bench_v2_raise.ps1` starts `bench_v2.ps1
+-RaisedTests`, so placement, isolation and the harness are those of the suite's own runs. The
+fingerprint a row carries (`meta.instance`) covers the budget: the plan names the one of each
+raised test, the harness on the GPU machine must read the same before anything is started, and
+`merge` and `aggregate.py` take a raised row only with it. A run whose engine loaded less context
+than the suite asks for - the model's own window ends there - is not raised: the larger budget
+would not fit (the plan counts such samples; one of `qwen3:14b`). `merge` copies the transcript to
+those of the results file and puts the end of the last generation into the row
+(`meta.limit_raise_last_turn`), because the answer of a run cut in its reasoning is only "no final
+message"; `looped` reads it there. In the first runs the budget cut 34 agentic runs of eight models.
+
+*The step x8* needs `--only TEST:SAMPLE` and `--owner-word "date: words"`; the plan keeps the words,
+and `bench_v2_raise.ps1` refuses an x8 plan without them.
 
 **A damaged row is not graded - in all five suites.** A row does not show whether its
 generation ran into the suite's budget when its token count (`eval_count`) is there and is not

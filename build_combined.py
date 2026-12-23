@@ -3215,7 +3215,7 @@ def _v2_num(x):
 def v2_limit_marks(e, key):
     """(2026-12-20, the owner's decision of that day) the marks of a suite cell for the token budget: "⌛N" - N samples
     the budget cut, which are no error and count as failed until they are generated again with the budget raised; "×2"
-    / "×4" - samples generated again with the budget raised that are scored in the cut ones' place. "↻N" (2026-12-22, the
+    / "×4" / "×8" - samples generated again with the budget raised that are scored in the cut ones' place. "↻N" (2026-12-22, the
     owner's decision) - N samples that repeated the same text until the raised budget cut them too: the model's failure,
     not raised further. Every number is one of v2_table.json (limit_cut, looped, raised). "" when there is none. The marks follow the score in the cell: the page
     script sorts by parseFloat of its text, which reads the score and stops at the mark."""
@@ -3245,9 +3245,9 @@ def v2_limit_marks(e, key):
         out.append('<sup class="v2lim" title="%s" data-i18n-title="%s">↻%d</sup>' % (attr(ru), k, loops))
     for f, n in raised:
         one = n % 10 == 1 and n % 100 != 11
-        ru = ("%s %s в лимит длины ответа и %s с лимитом в %d раза больше; засчитана новая генерация"
+        ru = ("%s %s в лимит длины ответа и %s с лимитом в %d %s больше; засчитана новая генерация"
               % (ru_n(n, "попытка", "попытки", "попыток"), "упёрлась" if one else "упёрлись",
-                 "перегнана" if one else "перегнаны", f))
+                 "перегнана" if one else "перегнаны", f, "раза" if f in (2, 4) else "раз"))
         en = ("%d generation%s ran into the output limit and %s generated again with the limit raised %d times; the new "
               "generation is scored" % (n, "" if n == 1 else "s", "was" if n == 1 else "were", f))
         k = _v2_dyn("%s_x%d" % (key, f), ru, en)
