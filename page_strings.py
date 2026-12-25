@@ -348,6 +348,8 @@ STRINGS = {
                   "tasks. <b>k</b>: how many generations each task has. More under “How to read this table” below."),
     "v2_run_done": ("Первый этап прогона закончен: готовы все {total} моделей · таблица от {date}",
                     "Stage one of the run is complete: all {total} models are done · table of {date}"),
+    "v2_run_done2": ("Оба этапа прогона закончены: готовы все {total} моделей · таблица от {date}",
+                     "Both stages of the run are complete: all {total} models are done · table of {date}"),
     "v2_none": ("Таблица ещё не построена.", "No table has been built yet."),
     "v2_noranked": ("Ни одна модель ещё не прошла все пять наборов.", "No model has run all five suites yet."),
     "v2_t_aria": ("Таблица Benchmark 26.12", "The table of Benchmark 26.12"),

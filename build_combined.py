@@ -677,6 +677,11 @@ def v2_table():
     return t, hashlib.sha256(raw).hexdigest()
 
 
+def v2_needs_k(t):
+    """The models the rule of stage two still asks two more samples of ([] when stage two is over)."""
+    return (t.get("stage_two") or {}).get("needs_k") or []
+
+
 V2_POOL = v2_pool()
 V2T, V2T_SHA = v2_table()
 
@@ -739,7 +744,8 @@ def banner_facts():
         # since 2026-12-13 the table of Benchmark v2.0 is published, on a tab of its own
         three = ("%s (новые задачи, не менее 3 генераций на ячейку) — %s; его таблица — на вкладке «%s» "
                  "веб-страницы, в эти таблицы он не входит." % (
-                     V2_TAB, ("первый этап прогона закончен, готовы все %d моделей" % len(V2_POOL)) if V2_DONE >= len(V2_POOL)
+                     V2_TAB, ("%s, готовы все %d моделей" % ("первый этап прогона закончен" if v2_needs_k(V2T) else "оба этапа прогона закончены", len(V2_POOL)))
+                     if V2_DONE >= len(V2_POOL)
                      else ("идёт прогон, готово %d из %d моделей" % (V2_DONE, len(V2_POOL))), V2_TAB))
     elif V2_RESULTS:
         files = ru_n(len(V2_RESULTS), "файл результатов", "файла результатов", "файлов результатов")
@@ -3278,8 +3284,9 @@ def v2_panel_html():
     built = _time.strftime("%Y-%m-%d", _time.localtime(os.path.getmtime(V2_TABLE_FILE)))
     lead = _v2_dyn("v2_lead_f", fmt(FILLED["v2_lead"][0], k=k1), fmt(FILLED["v2_lead"][1], k=k1))
     if V2_DONE >= len(V2_POOL):
-        run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run_done"][0], total=len(V2_POOL), date=ru_date(built)),
-                      fmt(FILLED["v2_run_done"][1], total=len(V2_POOL), date=en_date(built)))
+        done = FILLED["v2_run_done" if v2_needs_k(t) else "v2_run_done2"]   # (2026-12-25) stage two is over when nobody needs k = 5
+        run = _v2_dyn("v2_run_f", fmt(done[0], total=len(V2_POOL), date=ru_date(built)),
+                      fmt(done[1], total=len(V2_POOL), date=en_date(built)))
     else:
         run = _v2_dyn("v2_run_f", fmt(FILLED["v2_run"][0], n=V2_DONE, total=len(V2_POOL), date=ru_date(built)),
                       fmt(FILLED["v2_run"][1], n=V2_DONE, total=len(V2_POOL), date=en_date(built)))
@@ -3342,7 +3349,7 @@ def v2_panel_html():
         if any((m["suites"][s].get("limit_cut") or m["suites"][s].get("looped") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
             out.append('<p class="v2legend v2limleg" data-i18n-html="v2_lim_legend">%s</p>' % HX("v2_lim_legend"))
         out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
-    st2 = (t.get("stage_two") or {}).get("needs_k") or []
+    st2 = v2_needs_k(t)
     if st2:
         add = t["rules"]["stage_two_k"] - t["rules"]["stage_one_k"]
         nm = ", ".join(names.get(x, x) for x in st2)
