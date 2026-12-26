@@ -2,6 +2,19 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-26 - strict checks for the five contest tasks
+
+New folder `wtf_strict/`: exact solvers of our own, a generator of cases up to the contest's full
+size, a grader with a limit of 60 seconds, and a script that compares the solvers with exhaustive
+search. The first checks were small and let a wrong program for task E pass.
+
+- Nothing published changes: the tables, the WTF column and its earlier checks stay as they were.
+- The statements of the problems and the examples of the contest are not in the folder
+  (`README.md`, "Third-party material"). Answers of models are not in it either.
+- Programs of models are started by the launcher of `grader.py` (`SECURITY.md` 1.3).
+- What the checks do not cover (task B above N = 8, one kind of board of task E at the full size)
+  is listed in `wtf_strict/README.md`.
+
 ## 2026-12-16 - Benchmark v2.0: a run flagged as cut by the engine counts when no request could have reached the window
 
 On the owner's decision, by the base rule of his decision of 2026-12-14 (a limit is not an

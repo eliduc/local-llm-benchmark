@@ -120,6 +120,10 @@
 #HELD !/wtf_oracles/*.py
 # the CPU-time helper of the WTF grading (our own code, no task content)
 !/wtf_tools/*.py
+# the strict checks of the same tasks (added 2026-12-26): our own solvers, generator and grader; no statement,
+# no example of the contest and no answer of a model. The generated folder cases/ stays out.
+!/wtf_strict/README.md
+!/wtf_strict/*.py
 
 # ---------------------------------------------------------------- registry
 !/models_meta.json

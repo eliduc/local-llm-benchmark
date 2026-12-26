@@ -392,6 +392,12 @@ deliberately wrong answers, in process or in a subprocess; `wtf_tools/cpu_child.
 model output never goes through it. No PowerShell runner evaluates a response. This is a reading
 of call sites, not a proof; a new script can add a path at any time.
 
+Added 2026-12-26: `wtf_strict/grade.py`, started by hand, runs programs written by models. It has no
+launcher of its own: it calls `_run_child` of `grader.py` with a sandbox of `_new_sandbox` for each
+input file, so sections 3 and 5 apply to it. Three things differ: a run may take 120 s, it may commit
+2 GiB of memory, and `PYTHONPATH` is set to the folder that holds numpy. The publication does not
+start it.
+
 ### 1.4 With what rights, on what kind of machine
 
 In both paths the child is started with `sys.executable`, i.e. the same Python installation that

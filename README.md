@@ -129,6 +129,7 @@ machine" below).
 | `runbench*.ps1` | the runner scripts of June 2026, kept because the methodology quotes what they sent |
 | `score_tags.py`, `per_cell.py`, `quick_grade.py`, `build_report.py`, `normalize_*.py` and the other small `*.py` | diagnostic commands, normalisation tools, and retired builders that only print where their work went |
 | `wtf_tools/` | a helper of the selftests that meters the CPU time of a program |
+| `wtf_strict/` | strict checks for the five contest tasks: our own exact solvers, a generator of cases up to the full size, a grader. Not used by the published tables |
 | `v2/` | Benchmark v2.0: `README.md`, `aggregate.py`, `pilot_check.py`, and per suite `gen.py`, `checker.py`, `selftest.py`, `README.md`, `tests_public.json`, `ref_public/` |
 | `run_public_checks.py` | one command that runs the checks which pass in a clone |
 | `repo_guard.py`, `.gitignore`, `.gitattributes`, `tools_repo/` | what keeps live and private material out of this repository: the guard, the ignore list, and the three git hooks with the script that installs them |
@@ -291,6 +292,8 @@ task and sample that is already in `demo.jsonl`: delete the file and the folder
   Tour Finals 2026. `tests_wtf.json` holds short restatements of them, and five oracle files
   in `wtf_oracles/` carry what they call the published samples of the original statements.
   The owner decided on 2026-12-09 that the file and the folder are not published.
+  `wtf_strict/` (since 2026-12-26) holds code of our own for the same tasks, without the
+  statements and without the examples of the contest.
 - **The generator of the reasoning set of the published tables** (`build_tests_reason3.py`).
   It holds the seed of that set, and the seed is not published. The ten tasks themselves
   are here with their expected answers (`tests_reason3.json`), and the published page
