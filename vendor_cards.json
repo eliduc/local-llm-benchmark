@@ -43,6 +43,13 @@
       "url": "https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
       "date": "2026-12-21",
       "note": "The author's card (OpenUncensored), section 'Run it': 'Qwen's recommended sampling: thinking on temperature=1.0, top_p=0.95, top_k=20; thinking off temperature=0.7, top_p=0.8, top_k=20, presence_penalty=1.5.' The card gives one profile per thinking mode, not alternatives to choose from: the mode of our runs is fixed (the think field is not sent and the package thinks by default), so the author's profile for that mode is entered. The GGUF's own metadata (general.sampling.*) and the official qwen4 package state the same three values. Read in README.md at revision 81a0b3d826fcfb27cdc3a04ee91df94218a451d7. The model name is the LOCAL Ollama tag the benchmark packages from the repository's Q4_K_M GGUF (sha256 15de1f950864ffa55ab2dcfe1da06addb69cff87e83538afed2165024d329e05) with the renderer and the parser of the official qwen4 package: through the GGUF's own template the engine returned the reasoning inside the answer. If that package is given a sampler parameter of its own, this entry is not used."
+    },
+    {
+      "models": ["hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M"],
+      "sampler": {"temperature": 1.0, "top_p": 0.95, "top_k": 0},
+      "url": "https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
+      "date": "2026-12-27",
+      "note": "The author's card (NVIDIA), section 'vLLM Setup': the one start command it gives carries --override-generation-config '{\"temperature\":1.0,\"top_p\":0.95,\"top_k\":-1}', and the text under it says: 'The server defaults to temperature=1.0, top_p=0.95, and top_k=-1 (disabled).' The same temperature and top_p stand in the card's evaluation notes. top_k -1 is vLLM's way to write 'disabled'; the range of this file starts at 0, and 0 is what switches top_k off in Ollama and llama.cpp, so 0 is entered. generation_config.json of the repository names no sampling value. Read in README.md at revision 382ac0c782af4bf77e1648df08cbfd219b99dcf1. The quantised package (bartowski, Q4_K_M) declares stop words only."
     }
   ]
 }
