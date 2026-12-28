@@ -968,12 +968,14 @@ The card file holds one example entry that matches no model, and entries for rea
 their cards are read: each gives the address the values were read at - the author's own
 model card or, only where that card does not mention sampling parameters at all,
 `generation_config.json` of the author's own repository - and the day it was read, and the
-file itself is the list (on 2026-12-21: five models of the v2.0 pool; three were read on
+file itself is the list (on 2026-12-27: six models of the v2.0 pool; three were read on
 the authors' cards on 2026-12-08, the fourth, Inkling-2-Mini, in
 `generation_config.json` on 2026-12-09: the file gives temperature 1.0 and no top-p, top-k
-or penalty; and the fifth, Qwen4-35B-A3B-Uncensored, on its author's card on 2026-12-21:
+or penalty; the fifth, Qwen4-35B-A3B-Uncensored, on its author's card on 2026-12-21:
 the card gives one profile for thinking on and one for thinking off, the mode of a run is
-fixed by the package's default, thinking on, and the profile of that mode is entered).
+fixed by the package's default, thinking on, and the profile of that mode is entered; and the
+sixth, Nemotron-Labs-Cascade-3-30B-A3B, on its author's card on 2026-12-27: temperature 1.0,
+top-p 0.95, top-k switched off).
 An entry touches no row that exists. The rows the first four models have in the
 published tables were generated like every row of those tables, with temperature 0.2 sent;
 one of them, Inkling-2-Mini, also has rows in the sampling study of 2026-12-05, which say

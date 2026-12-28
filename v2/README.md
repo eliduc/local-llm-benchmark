@@ -148,6 +148,22 @@ message"; `looped` reads it there. In the first runs the budget cut 34 agentic r
 *The step x8* needs `--only TEST:SAMPLE` and `--owner-word "date: words"`; the plan keeps the words,
 and `bench_v2_raise.ps1` refuses an x8 plan without them.
 
+**Drawn again (since 2026-12-28, the owner's decision of that day).** A generation that ends by
+itself in the middle of its reasoning - the stop reason is `stop` and the row holds only the
+thinking channel - gives no answer. It is neither a wrong answer nor a lack of budget, so it is
+drawn again under the same limits, up to three draws in all, the first one included; after that
+the owner is asked. Whether an answer is right is never looked at: only a draw that broke off is
+replaced, a wrong answer never is. The new draw is made with the runner and the settings of the
+suite, on a tests file that holds only that task, and
+
+    python -B v2/raise_limits.py redraw --suite coding --model <tag> --draw 2 --only TEST:SAMPLE --raised <new rows> --rows results_v2_coding.jsonl --tests <tests.json>
+
+appends its row with the index of the sample it stands for and `meta.redraw` (2 or 3); `--factor 2`
+when the draw that broke off was a raised one. In `aggregate.py` (`broke_off`, `settled`) it takes
+the place of the draw before it and is then treated like any first draw: if the budget cuts it, it
+is raised. A sample without an answer stays a failed sample and is said in the flags. In the rows of
+2026-12 one model did this, in five of its samples.
+
 **A damaged row is not graded - in all five suites.** A row does not show whether its
 generation ran into the suite's budget when its token count (`eval_count`) is there and is not
 a whole number (`"48,000"`, `"abc"`, `900.5`, a list) or is below zero (`-1`, `-5`, `"-5"`,

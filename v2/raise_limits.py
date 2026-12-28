@@ -40,6 +40,13 @@ merge  takes the rows a raised run wrote (bench_v2_raise.ps1: one file per numbe
        copied to the transcripts of the results file, and the end of its last generation goes into the
        row as meta.limit_raise_last_turn, where aggregate.py looks for a repetition. A row that is already in the results file is not written twice.
        Nothing is written when one row fails a check, or with --dry-run.
+redraw takes the rows of generations that were drawn again under the SAME limits because the draw before them
+       ended by itself in the middle of its reasoning (aggregate.py, DRAWN AGAIN; the owner's rule of 2026-12-09,
+       three draws in all) and appends them in the same way: each row gets the sample index of the sample it stands
+       for, meta.redraw = the number of the draw and, with --factor, meta.limit_raise. Refused when the draw before
+       it did not break off, when the numbers or the set are not the test's, or when a sample has no row or two:
+    python -B raise_limits.py redraw --suite coding --model TAG --draw 2 [--factor 2] --only TEST:SAMPLE,... --raised NEW.jsonl --rows ROWS.jsonl --tests tests.json [--dry-run]
+       (one row per test in NEW.jsonl; plan and merge above read a redrawn generation in the place of the one it stands for)
 Exit code 0; 1 when a check fails or nothing is to be done where something was expected; 2 for a usage
 error.
 """
@@ -131,15 +138,17 @@ def plan(a):
         if tid not in suite.by_id or tid in suite.annulled:
             continue
         test = suite.by_id[tid]
-        own, raises = [], []
+        own, raises, redraws = [], [], []
         for r in cell:
             f, wrong = A.raise_factor(r)
-            if wrong:
-                raise Refused("%s / %s: %s" % (a.model, tid, wrong))
-            (raises if f else own).append(r)
+            draw, odd = A.redraw_of(r)
+            if wrong or odd:
+                raise Refused("%s / %s: %s" % (a.model, tid, wrong or odd))
+            (redraws if draw else raises if f else own).append(r)
         own = [r for r in own if not suite.foreign(test, r)]     # rows of another instance set are no samples here
         need = []
         for p in A.scored_rows(own):
+            p = A.settled(p, None, redraws, set())
             if not (A.is_usable(p) and suite.stop_kind(test, p) in A.LIMIT_KINDS):
                 continue
             prev = p
@@ -149,10 +158,10 @@ def plan(a):
                     break
                 step = [r for r in raises if r.get("sample") == p.get("sample") and A.raise_factor(r)[0] == f
                         and A.is_usable(r)]
-                if not step or suite.stop_kind(A.raised_test(test, f), step[0]) not in A.LIMIT_KINDS:
+                prev = A.settled(step[0], f, redraws, set()) if step else None
+                if not step or suite.stop_kind(A.raised_test(test, f), prev) not in A.LIMIT_KINDS:
                     step_ok = False         # the step before was not made, or its generation finished
                     break
-                prev = step[0]
                 if A.looped(prev):          # it repeated itself: the model's failure, no larger budget (2026-12-22)
                     loops += 1
                     step_ok = False
@@ -296,8 +305,7 @@ def merge(a):
             print("REFUSED " + m)
         print("MERGE REFUSED: %d problem(s); nothing was written" % len(problems))
         return 1
-    have = {_line_key(r) for r in A.read_rows(a.rows)} if os.path.isfile(a.rows) else set()
-    todo = [r for r in new if _line_key(r) not in have]
+    todo = _new_rows(a.rows, new)
     print("MERGE %s %s x%d: %d planned sample(s), %d row(s) found, %d new, %d already in %s"
           % (suite_name, model, factor, want, len(new), len(todo), len(new) - len(todo), a.rows))
     for r in todo:
@@ -310,15 +318,90 @@ def merge(a):
     for src, dst in copies:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(src, dst)
-    with open(a.rows, "rb") as f:
-        tail = f.read()[-1:] if os.path.getsize(a.rows) else b"\n"
-    with open(a.rows, "a", encoding="utf-8", newline="\n") as f:
+    return _append(a.rows, todo)
+
+
+def _new_rows(path, rows):
+    have = {_line_key(r) for r in A.read_rows(path)} if os.path.isfile(path) else set()
+    return [r for r in rows if _line_key(r) not in have]
+
+
+def _append(path, todo):
+    with open(path, "rb") as f:
+        tail = f.read()[-1:] if os.path.getsize(path) else b"\n"
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
         if tail != b"\n":
             f.write("\n")
         for r in todo:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print("WRITTEN %d row(s) to %s" % (len(todo), a.rows))
+    print("WRITTEN %d row(s) to %s" % (len(todo), path))
     return 0
+
+
+def redraw(a):
+    """The rows of a further draw under the same limits -> the results file (see the head of this file)."""
+    if a.suite not in SUITES or a.suite == "agentic":
+        raise Refused("redraw is made for the single-turn suites, not for %r" % a.suite)
+    if a.draw not in A.REDRAW_DRAWS or (a.factor is not None and a.factor not in A.RAISE_FACTORS):
+        raise Refused("--draw is one of %s, --factor one of %s" % (A.REDRAW_DRAWS, A.RAISE_FACTORS))
+    with open(a.tests, encoding="utf-8") as f:
+        seed = json.load(f).get("seed")
+    suite, cells, problems, new = _suite(a.suite, a.tests), _cells(_rows_of(a.rows, a.model)), [], []
+    fresh = [r for path in a.raised for r in A.read_rows(path)]
+    only = _only(a.only)
+    if len({t for t, _ in only}) != len(only):
+        raise Refused("one sample of a test at a time: the new rows name the test alone")
+    named = {t for t, _ in only}
+    problems += ["a row of %s / %s is not asked for" % (r.get("model"), r.get("test_id")) for r in fresh
+                 if r.get("model") != a.model or r.get("test_id") not in named]
+    for tid, i in sorted(only):
+        where, rows = "%s sample %d" % (tid, i), [r for r in fresh if r.get("test_id") == tid]
+        if tid not in suite.by_id or len(rows) != 1:
+            problems.append("%s: %d new row(s), or no such test" % (where, len(rows)))
+            continue
+        old = [r for r in cells.get(tid, []) if r.get("sample") == i]
+        redraws = [r for r in old if A.redraw_of(r)[0]]
+        first = [r for r in old if not A.redraw_of(r)[0] and A.raise_factor(r)[0] == a.factor and A.is_usable(r)]
+        before = A.settled(first[0], a.factor, redraws, set()) if first else None
+        row, meta = dict(rows[0]), A._meta(rows[0])
+        test = A.raised_test(suite.by_id[tid], a.factor)
+        if before is not None and _line_key(dict(row, sample=i, meta=_marked(meta, a))) == _line_key(before):
+            print("  %s: already in %s" % (where, a.rows))
+            continue
+        if before is None or not A.broke_off(before) or (A.redraw_of(before)[0] or 1) != a.draw - 1:
+            problems.append("%s: the draw before number %d is not there or did not break off" % (where, a.draw))
+        if not A.is_usable(row):
+            problems.append("%s: the new row holds nothing (the stand failed): it is made again, not merged" % where)
+        if A.row_budget(row) != test.get("budget_tokens") or A.whole(meta.get("num_ctx")) != test.get("num_ctx"):
+            problems.append("%s: budget %s / context %s are not the test's" % (where, A.row_budget(row), meta.get("num_ctx")))
+        if str(meta.get("tests_seed")) != str(seed):
+            problems.append("%s: meta.tests_seed is not the seed entry of the tests file" % where)
+        if before is not None and A.row_label(row) != A.row_label(before):
+            problems.append("%s: another sampling label than the draw before" % where)
+        if A.RAISE_KEY in meta or A.REDRAW_KEY in meta:
+            problems.append("%s: the new row is already marked" % where)
+        row["sample"], row["meta"] = i, _marked(meta, a)
+        new.append(row)
+    if problems:
+        for m in problems:
+            print("REFUSED " + m)
+        print("REDRAW REFUSED: %d problem(s); nothing was written" % len(problems))
+        return 1
+    for r in new:
+        print("  %s sample %d, draw %d: eval_count %s, done_reason %s, %s" % (r["test_id"], r["sample"], a.draw, r.get("eval_count"),
+              A._meta(r).get("done_reason"), "broke off again" if A.broke_off(r) else "has an answer or was cut"))
+    if a.dry_run or not new:
+        print("nothing written" + (" (--dry-run)" if a.dry_run else ""))
+        return 0
+    return _append(a.rows, new)
+
+
+def _marked(meta, a):
+    out = dict(meta)
+    out[A.REDRAW_KEY] = a.draw
+    if a.factor is not None:
+        out[A.RAISE_KEY] = a.factor
+    return out
 
 
 def main(argv=None):
@@ -339,12 +422,19 @@ def main(argv=None):
     pm.add_argument("--rows", required=True)
     pm.add_argument("--tests", required=True)
     pm.add_argument("--dry-run", action="store_true")
+    pr = sub.add_parser("redraw")
+    for name in ("--suite", "--model", "--only", "--rows", "--tests"):
+        pr.add_argument(name, required=True)
+    pr.add_argument("--raised", action="append", required=True)
+    pr.add_argument("--draw", type=int, required=True)
+    pr.add_argument("--factor", type=int)
+    pr.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     if not a.cmd:
         ap.print_help()
         return 2
     try:
-        return plan(a) if a.cmd == "plan" else merge(a)
+        return {"plan": plan, "merge": merge, "redraw": redraw}[a.cmd](a)
     except (Refused, A.InputError) as e:
         print("REFUSED %s" % e)
         return 1

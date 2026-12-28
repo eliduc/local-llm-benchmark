@@ -1537,6 +1537,129 @@ def part_limits():
           "scored_rows is not asked about raised rows")
 
 
+def part_redraw():
+    section("drawn again: a generation that ended by itself in its reasoning gave no answer; the next draw under the same "
+            "limits is scored in its place (the owner's rule of 2026-12-09, in the table since 2026-12-28)")
+    s = make_suite("s", 4)
+    base = make_rows("m", s, all_pass(s))
+    off = {"answer_field": "thinking", "done_reason": "stop"}
+
+    def broke(rows, tid="s01", sample=2, ok=False, **meta):
+        return [dict(r, _ok=ok, meta=dict(r.get("meta") or {}, **dict(off, **meta))) if (r["test_id"], r["sample"]) == (tid, sample) else r for r in rows]
+
+    def drawn(draw, ok=True, tid="s01", sample=2, kind=None, factor=None, **meta):
+        r = [dict(x) for x in base if (x["test_id"], x["sample"]) == (tid, 2)][0]
+        r.update(sample=sample, _ok=ok, _kind=kind, meta=dict(r.get("meta") or {}, answer_field="response", done_reason="stop"))
+        r["meta"][A.REDRAW_KEY] = draw
+        if factor:
+            r["meta"].update({A.RAISE_KEY: factor, "num_predict": BUDGET * factor})
+        r["meta"].update(meta)
+        if sample is None:
+            del r["sample"]
+        return r
+
+    def one(rows):
+        m = model_of(A.build_table([s], {"s": rows}), "m")
+        p = m["suites"]["s"]
+        return m["I"], (p["redrawn"], p["broke_off"], p["redraw_unused"]), p, " | ".join(m["flags"]), " | ".join(m["why_unranked"])
+
+    check([A.redraw_of(r)[0] for r in ({}, {"meta": {A.REDRAW_KEY: 2}}, {"meta": {A.REDRAW_KEY: "3"}})] == [None, 2, 3], "redraw_of: no mark, 2, 3")
+    good = {"ok_http": True, "response": "x"}
+    check([A.broke_off(dict(good, meta=m)) for m in (off, dict(off, done_reason="length"), dict(off, answer_field="response"), {})]
+          == [True, False, False, False] and not A.broke_off({"ok_http": True, "response": "", "meta": off}), "broke_off: only a reasoning that ended by itself")
+    full, lost = one(base), one(broke(base))
+    check(full[0] == 1.0 and full[1] == (0, 0, 0) and "drawn again" not in full[3], "nothing broke off: nothing is said")
+    check(lost[0] < 1 and lost[1] == (0, 1, 0) and "without an answer" in lost[3], "a draw that broke off stays a failed sample and is said: %s" % (lost[:2],))
+    got = one(broke(base) + [drawn(2)])
+    check(got[0] == 1.0 and got[1] == (1, 0, 0) and got[2]["samples"] == 12 and "were drawn again" in got[3], "the second draw takes its place and adds no sample: %s" % (got[:2],))
+    check(one([drawn(2)] + broke(base))[0] == 1.0, "wherever in the file it stands")
+    got = one(broke(base) + [drawn(2, ok=False)])
+    check(got[0] == lost[0] and got[1] == (1, 0, 0), "a second draw that is wrong is wrong")
+    check(one(broke(base) + [drawn(2, ok=False), drawn(3)])[:2] == (lost[0], (1, 0, 1)), "a wrong second draw is never replaced by a right third one")
+    check(one(broke(base) + [drawn(2, ok=False), drawn(2)])[:2] == (lost[0], (1, 0, 1)), "nor by another second draw")
+    check(one(broke(base) + [drawn(2, ok=False, **off), drawn(3)])[:2] == (1.0, (1, 0, 0)), "a second draw that broke off again: the third")
+    got = one(broke(base) + [drawn(2, ok=False, **off), drawn(3, ok=False, **off)])
+    check(got[:2] == (lost[0], (1, 1, 0)), "three draws without an answer: a failed sample, and said: %s" % (got[:2],))
+    check(one(broke(base) + [drawn(3)])[:2] == (lost[0], (0, 1, 1)), "a third draw without a second takes no place")
+    wrong = [dict(r, _ok=False) if (r["test_id"], r["sample"]) == ("s01", 2) else r for r in base]
+    check(one(wrong + [drawn(2)])[:2] == (lost[0], (0, 0, 1)), "a wrong answer is never drawn again")
+    check(one(broke(base, ok=True) + [drawn(2, ok=False)])[0] == lost[0], "whether the draw that broke off would pass is not looked at")
+    check(one(broke(base) + [drawn(2, sample=3)])[:2] == (lost[0], (0, 1, 1)), "a redraw counts for the sample it names only")
+    check(one(broke(base) + [dict(drawn(2), response="ERROR: timed out", ok_http=False)])[:2] == (lost[0], (0, 1, 1)), "a redraw the stand lost takes no place")
+    # ---- together with the raised limits
+    cut = [dict(r, _ok=False, _kind="cap") if (r["test_id"], r["sample"]) == ("s01", 2) else r for r in base]
+    x2 = drawn(2, ok=False, factor=2, **off)
+    del x2["meta"][A.REDRAW_KEY]
+    got = one(cut + [x2])
+    check(got[1] == (0, 1, 0) and got[2]["raised"] == {"x2": 1} and got[0] == lost[0], "the raised generation broke off: said")
+    got = one(cut + [x2, drawn(2, factor=2)])
+    check(got[0] == 1.0 and got[1] == (1, 0, 0) and got[2]["raised"] == {"x2": 1} and got[2]["raise_unused"] == 0, "its redraw at the same factor takes its place: %s" % (got[:2],))
+    check(one(cut + [x2, drawn(2)])[:2] == (lost[0], (0, 1, 1)), "a redraw at other limits does not")
+    x2ok = drawn(2, factor=2)
+    del x2ok["meta"][A.REDRAW_KEY]
+    got = one(broke(base) + [drawn(2, ok=False, kind="cap"), x2ok])
+    check(got[0] == 1.0 and got[2]["raised"] == {"x2": 1} and got[2]["limit_cut"] == 0, "a redraw the budget cut is raised like any other sample: %s" % (got[:2],))
+    # ---- marks that cannot be read
+    for bad in (1, 4, True, "x", None):
+        r = drawn(2)
+        r["meta"][A.REDRAW_KEY] = bad
+        check("is not one of 2, 3" in one(broke(base) + [r])[4], "meta.redraw %r: the cell is not scored" % (bad,))
+    check("without a sample index" in one(broke(base) + [drawn(2, sample=None)])[4], "a redraw without a sample index: the cell is not scored")
+
+    # ---- raise_limits.py redraw, on the public coding set
+    import raise_limits as RL
+    tests = os.path.join(HERE, "coding", "tests_public.json")
+    with open(tests, encoding="utf-8") as f:
+        doc = json.load(f)
+    t = doc["tests"][0]
+    b, c, tid = t["budget_tokens"], t["num_ctx"], t["id"]
+    tmp = tempfile.mkdtemp(prefix="redraw_selftest_")
+
+    def row(sample, tokens=100, budget=b, ctx=c, **meta):
+        return {"tier": "v2_coding", "model": "m", "test_id": tid, "sample": sample, "ok_http": True, "response": "no code here", "eval_count": tokens,
+                "sampling": "vendor_declared", "meta": dict({"num_predict": budget, "num_ctx": ctx, "tests_seed": doc["seed"], "answer_field": "response", "done_reason": "stop"}, **meta)}
+    try:
+        rf, nf = os.path.join(tmp, "rows.jsonl"), os.path.join(tmp, "new.jsonl")
+
+        def write(path, rows):
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write("".join(json.dumps(r) + "\n" for r in rows))
+
+        def merge(rows, draw=2, sample=2, *extra):
+            write(nf, rows)
+            out, old = io.StringIO(), sys.stdout
+            sys.stdout = out
+            try:
+                code = RL.main(["redraw", "--suite", "coding", "--model", "m", "--draw", str(draw), "--only", "%s:%d" % (tid, sample), "--raised", nf,
+                                "--rows", rf, "--tests", tests] + list(extra))
+            finally:
+                sys.stdout = old
+            check(str(doc["seed"]) not in out.getvalue(), "the seed entry is not printed")
+            return code, len(A.read_rows(rf))
+        start = [row(1), row(2, **off), row(3, b)]
+        write(rf, start)
+        check(merge([row(1)], 2, 2, "--dry-run") == (0, 3), "redraw --dry-run writes nothing")
+        for what, rows, sample, draw in (("the draw before did not break off", [row(1)], 1, 2), ("a third draw before the second", [row(1)], 2, 3),
+                                         ("another budget", [row(1, budget=2 * b)], 2, 2), ("another context", [row(1, ctx=c + 1)], 2, 2),
+                                         ("another set", [row(1, tests_seed="x")], 2, 2), ("two rows", [row(1), row(1)], 2, 2), ("no row", [], 2, 2),
+                                         ("an empty row", [dict(row(1), response="", ok_http=False)], 2, 2), ("another model", [dict(row(1), model="o")], 2, 2),
+                                         ("a marked row", [row(1, redraw=2)], 2, 2), ("another arm", [dict(row(1), sampling="vendor_card")], 2, 2)):
+            check(merge(rows, draw, sample) == (1, 3), "redraw refused, nothing written: %s" % what)
+        check(merge([row(1, **off)]) == (0, 4) and merge([row(1, **off)]) == (0, 4), "a second draw is written once")
+        check(merge([row(1, b)], 3) == (0, 5), "and the third, when the second broke off too")
+        last = A.read_rows(rf)[-1]
+        check((last["sample"], last["meta"][A.REDRAW_KEY], A.RAISE_KEY in last["meta"]) == (2, 3, False), "it carries the sample it stands for and its number")
+        pf = os.path.join(tmp, "plan.json")
+        RL.main(["plan", "--suite", "coding", "--model", "m", "--factor", "2", "--rows", rf, "--tests", tests, "--out", pf])
+        with open(pf, encoding="utf-8") as f:
+            check([i["samples"] for i in json.load(f)["items"]] == [[2, 3]], "a redraw the budget cut is planned for x2 like the sample cut at once")
+        write(rf, start + [row(3, 100, 2 * b, c + b, **dict(off, **{A.RAISE_KEY: 2}))])
+        check(merge([row(1, 100, 2 * b, c + b)], 2, 3) == (1, 4), "a raised generation that broke off: not without --factor")
+        check(merge([row(1, 100, 2 * b, c + b)], 2, 3, "--factor", "2") == (0, 5) and A.read_rows(rf)[-1]["meta"][A.RAISE_KEY] == 2, "with it, at the same factor")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def part_raise_tool():
     section("raise_limits.py: the plan of a raised run, and the merge of its rows (public coding set)")
     import raise_limits as RL
@@ -5519,6 +5642,7 @@ def main(argv):
     part_cache()
     part_guards()
     part_limits()
+    part_redraw()
     part_raise_tool()
     part_raise_agentic()
     part_damaged_battery()

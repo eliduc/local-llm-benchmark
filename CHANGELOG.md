@@ -2,6 +2,20 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-28 - Benchmark v2.0: a generation that ended by itself without an answer is drawn again
+
+On the owner's decision, by his rule of 2026-12-09: a generation that ends by itself in the middle of
+its reasoning gives no answer. It is drawn again under the same limits, three draws in all.
+
+- **The rule** (`v2/aggregate.py`, `broke_off` and `settled`; `v2/README.md`, "Drawn again"). Only a draw
+  that broke off is replaced; whether an answer is right is never looked at, and a wrong answer is
+  never drawn again. A sample without an answer stays a failed sample and is said in the flags.
+- **The rows** (`v2/raise_limits.py redraw`): the new row carries `meta.redraw` (2 or 3) and the
+  index of the sample it stands for; the raised limits work on it as on any first draw.
+- In the rows of 2026-12 one model did this, in five of its samples. The published table changes
+  only when their new rows are in.
+- `vendor_cards.json` holds a sixth entry, Nemotron-Labs-Cascade-3-30B-A3B (`METHODOLOGY.md` 2.13).
+
 ## 2026-12-26 - strict checks for the five contest tasks
 
 New folder `wtf_strict/`: exact solvers of our own, a generator of cases up to the contest's full

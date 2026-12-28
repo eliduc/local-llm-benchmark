@@ -85,6 +85,15 @@ counted and said as looped and not as the budget, and gets no x4. A sample cut u
 limits is raised once in any case, whatever its text looks like. A row
 with a meta.limit_raise that is not 2, 4 or 8, and a raised row without a sample index make the
 cell "not scored".
+DRAWN AGAIN (the owner's rule of 2026-12-09, applied in this table by the owner's decision of 2026-12-28): a
+generation that ended BY ITSELF in the middle of its reasoning (broke_off: the stop reason is "stop" and all
+the row holds is the thinking channel) gave no answer. It is drawn again under the SAME limits, up to three
+draws in all, the first one included; then the owner is asked. The row of a second or third draw carries
+meta.redraw (2 or 3), the sample index of the sample it stands for and, when the generation that broke off was
+a raised one, its meta.limit_raise. It takes the place of the draw before it only if that one broke off; whether
+an answer is right is never looked at. A sample that has no answer yet stays a failed sample and is said.
+A redraw that takes no place is not scored and is said; a mark other than 2 or 3, or a redraw without a
+sample index, makes the cell "not scored".
 THE AGENTIC SUITE (since 2026-12-23; until then a raised row there made its cell an error). A run has
 one token budget for all its turns, and that is what is raised, with the context by the tokens
 added and the stand-safety wall clock by the factor; the tool-call limit is part of the task and
@@ -318,6 +327,9 @@ OWNER_FACTORS = (8,)                # the steps that are made only for samples t
 RAISE_KEY = "limit_raise"           # meta key of a raised row: its factor
 LAST_TURN_KEY = "limit_raise_last_turn"   # meta key of a raised agentic row: the end of its last generation (looped)
 LIMIT_DECISION = "2026-12-20"       # the owner's decision to apply the rule in this table
+REDRAW_KEY = "redraw"               # meta key of a generation drawn again under the same limits: the number of the draw
+REDRAW_DRAWS = (2, 3)               # three draws in all (the owner's answer 4 of 2026-12-09); then the owner is asked
+REDRAW_DECISION = "2026-12-28"      # the owner's decision to apply it in this table
 # A LOOP IS THE MODEL'S FAILURE (the owner's decision of 2026-12-22): a raised generation that was cut too and
 # ends in a repetition is no lack of budget. Measured on the 55 generations of the x2 pass that were cut again:
 # the 32 that repeat themselves have a share of 0.001 to 0.274, the 23 that are merely long one of 0.462 to 1.
@@ -617,6 +629,39 @@ def raise_factor(row):
     if n in RAISE_FACTORS:
         return n, None
     return None, "meta.%s %r is not one of %s" % (RAISE_KEY, v, ", ".join(map(str, RAISE_FACTORS)))
+
+
+def broke_off(row):
+    """The generation ended by itself and gave no answer: its stop reason is "stop" and everything the row holds
+    is the thinking channel (meta.answer_field, written by the runner when the answer was empty)."""
+    meta = _meta(row)
+    return is_usable(row) and meta.get("answer_field") == "thinking" and (meta.get("done_reason") or row.get("done_reason")) == "stop"
+
+
+def redraw_of(row):
+    """(the number of the draw, what is wrong with the mark); (None, None) for a first draw."""
+    meta = _meta(row)
+    if REDRAW_KEY not in meta:
+        return None, None
+    n = whole(meta.get(REDRAW_KEY))
+    if n in REDRAW_DRAWS:
+        return n, None
+    return None, "meta.%s %r is not one of %s" % (REDRAW_KEY, meta.get(REDRAW_KEY), ", ".join(map(str, REDRAW_DRAWS)))
+
+
+def settled(row, factor, redraws, used):
+    """The generation that counts for a sample at one factor of the limits: `row`, or - as long as it broke off -
+    the next draw of the same sample at the same factor (the first usable one, file order)."""
+    for draw in REDRAW_DRAWS:
+        if not broke_off(row):
+            break
+        step = [r for r in redraws if r.get("sample") == row.get("sample") and redraw_of(r)[0] == draw
+                and raise_factor(r)[0] == factor and is_usable(r)]
+        if not step:
+            break
+        row = step[0]
+        used.add(id(row))
+    return row
 
 
 def looped(row):
@@ -1240,10 +1285,12 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
              "labels":     {sampling label: rows}, "engines": {engine: rows},
              "unknown":    rows whose test id is not in the tests file, "annulled": rows of annulled tests,
              "raise_unused": raised rows (LIMITS) that take no sample's place - the sample they name was not cut
-                           by the budget, or the step before them was not cut, or they hold no answer}
+                           by the budget, or the step before them was not cut, or they hold no answer,
+             "redraw_unused": rows drawn again (DRAWN AGAIN) that take no place: the draw before them did not break off}
     sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row",
               "raised" (None, or the factor of the raised row that is scored in the cut sample's place),
-              "looped" (a raised row that was cut too and ends in a repetition: the model's failure)}
+              "looped" (a raised row that was cut too and ends in a repetition: the model's failure),
+              "redrawn" (None, or the number of the draw that is scored), "broke_off" (it has no answer yet)}
     """
     grouped, out = {}, {}
     for row in rows:
@@ -1256,7 +1303,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             model = "%s [%s]" % (model, row_arm(row))
         entry = out.setdefault(model, {"cells": {}, "errors": {}, "ctx_cut": {}, "cut_counted": {}, "foreign": {}, "conditions": {},
                                        "ctx_below": {}, "labels": {}, "engines": {}, "unknown": 0, "annulled": 0,
-                                       "raise_unused": 0})
+                                       "raise_unused": 0, "redraw_unused": 0})
         tid = row.get("test_id")
         if tid in suite.annulled:
             entry["annulled"] += 1
@@ -1312,12 +1359,16 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             # Raised rows (LIMITS): kept apart from the cell rule, which picks among the rows generated under
             # the suite's own limits exactly as bench/scoring.py does; a raised row then takes the place of
             # the sample it was generated for, if that sample was cut by the budget.
-            raises, own, mark = [], [], None
+            # Rows drawn again (DRAWN AGAIN) are kept apart from both: one takes the place of a draw that broke off.
+            raises, own, redraws, mark = [], [], [], None
             for r in cell_rows:
                 f, wrong = raise_factor(r)
-                if wrong and mark is None:
-                    mark = wrong
-                (raises if (f or wrong) else own).append(r)
+                draw, odd_draw = redraw_of(r)
+                if (wrong or odd_draw) and mark is None:
+                    mark = wrong or odd_draw
+                (redraws if (draw or odd_draw) else raises if (f or wrong) else own).append(r)
+            if mark is None and any(r.get("sample") is None for r in redraws):
+                mark = "a row drawn again (meta.%s) without a sample index: it cannot take the place of a sample" % REDRAW_KEY
             if mark is None and any(r.get("sample") is None for r in raises):
                 mark = "a raised row (meta.%s) without a sample index: it cannot take the place of a sample" % RAISE_KEY
             if mark:
@@ -1329,10 +1380,11 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 entry["errors"][tid] = str(e)
                 continue
             if not picked:                       # retry or raised rows only: the task itself was never run
-                if raises:
-                    entry["raise_unused"] += len(raises)
+                entry["raise_unused"] += len(raises)
+                entry["redraw_unused"] += len(redraws)
                 continue
-            factors = []
+            factors, again = [], set()
+            picked = [settled(p, None, redraws, again) for p in picked]
             if raises:
                 chosen, used = [], set()
                 for p in picked:
@@ -1346,7 +1398,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                                     and raise_factor(r)[0] == f and is_usable(r)]
                             if not step:
                                 break
-                            row_used, f_used = step[0], f
+                            row_used, f_used = settled(step[0], f, redraws, again), f
                             used.add(id(step[0]))
                             if suite.stop_kind(raised_test(test, f), row_used) not in LIMIT_KINDS:
                                 break
@@ -1356,6 +1408,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 picked = chosen
             else:
                 factors = [None] * len(picked)
+            entry["redraw_unused"] += sum(1 for r in redraws if id(r) not in again)
             # A scored row that has no verdict in the way that was asked for (agentic: nothing to
             # replay, or no recorded verdict under --agentic-trust). The suite's checker answers
             # such a row with "NO VERDICT" and does not score its cell; counted here as a failed
@@ -1407,7 +1460,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 kind = suite.stop_kind(test, row)
                 if not is_usable(row):
                     samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row,
-                                    "raised": factor, "looped": False})
+                                    "raised": factor, "looped": False, "redrawn": None, "broke_off": False})
                     continue
                 key = cache.key(suite, test, row) if cache is not None else None
                 verdict = cache.get(key) if cache is not None else None
@@ -1421,7 +1474,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                     if cache is not None:
                         cache.put(key, verdict)
                 samples.append({"ok": bool(verdict[0]), "reason": verdict[1], "kind": kind, "usable": True, "row": row,
-                                "raised": factor, "looped": bool(factor) and kind in LIMIT_KINDS and looped(row)})
+                                "raised": factor, "looped": bool(factor) and kind in LIMIT_KINDS and looped(row),
+                                "redrawn": redraw_of(row)[0], "broke_off": broke_off(row)})
             test = suite.by_id[tid]
             entry["cells"][tid] = {"k": len(samples), "p": sum(1 for s in samples if s["ok"]) / len(samples),
                                    "samples": samples}
@@ -1452,7 +1506,8 @@ def summarize_suite(suite, entry):
         return {"status": "no rows", "complete": False, "n": len(ids), "attempted": 0, "k_min": None, "k_max": None,
                 "mean": None, "partial_mean": None, "p": {}, "k": {}, "tokens_median": None, "seconds_median": None,
                 "calls_median": None, "unfinished": {}, "samples": 0, "no_answer": 0,
-                "limit_cut": 0, "looped": 0, "raised": {}, "raise_unused": 0, "why": ["no rows"]}
+                "limit_cut": 0, "looped": 0, "raised": {}, "raise_unused": 0, "redrawn": 0, "broke_off": 0, "redraw_unused": 0,
+                "why": ["no rows"]}
     cells = entry["cells"]
     got = [i for i in ids if i in cells]
     ks = sorted(set(cells[i]["k"] for i in got))
@@ -1468,7 +1523,7 @@ def summarize_suite(suite, entry):
     if len(ks) > 1:
         why.append("cells hold %d to %d samples" % (ks[0], ks[-1]))
     complete = not why and bool(ids)
-    unfinished, samples, no_answer, limit_cut, loops, raised = {}, 0, 0, 0, 0, {}
+    unfinished, samples, no_answer, limit_cut, loops, raised, redrawn, broken = {}, 0, 0, 0, 0, {}, 0, 0
     for i in got:
         for s in cells[i]["samples"]:
             samples += 1
@@ -1480,6 +1535,8 @@ def summarize_suite(suite, entry):
                     loops += 1
                 else:
                     limit_cut += 1
+            redrawn += 1 if s.get("redrawn") else 0
+            broken += 1 if s.get("broke_off") else 0
             if s.get("raised"):
                 key = "x%d" % s["raised"]
                 raised[key] = raised.get(key, 0) + 1
@@ -1493,7 +1550,8 @@ def summarize_suite(suite, entry):
             "seconds_median": _task_median(cells, ids, lambda r: _number(r.get("total_s"))),
             "calls_median": _task_median(cells, ids, calls_used) if suite.name == "agentic" else None,
             "unfinished": unfinished, "samples": samples, "no_answer": no_answer,
-            "limit_cut": limit_cut, "looped": loops, "raised": raised, "raise_unused": entry.get("raise_unused", 0), "why": why}
+            "limit_cut": limit_cut, "looped": loops, "raised": raised, "raise_unused": entry.get("raise_unused", 0),
+            "redrawn": redrawn, "broke_off": broken, "redraw_unused": entry.get("redraw_unused", 0), "why": why}
 
 
 # =============================================================================================
@@ -2021,6 +2079,18 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                     flags.append("%s: %d raised row(s) take no sample's place (the sample they name was not cut by the "
                                  "budget, or the step before was not cut, or they hold no answer) and are not scored"
                                  % (suite.name, ps["raise_unused"]))
+                # DRAWN AGAIN
+                if ps["redrawn"]:
+                    flags.append("%s: %d sample(s) had ended by themselves in the middle of the reasoning, without an answer; "
+                                 "they were drawn again under the same limits (three draws at most), and that generation is "
+                                 "scored in their place (the owner's decision of %s)" % (suite.name, ps["redrawn"], REDRAW_DECISION))
+                if ps["broke_off"]:
+                    flags.append("%s: %d of %d sample(s) ended by themselves in the middle of the reasoning, without an answer: "
+                                 "scored as failed samples unless another draw under the same limits (three at most) answers"
+                                 % (suite.name, ps["broke_off"], ps["samples"]))
+                if ps["redraw_unused"]:
+                    flags.append("%s: %d row(s) drawn again take no sample's place (the draw before did not break off, or they "
+                                 "hold nothing) and are not scored" % (suite.name, ps["redraw_unused"]))
         for s in names:
             if weights[s] > 0 and not per[s]["complete"]:
                 why.append("%s %s" % (s, per[s]["status"]))
