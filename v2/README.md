@@ -161,7 +161,8 @@ suite, on a tests file that holds only that task, and
 appends its row with the index of the sample it stands for and `meta.redraw` (2 or 3); `--factor 2`
 when the draw that broke off was a raised one. In `aggregate.py` (`broke_off`, `settled`) it takes
 the place of the draw before it and is then treated like any first draw: if the budget cuts it, it
-is raised. A sample without an answer stays a failed sample and is said in the flags. In the rows of
+is raised. A sample without an answer stays a failed sample and is said in the flags: its text is not
+graded, so a draft of the answer inside the unfinished reasoning does not pass for one. In the rows of
 2026-12 one model did this, in five of its samples.
 
 **A damaged row is not graded - in all five suites.** A row does not show whether its

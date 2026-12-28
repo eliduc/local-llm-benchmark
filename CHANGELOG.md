@@ -9,7 +9,9 @@ its reasoning gives no answer. It is drawn again under the same limits, three dr
 
 - **The rule** (`v2/aggregate.py`, `broke_off` and `settled`; `v2/README.md`, "Drawn again"). Only a draw
   that broke off is replaced; whether an answer is right is never looked at, and a wrong answer is
-  never drawn again. A sample without an answer stays a failed sample and is said in the flags.
+  never drawn again. A sample without an answer stays a failed sample and is said in the flags; its
+  text is not graded (corrected the same day: a draft inside the unfinished reasoning could pass. No
+  published number rests on such a pass).
 - **The rows** (`v2/raise_limits.py redraw`): the new row carries `meta.redraw` (2 or 3) and the
   index of the sample it stands for; the raised limits work on it as on any first draw.
 - In the rows of 2026-12 one model did this, in five of its samples. The published table changes

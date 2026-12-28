@@ -1570,6 +1570,8 @@ def part_redraw():
     full, lost = one(base), one(broke(base))
     check(full[0] == 1.0 and full[1] == (0, 0, 0) and "drawn again" not in full[3], "nothing broke off: nothing is said")
     check(lost[0] < 1 and lost[1] == (0, 1, 0) and "without an answer" in lost[3], "a draw that broke off stays a failed sample and is said: %s" % (lost[:2],))
+    check(one(broke(base, ok=True))[:2] == lost[:2], "a draft inside the reasoning that would pass is no answer either")
+    check(one(broke(base) + [drawn(2, **off), drawn(3, **off)])[:2] == (lost[0], (1, 1, 0)), "nor is it one after three draws")
     got = one(broke(base) + [drawn(2)])
     check(got[0] == 1.0 and got[1] == (1, 0, 0) and got[2]["samples"] == 12 and "were drawn again" in got[3], "the second draw takes its place and adds no sample: %s" % (got[:2],))
     check(one([drawn(2)] + broke(base))[0] == 1.0, "wherever in the file it stands")

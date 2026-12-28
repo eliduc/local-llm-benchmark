@@ -315,6 +315,7 @@ NO_FIELD_LABELS = ("vendor_declared", "engine_default")
 # the sampler values a row records under meta.sampler_<name> (repro_meta.ps1, BenchSamplerDeclKeys)
 SAMPLER_NAMES = ("temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty", "frequency_penalty")
 NO_ANSWER = "no answer (transport failure or empty response)"
+BROKE_OFF = "no answer (the generation ended by itself in the middle of the reasoning)"
 REASON_MAX = 300
 # THE OWNER'S RULE ON LIMITS (2026-12-09; in this table since 2026-12-20, the owner's decision of that day):
 # a generation the token budget cut is no error. Its sample is generated again with the budget raised
@@ -1462,6 +1463,10 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                     samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row,
                                     "raised": factor, "looped": False, "redrawn": None, "broke_off": False})
                     continue
+                if broke_off(row):      # no answer was given: a draft inside the reasoning is not one, so nothing is graded
+                    samples.append({"ok": False, "reason": BROKE_OFF, "kind": kind, "usable": True, "row": row,
+                                    "raised": factor, "looped": False, "redrawn": redraw_of(row)[0], "broke_off": True})
+                    continue
                 key = cache.key(suite, test, row) if cache is not None else None
                 verdict = cache.get(key) if cache is not None else None
                 if verdict is None:
@@ -1475,7 +1480,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                         cache.put(key, verdict)
                 samples.append({"ok": bool(verdict[0]), "reason": verdict[1], "kind": kind, "usable": True, "row": row,
                                 "raised": factor, "looped": bool(factor) and kind in LIMIT_KINDS and looped(row),
-                                "redrawn": redraw_of(row)[0], "broke_off": broke_off(row)})
+                                "redrawn": redraw_of(row)[0], "broke_off": False})
             test = suite.by_id[tid]
             entry["cells"][tid] = {"k": len(samples), "p": sum(1 for s in samples if s["ok"]) / len(samples),
                                    "samples": samples}
