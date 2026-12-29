@@ -163,7 +163,8 @@ when the draw that broke off was a raised one. In `aggregate.py` (`broke_off`, `
 the place of the draw before it and is then treated like any first draw: if the budget cuts it, it
 is raised. A sample without an answer stays a failed sample and is said in the flags: its text is not
 graded, so a draft of the answer inside the unfinished reasoning does not pass for one. In the rows of
-2026-12 one model did this, in five of its samples.
+2026-12 one model did this, Qwen3.8-27B, in six of its samples, in one of them
+a second time when its budget had been raised; the next draw gave an answer each time.
 
 **A damaged row is not graded - in all five suites.** A row does not show whether its
 generation ran into the suite's budget when its token count (`eval_count`) is there and is not
@@ -997,22 +998,34 @@ publishes everything, the seed included.
   its rows are labelled `vendor_declared` and it needs no entry in `vendor_cards.json`. Before the run the
   text suite was generated once as a check, and it was decided before that check was read that
   its rows are not in the table: the table holds the text rows of the run of all five suites.
-- **Stage two is complete since 2026-12-25**: eight models have `k = 5` in all five suites, and the rule
-  of `RUN_PLAN.md`, section 5, asks nobody else (threshold 0.950; the next model, Qwen3.8-27B, has
-  0.946 at `k = 3`). On 2026-12-23 the rule named six: Muse-Glimmer-1.5-30B, Inkling-2-Mini,
+- **Stage two is complete**: since 2026-12-25 with eight models, since 2026-12-29 with nine that have `k = 5` in
+  all five suites, and the rule of `RUN_PLAN.md`, section 5, asks nobody else (threshold 0.950; the next model,
+  iCoder-27B, has 0.939 at `k = 3`). On 2026-12-23 the rule named six: Muse-Glimmer-1.5-30B, Inkling-2-Mini,
   Muse-Glimmer-30B, Suri-Qwen3.8-27B-Uncensored, gemma-4-31B-it and Qwen3.6-27B. Once the samples cut by
   the token budget had been generated again (raised limits), it named Qwen-AgentWorld-35B-A3B and
-  gemma-4-31B-it-scotoma-2 as well. At `k = 3` league 1 held six models, with the same raised answers it
+  gemma-4-31B-it-scotoma-2 as well. The ninth is Qwen3.8-27B: it had 0.946 at `k = 3`, below the threshold,
+  until its samples that had ended without an answer were drawn again ("Drawn again" above); then it had
+  0.957, and the owner decided on 2026-12-28 to give it samples 4 and 5. At `k = 3` league 1 held six models, with the same raised answers it
   holds two at `k = 5`.
-- Samples 1-3 and samples 4-5 were not made under the same conditions. For six of the eight, samples 1-3 are
+- Samples 1-3 and samples 4-5 were not made under the same conditions. For seven of the nine, samples 1-3 are
   from Ollama 0.40.21 and samples 4-5 from 0.40.25 (Muse-Glimmer-1.5-30B: 0.40.25 throughout;
   Muse-Glimmer-30B: llama.cpp throughout), and the coding samples 1-3 of four of them were made in whole or in
-  part on another pair of cards (RTX 5070 Ti + RTX 5080 instead of the RTX 5090). `I` of samples 1-3 against `I`
+  part on another pair of cards (RTX 5070 Ti + RTX 5080 instead of the RTX 5090). Of Qwen3.8-27B samples 4-5
+  and seven repeated generations of samples 1-3 were made on that pair. `I` of samples 1-3 against `I`
   of samples 4-5: Muse-Glimmer-1.5-30B 1.000 / 1.000, Inkling-2-Mini 0.989 / 0.992, Muse-Glimmer-30B
   0.975 / 0.975, Suri 0.969 / 0.974, gemma-4-31B-it 0.961 / 0.970, Qwen3.6-27B 0.966 / 0.949,
-  Qwen-AgentWorld-35B-A3B 0.958 / 0.954, scotoma-2 0.955 / 0.953. The largest difference, -0.017, is 0.9 of its
+  Qwen-AgentWorld-35B-A3B 0.958 / 0.954, scotoma-2 0.955 / 0.953, Qwen3.8-27B 0.957 / 0.961. The largest difference, -0.017, is 0.9 of its
   standard error over the tasks: no sign that the version or the cards moved a score, and no proof that they
   did not.
+- Nemotron-Labs-Cascade-3-30B-A3B (NVIDIA; line 19 of `pool.json`, on the page "Nemotron-Cascade-3-30B") was added
+  on the owner's decision of 2026-12-27: all five suites at `k = 3`, on the same task sets, with the weights
+  `hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M`, Ollama 0.40.25, on the RTX 5070 Ti + RTX 5080.
+  The package declares no sampler values, so those of the author's card are sent (`vendor_cards.json`), and in the
+  four suites with one answer per task the end-of-turn marks `<|im_end|>` and `<|im_start|>` are sent as stop
+  strings; the agentic harness cannot send them. In the agentic suite the model ran on that pair and the
+  harness with its containers on the workstation. 30 of its 276 samples were cut by the token budget and
+  generated again with twice the budget, 4 of those once more with four times; 4 coding samples only repeated
+  themselves and are scored as failed.
 - No answer of the table is left cut by the token budget and still to be raised, but one: an agentic
   sample of `qwen3:14b`, whose own window (40 960 tokens) has no room for a larger budget. It is scored as a
   failed sample and marked in the table.

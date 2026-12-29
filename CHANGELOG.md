@@ -2,6 +2,15 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-29 - Benchmark v2.0: a nineteenth model, and five samples of Qwen3.8-27B
+
+- **Nemotron-Labs-Cascade-3-30B-A3B** by NVIDIA (`v2/pool.json`, line 19) has run all five suites at k = 3 on the
+  owner's decision of 2026-12-27: `I` 0.850, place 14 of 19.
+- **Qwen3.8-27B** now has five samples in every cell instead of three, and six samples that had ended by
+  themselves without an answer were drawn again (the entry of 2026-12-28): `I` 0.959, was 0.946. Nine
+  models have k = 5; the rule of stage two asks nobody else.
+- How the two were run: `v2/README.md`, the notes on the table of 2026-12.
+
 ## 2026-12-28 - Benchmark v2.0: a generation that ended by itself without an answer is drawn again
 
 On the owner's decision, by his rule of 2026-12-09: a generation that ends by itself in the middle of
