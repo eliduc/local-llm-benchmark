@@ -6101,6 +6101,17 @@ def test_v2tab(root, data, code, out, html):
           and "sortV2(" in h2 and 'class="v2sb"' not in h2.replace(panel, ""),
           "the place, I and the five suites can order the table (a button in each header, aria-sort, the rows keep "
           "their order by I in data-v2o) and a hint says so")
+    # (2026-12-30) the last column: the level of reasoning effort of v2/pool.json, an arrow where a higher one exists
+    by = {x["tag"]: x for x in pool}
+    ef = re.findall(r'<tr data-v2lg="\d+" data-v2o="\d+">.*?title="([^"]*)".*?<td class="v2ef"[^>]*>([^<]*)(<sup[^>]*>↑</sup>)?</td>\s*</tr>', panel, re.S)
+    leg = (re.findall(r'<p class="v2legend" data-i18n-html="v2_ef_legend_f">(.*?)</p>', panel, re.S) + [""])[0]
+    check([t for t, _e, _u in ef] == [w[2] for w in want]
+          and all(e == (by[t]["effort"] if by[t]["effort"] != "on" else "вкл.") and bool(u) == ("effort_top" in by[t]) for t, e, u in ef)
+          and all(x["effort"] != x.get("effort_top") for x in pool)
+          and all(by[t]["name"] in leg and by[t]["effort_top"] in leg for t, _e, u in ef if u)
+          and '"v2_ef_legend_f"' in h2,
+          "every ranked model shows the effort level it ran at (v2/pool.json); an arrow marks a model that offers a higher one, "
+          "and the line under the table names it (cells: %s)" % ef)
     check("I = 0,25 × кодинг + 0,25 × ризонинг + 0,2 × текст + 0,15 × длинный контекст + 0,15 × агентные" in panel
           and "I = 0.25 × coding + 0.25 × reasoning + 0.2 × text + 0.15 × long context + 0.15 × agentic" in h2,
           "the formula of I stands above the table in full, in Russian and in English")

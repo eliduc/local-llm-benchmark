@@ -621,6 +621,8 @@ def v2_pool():
     tags = [p.get("tag") for p in pool]
     if not pool or len(set(tags)) != len(tags) or not all(isinstance(p.get("name"), str) and p.get("name") and t for p, t in zip(pool, tags)):
         die("v2/pool.json: every model needs a name and a tag of its own")
+    if not all(re.fullmatch(r"[a-z]+", str(p.get("effort"))) and re.fullmatch(r"[a-z]+", str(p.get("effort_top", "x"))) for p in pool):
+        die("v2/pool.json: every model needs the level of reasoning effort it ran at (effort; effort_top only when a higher one exists)")
     return pool
 
 
@@ -3261,6 +3263,21 @@ def v2_limit_marks(e, key):
     return "".join(out)
 
 
+def v2_effort_td(p, key):
+    """(2026-12-30, the owner's decision of that day) the level of reasoning effort a model ran at (v2/pool.json): the
+    default of its package. An arrow marks a model that offers a higher level; which one, its tooltip says."""
+    if not p:
+        return "<td>—</td>"
+    if p["effort"] == "on":
+        return '<td class="v2ef" data-i18n="v2_ef_on">%s</td>' % TX("v2_ef_on")
+    up = ""
+    if p.get("effort_top"):
+        ru, en = (fmt(x, top=p["effort_top"]) for x in FILLED["v2_ef_up"])
+        k = _v2_dyn(key, ru, en)
+        up = '<sup class="v2lim" title="%s" data-i18n-title="%s">↑</sup>' % (attr(ru), k)
+    return '<td class="v2ef">%s%s</td>' % (esc(p["effort"]), up)
+
+
 def v2_suite_td(x, marks=""):
     """(2026-12-14) a suite's score with a thin bar under it: its length is the score in hundredths (an integer, so that
     the attribute holds nothing the privacy gate could read as an address). The text of the cell starts with the
@@ -3299,6 +3316,7 @@ def v2_panel_html():
            '<p class="v2lead" data-i18n-html="%s">%s</p>' % (lead, FILLED[lead][0]),
            '<p class="v2form" data-i18n="%s">%s</p>' % (form, esc(f_ru)), go]
     names = {p["tag"]: p["name"] for p in V2_POOL}
+    plan = {p["tag"]: p for p in V2_POOL}
 
     # (2026-12-13) a column with col= can order the table: its label is a button (the page script sorts the rows;
     # the place column gives back the order by I, which is the order the table is built in)
@@ -3313,7 +3331,7 @@ def v2_panel_html():
             (' class="%s"' % cls) if cls else "", sort, TX(tip), tip, lab)
     heads = [th("th_pos", "v2_tip_pos", "v2p", 0), '<th scope="col" class="v2m" data-i18n="th_model">%s</th>' % TX("th_model"),
              th("v2_th_i", "v2_tip_i", "v2i", 2), th("v2_th_ci", "v2_tip_ci"), th("v2_th_lg", "v2_tip_lg")] \
-        + [th("v2_s_" + s, "v2_tip_s", "", 5 + j) for j, s in enumerate(V2_SUITES)] + [th("v2_th_k", "v2_tip_k")]
+        + [th("v2_s_" + s, "v2_tip_s", "", 5 + j) for j, s in enumerate(V2_SUITES)] + [th("v2_th_k", "v2_tip_k"), th("v2_th_ef", "v2_tip_ef")]
     out.append('<div class="twwrap v2w"><div class="tw"><table class="v2t" id="v2t" aria-label="%s" data-i18n-label="v2_t_aria">'
                % TX("v2_t_aria"))
     out.append("<thead><tr>\n%s\n</tr></thead>\n<tbody>" % "\n".join(heads))
@@ -3336,11 +3354,11 @@ def v2_panel_html():
                  '<td class="v2c">%s–%s</td>' % (_v2f(lo), _v2f(hi)),
                  '<td class="v2l"%s>%d</td>' % (lg_title, m["league"])] \
             + [v2_suite_td(m["suites"][s]["mean"], v2_limit_marks(m["suites"][s], "v2lim_%d_%s" % (i, s))) for s in V2_SUITES] \
-            + ['<td>%s</td>' % esc(kk)]
+            + ['<td>%s</td>' % esc(kk), v2_effort_td(plan.get(tag), "v2ef_%d" % i)]
         out.append('<tr data-v2lg="%d" data-v2o="%d">\n%s\n</tr>' % (m["league"], i, "\n".join(cells)))
     if not V2_RANKED:
         out.append('<tr><td class="v2p">—</td>\n<td class="v2m" colspan="%d" data-i18n="v2_noranked">%s</td></tr>'
-                   % (5 + len(V2_SUITES), TX("v2_noranked")))
+                   % (6 + len(V2_SUITES), TX("v2_noranked")))
     out.append("</tbody></table></div></div>")
     # (2026-12-14) under the table: what the shading, the interval and k mean, then how to order the table
     if V2_RANKED:
@@ -3348,6 +3366,14 @@ def v2_panel_html():
                    % HX("v2_legend"))
         if any((m["suites"][s].get("limit_cut") or m["suites"][s].get("looped") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
             out.append('<p class="v2legend v2limleg" data-i18n-html="v2_lim_legend">%s</p>' % HX("v2_lim_legend"))
+        tops = {}                                        # (2026-12-30) the higher level -> the ranked models that offer it
+        for _p, m in V2_RANKED:
+            if plan.get(m["model"], {}).get("effort_top"):
+                tops.setdefault(plan[m["model"]]["effort_top"], []).append(names[m["model"]])
+        ls = "; ".join("%s — %s" % (", ".join(esc(n) for n in v), esc(top)) for top, v in sorted(tops.items()))
+        up = [fmt(x, list=ls) if ls else "" for x in FILLED["v2_ef_legend_up"]]
+        k = _v2_dyn("v2_ef_legend_f", fmt(FILLED["v2_ef_legend"][0], up=up[0]), fmt(FILLED["v2_ef_legend"][1], up=up[1]))
+        out.append('<p class="v2legend" data-i18n-html="%s">%s</p>' % (k, FILLED[k][0]))
         out.append('<p class="v2hint" data-i18n="v2_sort_hint">%s</p>' % TX("v2_sort_hint"))
     st2 = v2_needs_k(t)
     if st2:

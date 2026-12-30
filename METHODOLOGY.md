@@ -1060,6 +1060,34 @@ The study rows are never part of the published tables: they hold two settings un
 model name.
 
 
+### 2.14 Reasoning effort
+
+Many models let the caller choose how much they reason before they answer: a named level such
+as `medium`, `high` or `xhigh`. The level changes what is measured, so it belongs to the
+conditions of a row, like the sampler.
+
+**The rows of the table of 2026-12 (Benchmark v2.0).** No level was sent. Every model ran at the
+default of its package or, where the package names none, of the chat template inside its GGUF file.
+These defaults differ: `xhigh` for Muse-Glimmer-1.5-30B and Suri-Qwen3.8-27B-Uncensored, `high` for
+Inkling-2-Mini, Muse-Glimmer-30B and the three rows of Qwen4-35B-A3B, `medium` for Qwen3.8-27B.
+The other eleven models have no levels, and their reasoning was on. `v2/pool.json` states the level of every
+model (`effort`) and, where the rows were made below the highest one the model offers, that highest
+level (`effort_top`); the page shows both in the column "Effort". The defaults were read from the
+packages on 2026-12-30. For five models the entry `on` rests on the rows themselves: four were no longer on the
+machines on that day (Darwin-27B-RSI, Gemma4-12B, Nemotron-Cascade-2-30B, Qwen3-14B), and most of their
+answers hold far more tokens than the visible text; the package of gemma-4-31B-scotoma-2 does not declare
+reasoning, and its answers open with a reasoning channel.
+
+**From 2026-12-29 on, the owner's decision:** every new run is made at the highest level the model
+offers; the level is sent with each request and recorded in `meta.think`. A row that has no level
+of its own says `not sent` there. The rows of 2026-12 keep their level and are not made again
+(the owner's decision of 2026-12-30).
+
+**What the level changed where it was measured** (2026-12-30, not rows of the table): the 30 coding tasks at
+three samples, cut answers drawn once more with twice the budget. Qwen3.8-27B: 0.911 at `xhigh` against
+0.907 in the table at `medium`, p = 0.94, with answers 3.7 times as long. Qwen4-35B-A3B in a finer file of
+the weights (Q5_K_M): 0.889 at `xhigh`, 0.844 at `high`, p = 0.49. Neither difference is proven on 30 tasks.
+
 ## 3. What changed from v1, and why
 
 | | v1 | Why it was wrong | v2.0 (2026-12-05) |

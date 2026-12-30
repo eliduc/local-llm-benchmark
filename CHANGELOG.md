@@ -2,6 +2,14 @@
 
 One entry per version of this repository, the newest first.
 
+## 2026-12-30 - Benchmark v2.0: the page says at which effort level each model ran
+
+- **A new column, "Effort"**, on the owner's decision of the same day. The models of the table ran at the default
+  level of their own package; six of the nineteen rows were made below the highest level the model offers, and an arrow marks
+  them. The levels stand in `v2/pool.json` (`effort`, `effort_top`). No score, place or league changes.
+- **The rule for new runs** (`METHODOLOGY.md` 2.14, the owner's decision of 2026-12-29): the highest level a
+  model offers, sent with every request and recorded in the row.
+
 ## 2026-12-29 - Benchmark v2.0: a nineteenth model, and five samples of Qwen3.8-27B
 
 - **Nemotron-Labs-Cascade-3-30B-A3B** by NVIDIA (`v2/pool.json`, line 19) has run all five suites at k = 3 on the

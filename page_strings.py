@@ -376,6 +376,22 @@ STRINGS = {
     "v2_tip_s": ("Доля пройденных задач набора: среднее по задачам доли зачтённых генераций",
                  "The pass fraction of the suite: the mean over its tasks of the share of passed generations"),
     "v2_tip_k": ("Сколько генераций у каждой задачи", "How many generations each task has"),
+    # (2026-12-30, the owner's decision of that day) the level of reasoning effort each model ran at (v2/pool.json)
+    "v2_th_ef": ("Усилие", "Effort"),
+    "v2_tip_ef": ("Сколько модель рассуждает перед ответом: уровень, на котором она прошла наборы. «вкл.» — уровней у модели нет, "
+                  "рассуждение включено",
+                  "How much the model reasons before it answers: the level it ran the suites at. “on”: the model has no levels, "
+                  "its reasoning was on"),
+    "v2_ef_on": ("вкл.", "on"),
+    "v2_ef_up": ("Это уровень по умолчанию. У модели есть уровень выше: {top}",
+                 "This is the default level. The model has a higher one: {top}"),
+    "v2_ef_legend": ("<b>Усилие</b> — сколько модель рассуждает перед ответом. Каждая модель этой таблицы шла на уровне, который "
+                     "задан у неё по умолчанию; «вкл.» — уровней нет, рассуждение включено.{up} Новые прогоны идут на самом высоком "
+                     "уровне, который есть у модели.",
+                     "<b>Effort</b>: how much a model reasons before it answers. Every model of this table ran at its own default "
+                     "level; “on” means that it has no levels and its reasoning was on.{up} New runs are made at the highest level "
+                     "a model offers."),
+    "v2_ef_legend_up": (" <b>↑</b> — у модели есть уровень выше: {list}.", " <b>↑</b>: the model has a higher level: {list}."),
     # (2026-12-13) the table can be ordered by a column: the place and the league stay those by I
     # (2026-12-20, the owner's decision of that day) the marks of the token budget in the suite cells
     "v2_lim_legend": ("<b>⌛N</b> у балла набора — N попыток упёрлись в лимит длины ответа: это не ошибка, а нехватка лимита. "
