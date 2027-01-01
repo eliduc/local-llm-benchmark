@@ -145,8 +145,28 @@ those of the results file and puts the end of the last generation into the row
 (`meta.limit_raise_last_turn`), because the answer of a run cut in its reasoning is only "no final
 message"; `looped` reads it there. In the first runs the budget cut 34 agentic runs of eight models.
 
+*A tool call the budget cut (since 2027-01-01).* When the budget of an agentic run ends in the middle of a tool
+call, an engine can answer HTTP 500 for the unfinished call; the run then looks like a failed call and not like a cut one
+(`agentic/README.md`, "Transport failures"). If the generation that failed used up exactly what was left of the
+budget, it is the budget. The engine's log says how long that generation was; whoever has read it there puts the
+line of the errors file into the results file with `meta.budget_cut` = `{"generated", "left", "source"}`, and
+`raise_limits.py plan` and `aggregate.py` (`cut_call`) treat it like any other cut sample - only if the two numbers are
+equal and agree with the tokens the row records.
+
 *The step x8* needs `--only TEST:SAMPLE` and `--owner-word "date: words"`; the plan keeps the words,
 and `bench_v2_raise.ps1` refuses an x8 plan without them.
+
+**Raised from the first draw (since 2027-01-01).** A run may give every first draw the raised budget at once,
+so that a generation the suite's own budget would cut need not be made twice. Such a row carries
+`meta.limit_first` (2 or 4) and no `meta.limit_raise`. It is a first draw like any other: the cell rule picks
+it, it takes nobody's place, and a wrong one is never replaced. `aggregate.py` (`first_factor`) asks it about other limits,
+its stop kind and its verdict against the raised numbers; if it was cut all the same, the chain goes on with the
+next factor above its own. Where its context is below the one a raised row would have had, it counts only if the
+prompt and the whole budget fitted in it (`first_fits`), so that the context could not have bound the
+generation. The flags say how many samples were made so and how many of them used more than the suite's own budget;
+on the page the mark "×2" stands for the latter. Such a run is no advantage over the other models: each
+of them gets the same budget, x2 and then x4, for every sample its first budget cut. Without the mark, rows
+with another budget stay rows of other limits and keep the model out of the ranking.
 
 **Drawn again (since 2026-12-28, the owner's decision of that day).** A generation that ends by
 itself in the middle of its reasoning - the stop reason is `stop` and the row holds only the
@@ -985,7 +1005,7 @@ publishes everything, the seed included.
   Ollama 0.40.21, like the first-run rows of the other models on Ollama except
   Muse-Glimmer-1.5-30B. The owner decided on the second run before it was made, and the new rows
   take the place of the old ones whatever they say; the old rows are kept on the workstation. `I`
-  was 0.892 with the old rows and is 0.897 with the new ones.
+  was 0.892 with the old rows and is 0.897 with the new ones (0.900 since the text checker was corrected on 2027-01-01).
 - The same model has a second row since 2026-12-23, by the owner's decision:
   `qwen4-35b-a3b-bartowski:q4_K_M`, on the page "Qwen4-35B-A3B (bartowski)"; the row of the
   official package is "Qwen4-35B-A3B (Ollama)" there. The weights are the file
@@ -1026,6 +1046,20 @@ publishes everything, the seed included.
   harness with its containers on the workstation. 30 of its 276 samples were cut by the token budget and
   generated again with twice the budget, 4 of those once more with four times; 4 coding samples only repeated
   themselves and are scored as failed.
+- Bienenelfe-Mini (Aleph Alpha; line 20 of `pool.json`) was added on the owner's decision of 2027-01-01: all five
+  suites at `k = 3`, on the same task sets, with the author's own file `Bienenelfe-Mini-Q6_K.gguf`
+  (`huggingface.co/Aleph-Alpha/Bienenelfe-Mini-GGUF`, 10.77 GB), Ollama 0.40.25, on the RTX 5080 alone. It is the first
+  model of the table that ran at the highest effort level on purpose: `high` was sent with every request
+  (`METHODOLOGY.md` 2.14). The package was made from that file with the chat template the file holds: pulled by its name,
+  the package came with the template and the sampler values of another model family, and the effort level did not reach
+  the model. The sampler values are those of the author's card (`vendor_cards.json`).
+  The coding, reasoning and text suites ran with twice the token budget from the first draw ("Raised from the first
+  draw" above): 11 coding and 3 text samples used more than the suite's own budget, no sample was cut. The other two
+  ran at the suites' own budgets: 8 of 18 long-code samples and 3 of 18 agentic runs were cut and generated again with twice
+  the budget, and all 11 ended by themselves. One of the 3 is a tool call the budget cut, which the engine had answered with HTTP 500.
+  The agentic harness with its containers ran on the workstation, the model on the GPU machine.
+  The hidden battery of one agentic run was stopped for using more than 6 CPU seconds; replayed alone, it was stopped
+  again, so the run is a failed sample.
 - No answer of the table is left cut by the token budget and still to be raised, but one: an agentic
   sample of `qwen3:14b`, whose own window (40 960 tokens) has no room for a larger budget. It is scored as a
   failed sample and marked in the table.

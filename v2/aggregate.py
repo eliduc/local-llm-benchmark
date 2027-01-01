@@ -85,6 +85,19 @@ counted and said as looped and not as the budget, and gets no x4. A sample cut u
 limits is raised once in any case, whatever its text looks like. A row
 with a meta.limit_raise that is not 2, 4 or 8, and a raised row without a sample index make the
 cell "not scored".
+RAISED FROM THE FIRST DRAW (since 2027-01-01): a run may give every first draw the raised budget at once, so that a
+cut draw need not be made twice. Such a row carries meta.limit_first (2 or 4) instead of meta.limit_raise; it is a
+first draw like any other - picked by the cell rule, never a second chance - and is asked about other limits, its
+stop kind and its verdict against the raised numbers. If it was cut all the same, the chain goes on with the next
+factor above its own. How many samples were made so, and how many of them used more than the suite's own budget,
+is said. A row with both marks, or with another number, makes the cell "not scored".
+A CALL THE BUDGET CUT (since 2027-01-01). When the budget of an agentic run ends in the middle of a tool call, an
+engine can answer HTTP 500 for the unfinished call, and the run is a failed call (ok_http false) instead of a cut one. It
+is the budget all the same, if the generation that failed used up exactly what was left of it. That number is in the
+engine's log and not in the row, so a person who has read it there puts it into the row: meta.budget_cut = {"generated",
+"left", "source"}. cut_call believes the mark only if left is the run's budget minus the tokens of the row and generated is
+the same number. Such a row is a sample the budget cut: raised like any other, said like any other. A failed call
+without the mark stays a failed sample.
 DRAWN AGAIN (the owner's rule of 2026-12-09, applied in this table by the owner's decision of 2026-12-28): a
 generation that ended BY ITSELF in the middle of its reasoning (broke_off: the stop reason is "stop" and all
 the row holds is the thinking channel) gave no answer. It is drawn again under the SAME limits, up to three
@@ -316,6 +329,7 @@ NO_FIELD_LABELS = ("vendor_declared", "engine_default")
 SAMPLER_NAMES = ("temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty", "frequency_penalty")
 NO_ANSWER = "no answer (transport failure or empty response)"
 BROKE_OFF = "no answer (the generation ended by itself in the middle of the reasoning)"
+CUT_CALL = "no answer (the token budget ended in the middle of a tool call, and the engine answered with an error)"
 REASON_MAX = 300
 # THE OWNER'S RULE ON LIMITS (2026-12-09; in this table since 2026-12-20, the owner's decision of that day):
 # a generation the token budget cut is no error. Its sample is generated again with the budget raised
@@ -326,6 +340,9 @@ LIMIT_KINDS = ("cap", "length")     # stop kinds of the suite checkers that mean
 RAISE_FACTORS = (2, 4, 8)           # the steps of the rule, in order
 OWNER_FACTORS = (8,)                # the steps that are made only for samples the owner has named
 RAISE_KEY = "limit_raise"           # meta key of a raised row: its factor
+FIRST_KEY = "limit_first"           # meta key of a first draw made with a raised budget at once: the factor
+FIRST_FACTORS = (2, 4)              # x8 is made only for samples the owner has named, never for a whole run
+CUT_CALL_KEY = "budget_cut"         # meta key of a failed call whose generation the budget cut: {"generated", "left", "source"}
 LAST_TURN_KEY = "limit_raise_last_turn"   # meta key of a raised agentic row: the end of its last generation (looped)
 LIMIT_DECISION = "2026-12-20"       # the owner's decision to apply the rule in this table
 REDRAW_KEY = "redraw"               # meta key of a generation drawn again under the same limits: the number of the draw
@@ -632,6 +649,35 @@ def raise_factor(row):
     return None, "meta.%s %r is not one of %s" % (RAISE_KEY, v, ", ".join(map(str, RAISE_FACTORS)))
 
 
+def cut_call(row):
+    """A failed call (ok_http false) that the run's token budget cut in the middle of a tool call ("A CALL THE BUDGET
+    CUT" in the head of this file): the row carries meta.budget_cut, and its numbers agree with the row."""
+    mark = _meta(row).get(CUT_CALL_KEY)
+    if row.get("ok_http") is not False or not isinstance(mark, dict):
+        return False
+    made, left, used, budget = whole(mark.get("generated")), whole(mark.get("left")), whole(row.get("eval_count")), row_budget(row)
+    return None not in (made, left, used, budget) and made == left == budget - used and left > 0 and bool(mark.get("source"))
+
+
+def budget_ended(suite, test, row):
+    """Whether the token budget ended the generation of this row, as an answer that was cut or as a call that was."""
+    return (is_usable(row) and suite.stop_kind(test, row) in LIMIT_KINDS) or cut_call(row)
+
+
+def first_factor(row):
+    """(the factor the budget of a first draw was raised by at once, what is wrong with the mark); (None, None) for
+    a row without meta.limit_first. A first draw with the mark is no raised row: it takes nobody's place."""
+    meta = _meta(row)
+    if FIRST_KEY not in meta:
+        return None, None
+    if RAISE_KEY in meta:
+        return None, "a row carries meta.%s and meta.%s" % (FIRST_KEY, RAISE_KEY)
+    n = whole(meta.get(FIRST_KEY))
+    if n in FIRST_FACTORS:
+        return n, None
+    return None, "meta.%s %r is not one of %s" % (FIRST_KEY, meta.get(FIRST_KEY), ", ".join(map(str, FIRST_FACTORS)))
+
+
 def broke_off(row):
     """The generation ended by itself and gave no answer: its stop reason is "stop" and everything the row holds
     is the thinking channel (meta.answer_field, written by the runner when the answer was empty)."""
@@ -754,7 +800,7 @@ class Suite(object):
         self.conditions = conditions or default_conditions
         self.damaged = damaged or (lambda row: None)
         self.unscored = unscored or (lambda test, row: None)
-        self.ctx_below = ctx_below or (lambda test, row: None)
+        self.ctx_below = ctx_below or first_fits
         self.instance_id = instance_id      # the fingerprint of a test, where the suite's rows carry one (agentic)
         self.source = source                # which checker grades, for the printout
         # HOW the checker grades, as far as it changes a verdict: part of the key of a cached
@@ -767,6 +813,21 @@ class Suite(object):
         self.tests_files = tuple(f for f in ((tests_file,) if isinstance(tests_file, str) else tuple(tests_file or ())) if f)
         self.annulled = {t["id"]: t["annulled"] for t in self.tests if t.get("annulled")}
         self.ids = [t["id"] for t in self.tests if not t.get("annulled")]
+
+
+def first_fits(test, row):
+    """For a single-turn first draw made with the raised budget at once (meta.limit_first) whose context is below
+    the one a raised row would have had: {"ctx", "want", "peak", "budget"} when prompt and whole budget fitted in it
+    all the same, so that it could not have bound the generation (the owner's decision of 2026-12-14, as
+    _agentic_context applies it to a run), else None. Any other row: None - the question is not asked."""
+    meta = _meta(row)
+    if first_factor(row)[0] is None or "instance" in meta:
+        return None
+    want, have = _count(test.get("num_ctx")), _count(meta.get("num_ctx"))
+    prompt, budget = _count(meta.get("prompt_tokens")), row_budget(row)
+    if not (want and have and prompt and budget) or have >= want or prompt + budget > have:
+        return None
+    return {"ctx": have, "want": want, "peak": prompt, "budget": budget}
 
 
 def default_conditions(test, row):
@@ -792,7 +853,7 @@ def default_conditions(test, row):
         n = whole(ctx_have)
         if n is None:
             return "a context that cannot be read (meta.num_ctx %r)" % (ctx_have,)
-        if n < ctx_want:
+        if n < ctx_want and not first_fits(test, row):
             return "context %d, the suite's is %d" % (n, ctx_want)
     over = _meta(row).get("limits_overridden")
     if over:
@@ -1290,6 +1351,8 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
              "redraw_unused": rows drawn again (DRAWN AGAIN) that take no place: the draw before them did not break off}
     sample = {"ok", "reason", "kind" (None = the generation finished), "usable", "row",
               "raised" (None, or the factor of the raised row that is scored in the cut sample's place),
+              "first" (None, or the factor of a first draw made with the raised budget at once; "first_over": it used
+              more than the suite's own budget),
               "looped" (a raised row that was cut too and ends in a repetition: the model's failure),
               "redrawn" (None, or the number of the draw that is scored), "broke_off" (it has no answer yet)}
     """
@@ -1318,7 +1381,7 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
         engine = str(_meta(row).get("engine") or "not recorded")
         entry["engines"][engine] = entry["engines"].get(engine, 0) + 1
         # (a raised row answers the test with the raised numbers; the agentic suite's instance covers the budget)
-        what = suite.foreign(raised_test(test, raise_factor(row)[0]), row)
+        what = suite.foreign(raised_test(test, raise_factor(row)[0] or first_factor(row)[0]), row)
         if what:
             entry["foreign"][what] = entry["foreign"].get(what, 0) + 1
             continue
@@ -1365,8 +1428,9 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
             for r in cell_rows:
                 f, wrong = raise_factor(r)
                 draw, odd_draw = redraw_of(r)
-                if (wrong or odd_draw) and mark is None:
-                    mark = wrong or odd_draw
+                odd_first = first_factor(r)[1]
+                if (wrong or odd_draw or odd_first) and mark is None:
+                    mark = wrong or odd_draw or odd_first
                 (redraws if (draw or odd_draw) else raises if (f or wrong) else own).append(r)
             if mark is None and any(r.get("sample") is None for r in redraws):
                 mark = "a row drawn again (meta.%s) without a sample index: it cannot take the place of a sample" % REDRAW_KEY
@@ -1386,29 +1450,32 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                 continue
             factors, again = [], set()
             picked = [settled(p, None, redraws, again) for p in picked]
+            firsts = [first_factor(p)[0] for p in picked]       # the factor a first draw was made with at once
             if raises:
                 chosen, used = [], set()
-                for p in picked:
-                    row_used, f_used = p, None
-                    if is_usable(p) and suite.stop_kind(test, p) in LIMIT_KINDS:
+                for p, start in zip(picked, firsts):
+                    row_used, f_used = p, start
+                    if budget_ended(suite, raised_test(test, start), p):
                         # the chain: x2 takes the place of the cut sample; x4 counts only when the x2 row
                         # was cut too, x8 only when the x4 row was. In each step the first usable row of that
                         # factor (file order).
                         for f in RAISE_FACTORS:
+                            if start and f <= start:
+                                continue
                             step = [r for r in raises if r.get("sample") == p.get("sample")
-                                    and raise_factor(r)[0] == f and is_usable(r)]
+                                    and raise_factor(r)[0] == f and (is_usable(r) or cut_call(r))]
                             if not step:
                                 break
                             row_used, f_used = settled(step[0], f, redraws, again), f
                             used.add(id(step[0]))
-                            if suite.stop_kind(raised_test(test, f), row_used) not in LIMIT_KINDS:
+                            if not budget_ended(suite, raised_test(test, f), row_used):
                                 break
                     chosen.append(row_used)
                     factors.append(f_used)
                 entry["raise_unused"] += sum(1 for r in raises if id(r) not in used)
                 picked = chosen
             else:
-                factors = [None] * len(picked)
+                factors = list(firsts)
             entry["redraw_unused"] += sum(1 for r in redraws if id(r) not in again)
             # A scored row that has no verdict in the way that was asked for (agentic: nothing to
             # replay, or no recorded verdict under --agentic-trust). The suite's checker answers
@@ -1459,6 +1526,10 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                         if below["peak"] + below["budget"] > held["peak"] + held["budget"]:
                             held.update(peak=below["peak"], budget=below["budget"])
                 kind = suite.stop_kind(test, row)
+                if cut_call(row):
+                    samples.append({"ok": False, "reason": CUT_CALL, "kind": LIMIT_KINDS[0], "usable": False, "row": row,
+                                    "raised": factor, "looped": False, "redrawn": None, "broke_off": False, "cut_call": True})
+                    continue
                 if not is_usable(row):
                     samples.append({"ok": False, "reason": NO_ANSWER, "kind": kind, "usable": False, "row": row,
                                     "raised": factor, "looped": False, "redrawn": None, "broke_off": False})
@@ -1482,6 +1553,12 @@ def score_suite(suite, rows, arm=None, split_arms=False, cache=None):
                                 "raised": factor, "looped": bool(factor) and kind in LIMIT_KINDS and looped(row),
                                 "redrawn": redraw_of(row)[0], "broke_off": False})
             test = suite.by_id[tid]
+            for s in samples:                   # a first draw with the raised budget took nobody's place: said apart
+                first = first_factor(s["row"])[0]
+                s["first"] = first
+                if first:
+                    s["raised"] = None
+                    s["first_over"] = (whole(s["row"].get("eval_count")) or 0) > (_count(test.get("budget_tokens")) or 0)
             entry["cells"][tid] = {"k": len(samples), "p": sum(1 for s in samples if s["ok"]) / len(samples),
                                    "samples": samples}
     return out
@@ -1529,13 +1606,14 @@ def summarize_suite(suite, entry):
         why.append("cells hold %d to %d samples" % (ks[0], ks[-1]))
     complete = not why and bool(ids)
     unfinished, samples, no_answer, limit_cut, loops, raised, redrawn, broken = {}, 0, 0, 0, 0, {}, 0, 0
+    first = {}
     for i in got:
         for s in cells[i]["samples"]:
             samples += 1
-            no_answer += 0 if s["usable"] else 1
+            no_answer += 0 if s["usable"] or s.get("cut_call") else 1
             if s["kind"]:
                 unfinished[s["kind"]] = unfinished.get(s["kind"], 0) + 1
-            if s["usable"] and s["kind"] in LIMIT_KINDS:
+            if (s["usable"] or s.get("cut_call")) and s["kind"] in LIMIT_KINDS:
                 if s.get("looped"):
                     loops += 1
                 else:
@@ -1545,6 +1623,10 @@ def summarize_suite(suite, entry):
             if s.get("raised"):
                 key = "x%d" % s["raised"]
                 raised[key] = raised.get(key, 0) + 1
+            if s.get("first"):
+                held = first.setdefault("x%d" % s["first"], {"n": 0, "over": 0})
+                held["n"] += 1
+                held["over"] += 1 if s.get("first_over") else 0
     mean = sum(cells[i]["p"] for i in got) / len(got) if got else None
     return {"status": "complete" if complete else "incomplete: " + "; ".join(why or ["no tasks"]),
             "complete": complete, "n": len(ids), "attempted": len(got),
@@ -1556,7 +1638,8 @@ def summarize_suite(suite, entry):
             "calls_median": _task_median(cells, ids, calls_used) if suite.name == "agentic" else None,
             "unfinished": unfinished, "samples": samples, "no_answer": no_answer,
             "limit_cut": limit_cut, "looped": loops, "raised": raised, "raise_unused": entry.get("raise_unused", 0),
-            "redrawn": redrawn, "broke_off": broken, "redraw_unused": entry.get("redraw_unused", 0), "why": why}
+            "redrawn": redrawn, "broke_off": broken, "redraw_unused": entry.get("redraw_unused", 0), "why": why,
+            **({"first_raised": first} if first else {})}
 
 
 # =============================================================================================
@@ -2080,6 +2163,9 @@ def build_table(suites, rows_by_suite, weights=None, arm=None, split_arms=False,
                                  % (suite.name, ", ".join("%s: %d" % (k, n) for k, n in sorted(ps["raised"].items(),
                                                                                             key=lambda kv: int(kv[0][1:]))),
                                     LIMIT_DECISION))
+                for key, held in sorted((ps.get("first_raised") or {}).items()):
+                    flags.append("%s: %d of %d sample(s) were generated with the budget raised %s from the first draw on; %d of "
+                                 "them used more than the suite's own budget" % (suite.name, held["n"], ps["samples"], key, held["over"]))
                 if ps["raise_unused"]:
                     flags.append("%s: %d raised row(s) take no sample's place (the sample they name was not cut by the "
                                  "budget, or the step before was not cut, or they hold no answer) and are not scored"

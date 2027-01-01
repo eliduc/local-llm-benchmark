@@ -50,6 +50,13 @@
       "url": "https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
       "date": "2026-12-27",
       "note": "The author's card (NVIDIA), section 'vLLM Setup': the one start command it gives carries --override-generation-config '{\"temperature\":1.0,\"top_p\":0.95,\"top_k\":-1}', and the text under it says: 'The server defaults to temperature=1.0, top_p=0.95, and top_k=-1 (disabled).' The same temperature and top_p stand in the card's evaluation notes. top_k -1 is vLLM's way to write 'disabled'; the range of this file starts at 0, and 0 is what switches top_k off in Ollama and llama.cpp, so 0 is entered. generation_config.json of the repository names no sampling value. Read in README.md at revision 382ac0c782af4bf77e1648df08cbfd219b99dcf1. The quantised package (bartowski, Q4_K_M) declares stop words only."
+    },
+    {
+      "models": ["bienenelfe-mini:q6_K"],
+      "sampler": {"temperature": 1.0, "top_p": 0.99, "top_k": 128},
+      "url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-Mini",
+      "date": "2027-01-01",
+      "note": "The author's card: 'The recommended sampling parameters for the model are temperature=1.0, top_p=0.99 and top_k=128.' The card of the GGUF files starts llama-server with the same three values."
     }
   ]
 }

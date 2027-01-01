@@ -7,6 +7,7 @@
 # 2026-12-21: vendor_cards.json - a fifth entry for a real model, qwen4-35b-a3b-uncensored:q4_K_M; no other file changed. This one file was copied to the GPU machine the same day, before that model's first run.
 # 2026-12-23: bench_v2.ps1 - the parameter -RaisedTests (DEPLOY.md section 22); no other file changed. The GPU machine runs the same change on top of its older bench_v2.ps1, in a folder of its own.
 # 2026-12-27: vendor_cards.json - a sixth entry for a real model, hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M; no other file changed. This one file was copied to the second GPU machine before that model's first run; the first one still holds the file of 2026-12-21.
+# 2027-01-01: vendor_cards.json - a seventh entry for a real model, bienenelfe-mini:q6_K; nothing else changed
 4d8551d3e0ac34f61bd7ff68ba98e104f4a393ddb7c6ccf039b9c00da086a002  bench_lcpp_suite.ps1
 98e4e8e654cbb0112878a13af94617602f07b2a1643cc08e3d213bdebcfa9a25  bench_lcpp_wtf.ps1
 132e3cb9b7c3f2af6b356fead444e77b60cd3c1eb6fbbd4c93899b49dcc75746  bench_lock.ps1
@@ -27,4 +28,4 @@ f7fc9e94376c439823a993b311282195399e0fb9501ac0daacfd5659dc7f138c  retrunc_lcpp_c
 7148356769ad0c3df6994437a23084730259a2a42872d7e97795ad5f68e2ff70  selftest_aux_runners.ps1
 653411128ff26f2b6d4cef96329ea84ed7edd2f3d184d930083935fee3168ab0  selftest_runners.ps1
 88f3815dc97bf45bf1eca6ed9a0b05dab13d36bcde3cbd71c55abb295b41b03d  tools/make_reason.py
-7f32ed53cf2081341e4b75b1367af1c0fe1bd3b6a484745c1925333b006db62a  vendor_cards.json
+904b1557513aca0f48272a213e00efc70981ea9f8fad82e25a754e40a9488ca8  vendor_cards.json

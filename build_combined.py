@@ -3225,7 +3225,8 @@ def v2_limit_marks(e, key):
     the budget cut, which are no error and count as failed until they are generated again with the budget raised; "×2"
     / "×4" / "×8" - samples generated again with the budget raised that are scored in the cut ones' place. "↻N" (2026-12-22, the
     owner's decision) - N samples that repeated the same text until the raised budget cut them too: the model's failure,
-    not raised further. Every number is one of v2_table.json (limit_cut, looped, raised). "" when there is none. The marks follow the score in the cell: the page
+    not raised further. "×2" also marks (2027-01-01) samples that needed more than the suite's budget and had it, because the
+    run gave every first draw the raised budget. Every number is one of v2_table.json (limit_cut, looped, raised, first_raised). "" when there is none. The marks follow the score in the cell: the page
     script sorts by parseFloat of its text, which reads the score and stops at the mark."""
     cut = e.get("limit_cut") or 0
     raised = sorted(((int(str(k).lstrip("x")), n) for k, n in (e.get("raised") or {}).items() if n), key=lambda kv: kv[0])
@@ -3259,6 +3260,15 @@ def v2_limit_marks(e, key):
         en = ("%d generation%s ran into the output limit and %s generated again with the limit raised %d times; the new "
               "generation is scored" % (n, "" if n == 1 else "s", "was" if n == 1 else "were", f))
         k = _v2_dyn("%s_x%d" % (key, f), ru, en)
+        out.append('<sup class="v2lim v2rz" title="%s" data-i18n-title="%s">×%d</sup>' % (attr(ru), k, f))
+    for f, n in sorted((int(str(x).lstrip("x")), (h or {}).get("over") or 0) for x, h in (e.get("first_raised") or {}).items()):
+        if not n:
+            continue
+        ru = ("%s %s больше токенов, чем обычный лимит длины ответа: у этой модели лимит сразу был в %d %s больше"
+              % (ru_n(n, "попытке", "попыткам", "попыткам"), "понадобилось", f, "раза" if f in (2, 4) else "раз"))
+        en = ("%d generation%s needed more tokens than the usual output limit: this model ran with a limit %d times as "
+              "large from the start" % (n, "" if n == 1 else "s", f))
+        k = _v2_dyn("%s_f%d" % (key, f), ru, en)
         out.append('<sup class="v2lim v2rz" title="%s" data-i18n-title="%s">×%d</sup>' % (attr(ru), k, f))
     return "".join(out)
 
@@ -3364,7 +3374,7 @@ def v2_panel_html():
     if V2_RANKED:
         out.append('<p class="v2legend"><span class="v2sw" aria-hidden="true"></span><span data-i18n-html="v2_legend">%s</span></p>'
                    % HX("v2_legend"))
-        if any((m["suites"][s].get("limit_cut") or m["suites"][s].get("looped") or (m["suites"][s].get("raised") or {})) for _p, m in V2_RANKED for s in V2_SUITES):
+        if any((m["suites"][s].get("limit_cut") or m["suites"][s].get("looped") or (m["suites"][s].get("raised") or {}) or m["suites"][s].get("first_raised")) for _p, m in V2_RANKED for s in V2_SUITES):
             out.append('<p class="v2legend v2limleg" data-i18n-html="v2_lim_legend">%s</p>' % HX("v2_lim_legend"))
         tops = {}                                        # (2026-12-30) the higher level -> the ranked models that offer it
         for _p, m in V2_RANKED:

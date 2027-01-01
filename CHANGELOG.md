@@ -2,6 +2,20 @@
 
 One entry per version of this repository, the newest first.
 
+## 2027-01-01 - Benchmark v2.0: a twentieth model, Bienenelfe-Mini
+
+- **Bienenelfe-Mini** by Aleph Alpha (`v2/pool.json`, line 20; 11.9 billion parameters, 0.65 billion of them active) has run
+  all five suites at k = 3 on the owner's decision of the same day: `I` 0.796, place 17 of 20. It ran on one card with
+  16 GB, at `high`, the highest of its effort levels. No other row changes.
+- **Raised from the first draw.** A run may give every first draw the raised budget at once; its rows say so
+  (`meta.limit_first`), are judged against the raised numbers, and the table says how many samples needed more than
+  the suite's own budget (`v2/aggregate.py`, `first_factor`, `first_fits`; `v2/README.md`, "Raised limits").
+- **A tool call the budget cut is no failed call.** When the budget of an agentic run ends in the middle of a tool
+  call, the engine can answer HTTP 500. If its log shows that the generation used up exactly what was left, the run is
+  raised like any other cut one (`meta.budget_cut`, `cut_call`). The seven failed calls already in the table were looked at
+  again: none of them can be such a case.
+- `vendor_cards.json` holds a seventh entry (`METHODOLOGY.md` 2.13).
+
 ## 2027-01-01 - Benchmark v2.0: the text checker reads "one shift a day" as 1
 
 - **A right answer was rejected.** Where a number is asked for, the text checker read "1", "1 shift a day" and the bare

@@ -963,7 +963,12 @@ and repeating the turn would be a hidden second draw. **Read `<out>.errors.jsonl
 `meta.error_after_turns > 0` failed after the model had already answered. If the error text shows
 that the server choked on the model's output, the sample is a failure, not a stand problem:
 append that line to the results file instead of rerunning (it then counts as a failed sample and
-the cell is not drawn again). `--errors-inline` does this for every transport failure of a batch -
+the cell is not drawn again). One case is neither
+the model's failure nor the stand's (since 2027-01-01): the token budget ended in the middle of the call, so that its arguments
+stop half-way. Compare the length of the failed generation in the engine's log with what was left of the budget
+(`max_tokens` minus `eval_count`): if they are equal, append the line with `meta.budget_cut`
+(`bench/v2/README.md`, "Raised limits"), and the run is raised like any other cut one.
+`--errors-inline` does this for every transport failure of a batch -
 the strict mode, for a stand you trust - except for a run that ended as `isolation_error`: that
 row goes to `<out>.errors.jsonl` in every case, because a container that could not be run is
 never the model's failure.
@@ -981,7 +986,9 @@ that the server could not parse what the model had written. The two rows the rer
 again (one per model) were taken out, so that no sample of the run is a second draw; a copy of
 the results file as it was is kept on the GPU machine. The table of the page counts the seven as
 failed samples, as the present checkers do; the owner's rule on what is an error (the head of
-`bench/v2/README.md`) will decide them again.
+`bench/v2/README.md`) will decide them again. Looked at again on 2027-01-01: none of the seven can be a call the
+budget cut. Each had between 17 710 and 32 000 tokens left, and the whole run, all its turns together, was over in 2 to
+53 seconds - too short a time for that many tokens. They stay failed samples.
 
 ## Engines
 

@@ -149,7 +149,7 @@ def plan(a):
         need = []
         for p in A.scored_rows(own):
             p = A.settled(p, None, redraws, set())
-            if not (A.is_usable(p) and suite.stop_kind(test, p) in A.LIMIT_KINDS):
+            if not A.budget_ended(suite, test, p):
                 continue
             prev = p
             step_ok = True
@@ -157,9 +157,9 @@ def plan(a):
                 if f == a.factor:
                     break
                 step = [r for r in raises if r.get("sample") == p.get("sample") and A.raise_factor(r)[0] == f
-                        and A.is_usable(r)]
+                        and (A.is_usable(r) or A.cut_call(r))]
                 prev = A.settled(step[0], f, redraws, set()) if step else None
-                if not step or suite.stop_kind(A.raised_test(test, f), prev) not in A.LIMIT_KINDS:
+                if not step or not A.budget_ended(suite, A.raised_test(test, f), prev):
                     step_ok = False         # the step before was not made, or its generation finished
                     break
                 if A.looped(prev):          # it repeated itself: the model's failure, no larger budget (2026-12-22)
@@ -169,7 +169,7 @@ def plan(a):
             if not step_ok:
                 continue
             done = [r for r in raises if r.get("sample") == p.get("sample") and A.raise_factor(r)[0] == a.factor
-                    and A.is_usable(r)]
+                    and (A.is_usable(r) or A.cut_call(r))]
             if done or (only is not None and (tid, p.get("sample")) not in only):
                 continue
             seen.add((tid, p.get("sample")))

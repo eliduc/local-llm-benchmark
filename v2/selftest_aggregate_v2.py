@@ -1472,6 +1472,40 @@ def part_limits():
     m6, s6, f6, _, _ = one(cut(base) + [raised(2), raised(4, ok=False)])
     check(m6["I"] == 1.0 and s6["raised"] == {"x2": 1} and s6["raise_unused"] == 1 and "take no sample's place" in f6,
           "x4 does not count when x2 finished: I %s, unused %d" % (m6["I"], s6["raise_unused"]))
+    # ---- first draws made with the raised budget at once (meta.limit_first, since 2027-01-01)
+    def first(rows, f=2, **kw):
+        return [dict(r, meta=dict(r["meta"], num_predict=BUDGET * f, **{A.FIRST_KEY: f}), **kw) for r in rows]
+
+    check([A.first_factor(r) for r in ({}, {"meta": {A.FIRST_KEY: 2}}, {"meta": {A.FIRST_KEY: "4"}})] == [(None, None), (2, None), (4, None)],
+          "first_factor: no mark is no factor; 2 and 4 are factors")
+    check(all(A.first_factor({"meta": {A.FIRST_KEY: bad}})[0] is None and A.first_factor({"meta": {A.FIRST_KEY: bad}})[1] for bad in (8, 3, 1, True, None, "x2"))
+          and A.first_factor({"meta": {A.FIRST_KEY: 2, A.RAISE_KEY: 2}})[0] is None, "first_factor: 8, other numbers and both marks at once are no factor")
+    mf, sf, ff, _, _ = one(first(base))
+    check(mf["ranked"] and mf["I"] == 1.0 and sf["raised"] == {} and sf["raise_unused"] == 0 and sf["first_raised"] == {"x2": {"n": 12, "over": 0}}
+          and "first_raised" not in s0, "first draws with twice the budget make the cell: %r" % (sf.get("first_raised"),))
+    check("generated with the budget raised x2 from the first draw on; 0 of them used more" in ff and "other limits" not in ff, "the flags say it: %s" % ff)
+    unmarked, _, fu, wu, _ = one([dict(r, meta=dict(r["meta"], num_predict=BUDGET * 2)) for r in base])
+    check("token budget %d, the suite's is %d" % (BUDGET * 2, BUDGET) in fu + wu, "the same rows without the mark are rows of other limits: %s" % (fu + wu)[:200])
+    tc = {"id": "x", "budget_tokens": 4000, "num_ctx": 9000}
+    rc = {"ok_http": True, "response": "an answer", "eval_count": 900, "meta": {"num_predict": 4000, "num_ctx": 8000, "prompt_tokens": 3000, A.FIRST_KEY: 2}}
+    check(A.default_conditions(tc, rc) is None and A.first_fits(tc, rc) == {"ctx": 8000, "want": 9000, "peak": 3000, "budget": 4000},
+          "a smaller context that held prompt and whole budget is no other limit for a marked first draw")
+    check("context 8000" in A.default_conditions(tc, dict(rc, meta=dict(rc["meta"], prompt_tokens=4001)))
+          and "context 8000" in A.default_conditions(tc, dict(rc, meta={k: v for k, v in rc["meta"].items() if k != "prompt_tokens"}))
+          and "context 8000" in A.default_conditions(tc, dict(rc, meta={k: v for k, v in rc["meta"].items() if k != A.FIRST_KEY})),
+          "it is when they did not fit, when the prompt is not recorded, and for a row without the mark")
+    _, so, _, _, _ = one(first(base, eval_count=BUDGET + 1))
+    check(so["first_raised"] == {"x2": {"n": 12, "over": 12}}, "a sample that used more than the suite's own budget is counted: %r" % (so["first_raised"],))
+    mf1, sf1, _, _, _ = one(cut(first(base)))
+    check(mf1["I"] == m0["I"] and sf1["limit_cut"] == 1, "a first draw cut at twice the budget is a failed sample until it is raised")
+    mf2, sf2, _, _, _ = one(cut(first(base)) + [raised(2)])
+    check(mf2["I"] == m0["I"] and sf2["raise_unused"] == 1, "an x2 row does not take the place of a first draw that had x2 already")
+    mf4, sf4, _, _, _ = one(cut(first(base)) + [raised(4)])
+    check(mf4["I"] == 1.0 and sf4["raised"] == {"x4": 1} and sf4["limit_cut"] == 0 and sf4["first_raised"]["x2"]["n"] == 11, "the next step above its own factor does: %r" % (sf4["raised"],))
+    mfw, sfw, _, _, _ = one(cut(first(base), kind=None) + [raised(4)])
+    check(mfw["I"] == m0["I"] and sfw["raise_unused"] == 1, "a wrong first draw is never replaced")
+    mfb, _, _, wb, _ = one([dict(r, meta=dict(r["meta"], **{A.FIRST_KEY: 3})) if r["test_id"] == "s01" else r for r in base])
+    check(not mfb["ranked"] and "limit_first" in wb, "a mark with another number makes the cell not scored: %s" % wb[:160])
     m7, s7, _, _, _ = one(cut(base) + [raised(4)])
     check(m7["I"] == m0["I"] and s7["raise_unused"] == 1 and s7["limit_cut"] == 1, "x4 without x2 takes no place: unused %d" % s7["raise_unused"])
     # ---- x8 (the owner's word for a named sample, 2026-12-23): counts only when the x4 row was cut too
@@ -1810,6 +1844,42 @@ def part_raise_agentic():
         with open(os.path.join(tmp, "ps.json"), encoding="utf-8") as f:
             ps = json.load(f)
         check(code == 0 and ps["samples"] == 0 and ps["window_too_small"] == 1, "plan: a run whose engine loaded less context than the suite's is not raised")
+        # a tool call the budget cut, which the engine answered with HTTP 500 (meta.budget_cut, since 2027-01-01)
+        def failed(t, sample, used, mark, f=1, **more):
+            r = row(t, sample, used, f=f, ok=False, ended_by="http_error", unfinished=None, hidden=None, **({A.CUT_CALL_KEY: mark} if mark is not None else {}))
+            r.update(ok_http=False, passed=False, response="ERROR: http 500: unexpected end of JSON input", **more)
+            return r
+
+        good = {"generated": 300, "left": 300, "source": "engine log"}
+        check(A.cut_call(failed(t1, 2, b - 300, good)) and A.cut_call(failed(t1, 2, 2 * b - 300, good, f=2)), "cut_call: the generation used up what was left of the budget")
+        check(not any(A.cut_call(r) for r in (failed(t1, 2, b - 300, None), failed(t1, 2, b - 301, good), failed(t1, 2, b - 300, dict(good, generated=299)),
+                                              failed(t1, 2, b - 300, dict(good, source="")), failed(t1, 2, b - 300, True), failed(t1, 2, b, dict(good, generated=0, left=0)),
+                                              dict(failed(t1, 2, b - 300, good), ok_http=True))),
+              "cut_call: not without the mark, with numbers that do not agree, without a source, with nothing left, or for an answer")
+
+        def told(cell):
+            own = [r for r in rows if r["model"] == "m" and not (r["test_id"] == t1["id"] and r["sample"] == 2)] + cell
+            m = model_of(A.build_table([suite], {"agentic": own}), "m")
+            s = m["suites"]["agentic"]
+            return s["p"][t1["id"]], s["limit_cut"], s["no_answer"], s["raised"], s["raise_unused"]
+
+        third = 2 / 3
+        check(told([failed(t1, 2, b - 300, None)]) == (third, 0, 1, {}, 0), "a failed call without the mark is a failed sample without an answer: %r" % (told([failed(t1, 2, b - 300, None)]),))
+        check(told([failed(t1, 2, b - 300, good)]) == (third, 1, 0, {}, 0), "with the mark it is the budget, and a failed sample until it is raised: %r" % (told([failed(t1, 2, b - 300, good)]),))
+        two = row(t1, 2, 900, f=2, **{A.RAISE_KEY: 2})
+        check(told([failed(t1, 2, b - 300, good), two]) == (1.0, 0, 0, {"x2": 1}, 0), "the raised run takes its place: %r" % (told([failed(t1, 2, b - 300, good), two]),))
+        check(told([failed(t1, 2, b - 300, None), two]) == (third, 0, 1, {}, 1), "but not the place of a failed call without the mark")
+        again, four = failed(t1, 2, 2 * b - 300, good, f=2), row(t1, 2, 900, f=4, **{A.RAISE_KEY: 4})
+        again["meta"][A.RAISE_KEY] = 2
+        check(told([failed(t1, 2, b - 300, good), again]) == (third, 1, 0, {"x2": 1}, 0) and told([failed(t1, 2, b - 300, good), again, four]) == (1.0, 0, 0, {"x4": 1}, 0),
+              "a raised run whose call the budget cut again goes on to x4: %r" % (told([failed(t1, 2, b - 300, good), again]),))
+        cf = os.path.join(tmp, "cut.jsonl")
+        with open(cf, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in [r for r in rows if r["model"] == "m" and r["sample"] != 2] + [failed(t1, 2, b - 300, good), failed(t2, 2, b - 300, None)]))
+        code = RL.main(["plan", "--suite", "agentic", "--tests", tests, "--rows", cf, "--model", "m", "--factor", "2", "--out", os.path.join(tmp, "pc.json")])
+        with open(os.path.join(tmp, "pc.json"), encoding="utf-8") as f:
+            pc = json.load(f)
+        check(code == 0 and [(i["test_id"], i["samples"]) for i in pc["items"]] == [(t1["id"], [2])], "plan: the cut call is raised, the failed call without the mark is not: %r" % (pc["items"],))
         os.makedirs(os.path.join(xdir, "x.jsonl.transcripts", "m"))
         xf, tname = os.path.join(xdir, "x.jsonl"), "x.jsonl.transcripts/m/one.json"
         with open(os.path.join(xdir, *tname.split("/")), "w", encoding="utf-8") as f:

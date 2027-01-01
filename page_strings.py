@@ -396,14 +396,15 @@ STRINGS = {
     # (2026-12-20, the owner's decision of that day) the marks of the token budget in the suite cells
     "v2_lim_legend": ("<b>⌛N</b> у балла набора — N попыток упёрлись в лимит длины ответа: это не ошибка, а нехватка лимита. "
                       "Пока они засчитаны как непройденные; их перегоняют с лимитом в 2 раза больше, затем в 4. "
-                      "<b>×2</b> / <b>×4</b> / <b>×8</b> — попытки перегнаны с таким лимитом и засчитаны по новой генерации. "
+                      "<b>×2</b> / <b>×4</b> / <b>×8</b> — попытки перегнаны с таким лимитом и засчитаны по новой генерации "
+                      "или сразу шли с ним, и обычного им не хватило бы. "
                       "<b>↻N</b> — N попыток зациклились: модель повторяла один и тот же текст и с увеличенным лимитом; "
                       "это провал модели. "
                       "Подробности — в подсказке у метки.",
                       "<b>⌛N</b> next to a suite's score: N generations ran into the output limit — not an error, a limit "
                       "that was too small. For now they are counted as failed; they are generated again with the limit "
                       "raised 2 times, then 4. <b>×2</b> / <b>×4</b> / <b>×8</b>: generations run again with such a limit and scored "
-                      "by the new generation. <b>↻N</b>: N generations looped — the model repeated the same text even with "
+                      "by the new generation, or run with it from the start and in need of it. <b>↻N</b>: N generations looped — the model repeated the same text even with "
                       "the limit raised; this is the model's failure. The details are in the tooltip of the mark."),
     "v2_sort_hint": ("Заголовок столбца со стрелкой (место, I или набор) выстраивает таблицу по нему, повторное нажатие — в "
                      "обратном порядке. Место и лига всегда считаются по I.",
