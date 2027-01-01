@@ -559,6 +559,16 @@ _CODE_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}-?\d[\w-]*")
 _NUMWORD = {w: i for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
     "sixteen seventeen eighteen nineteen twenty".split())}
+# A number in words with the thing it counts: "one shift", "one shift a day", "two ferry trips a day". The word
+# must open the value, and only the thing counted (one or two words) and its period may follow. Not read: a second number word, a fraction, a scale or
+# a comparison ("two thirds", "three dozen", "one more", "twenty one"). (Until 2027-01-01 only the bare word
+# was read, so "one shift a day" failed for the answer 1 although "1 shift a day" passed.)
+_NUMWORD_UNIT = re.compile(r"(%s) ([a-z]+)(?: ([a-z]+))??(?: (?:a|an|per|each|every) ([a-z]+))?" % "|".join(_NUMWORD))
+_NUMWORD_NOT_UNIT = re.compile(
+    r"%s|a|an|the|this|that|and|or|of|to|by|in|on|at|as|per|each|every|plus|minus|times|point|over|under|above|below"
+    r"|more|less|fewer|extra|additional|further|other|another|half|halves|thirds?|quarters?|fourths?|fifths?|sixths?|sevenths?|eighths?"
+    r"|ninths?|tenths?|hundred(?:s|ths?)?|thousand(?:s|ths?)?|millions?|billions?|trillions?|dozens?|scores?|pairs?|couples?"
+    r"|fold|percent|pct|something|odd|ish|max|min|maximum|minimum|too|few|many|ago" % "|".join(_NUMWORD))
 _NUM = re.compile(r"(?<![\w.,])[-+]?(?:\d{1,3}(?:[, _'](?=\d{3}(?!\d))\d{3})+|\d+)(?:\.\d+)?(?!\d)")
 
 
@@ -697,7 +707,7 @@ def _number_remarks_ok(remarks, value, same=()):
 
 def parse_number(v, same=()):
     """The single number a value states, or None: 1250, 1250.0, "1,250", "1 250 kg", "$1,250.00",
-    "twelve", "Tank M-49 holds 4,100 litres", "4100 litres [entries 41, 134]", "1 + 2 = 3".
+    "twelve", "one shift a day", "Tank M-49 holds 4,100 litres", "4100 litres [entries 41, 134]", "1 + 2 = 3".
     None for a number that is rejected, bounded, approximated or multiplied by what stands around it,
     and for a number followed by a remark in brackets that hedges or holds another number."""
     if isinstance(v, bool):
@@ -745,6 +755,9 @@ def parse_number(v, same=()):
         w = canon_text(body)
         if w in _NUMWORD:
             return float(_NUMWORD[w])
+        m = _NUMWORD_UNIT.fullmatch(w)
+        if m and not any(x and _NUMWORD_NOT_UNIT.fullmatch(x) for x in m.groups()[1:]):
+            return float(_NUMWORD[m.group(1)])
     return None
 
 

@@ -1411,6 +1411,7 @@ def check_normalisation():
     """What is the same answer and what is not."""
     S = checker._scalar
     same = [("int", "1,250", 1250), ("int", 1250.0, 1250), ("int", "1 250 kg", 1250), ("int", "$1,250.00", 1250),
+            ("int", "one shift a day", 1), ("int", "One shift", 1), ("int", "three days per week", 3), ("int", "two ferry trips a day", 2),
             ("int", "twelve", 12), ("int", "0412", 412), ("number", "3,5", 3.5), ("number", "12.50", 12.5),
             ("date", "7 March 2031", "2031-03-07"), ("date", "March 7th, 2031", "2031-03-07"),
             ("date", "23/03/2031", "2031-03-23"), ("date", "03/23/2031", "2031-03-23"),
@@ -1431,7 +1432,11 @@ def check_normalisation():
             ("string", "Fymigate (the trainer's birthplace)", "Fymigate"), ("code", "<KX-417>", "KX-417")]
     for kind, got, exp in same:
         check(S({"kind": kind}, got, exp, False, "x")[0], "normalisation: %r should equal %r as %s" % (got, exp, kind))
-    differ = [("int", "1250 or 1260", 1250), ("int", "about 1300", 1250), ("int", "12.5", 12), ("int", None, 12),
+    differ = [("int", "two shifts a day", 1), ("int", "one or two shifts", 1), ("int", "about one shift a day", 1),
+              ("int", "two thirds", 2), ("int", "three dozen", 3), ("int", "twenty one", 20), ("int", "one more shift", 1),
+              ("int", "one hundred", 1), ("int", "one shift, not two", 1), ("int", "one of the depots", 1), ("int", "one shift two days", 1),
+              ("int", "two point five", 2), ("int", "one shift a day", "NOT_IN_TEXT"), ("int", "maybe one shift", 1),
+              ("int", "1250 or 1260", 1250), ("int", "about 1300", 1250), ("int", "12.5", 12), ("int", None, 12),
               ("date", "8 March 2031", "2031-03-07"), ("date", "March 2031", "2031-03-07"),
               ("name", "Ilse Tarrow", "Quenby Tarrow"), ("name", "Tarrow", "Quenby Tarrow"),
               ("code", "KX-471", "KX-417"), ("code", "KX-4170", "KX-417"), ("string", "Halvenmere depot", "Halvenmere"),

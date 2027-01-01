@@ -593,12 +593,12 @@ replies that must fail. Again no real reply exists to measure on; what the stric
 ## Known issues
 
 The audit of the pilot rows of 2026-12-09 confirmed these defects of the present `checker.py`.
-They are open in this version. A stricter reading is to come with the new scoring rule
-(`../README.md`); this version does not change the checker.
+All but the first are open in this version. A stricter reading is to come with the new scoring rule
+(`../README.md`).
 
-- **A count in words followed by a noun fails.** `two ferry trips a day` is "not a single
-  number", while `two` and `2 ferry trips a day` pass. A right answer in the source's own words
-  can fail.
+- **A count in words followed by a noun** was closed on 2027-01-01: `two ferry trips a day` reads as 2, as
+  `two` and `2 ferry trips a day` do. Until then a right answer in the source's own words failed. A number word
+  followed by three or more words of its own (`two of the older ferry trips`) is still not read.
 - **A number word next to the value is not read.** `2 (three on Sundays)` and `2 and a half` are
   read as 2, while `2 (3 on Sundays)` fails. An answer that gives a second value in words can
   pass.

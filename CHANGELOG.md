@@ -2,6 +2,16 @@
 
 One entry per version of this repository, the newest first.
 
+## 2027-01-01 - Benchmark v2.0: the text checker reads "one shift a day" as 1
+
+- **A right answer was rejected.** Where a number is asked for, the text checker read "1", "1 shift a day" and the bare
+  word "one", but not a number in words together with the thing it counts ("one shift a day"), a known issue of
+  `v2/text/README.md`. The answer is right in substance, so it passes now. Fractions, scales, comparisons and a second number word ("two thirds", "three dozen",
+  "one more", "twenty one") are still not read as the figure (`v2/text/checker.py`, `parse_number`; cases in `v2/text/selftest.py`).
+- **What changes in the table of 2026-12** (five samples of one task): scotoma-2 text 1.000, was 0.982, `I` 0.958, was 0.954;
+  Qwen4-35B-A3B Uncensored text 1.000, was 0.970, `I` 0.941, was 0.935; `qwen4:latest` text 0.879, was 0.864, `I` 0.900,
+  was 0.897. Two pairs of neighbours change places (8 and 9, 10 and 11). No league changes, no other model is touched.
+
 ## 2026-12-30 - Benchmark v2.0: the page says at which effort level each model ran
 
 - **A new column, "Effort"**, on the owner's decision of the same day. The models of the table ran at the default
